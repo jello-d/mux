@@ -2470,6 +2470,17 @@ t mux-envhooks
 +   $_wi >/dev/null 2>&1 || exit 1
 m PROBED THE WRONG DISPLAY
 
+= envhook-wayland-prefixes-an-absolute-display
+f share/envhooks.d/WAYLAND_DISPLAY
+t mux-envhooks
+# AN ABSOLUTE VALUE IS THE SOCKET. A security-context socket handed to another
+# account is a full path outside that account's XDG_RUNTIME_DIR; prefixing it
+# names a path that never exists, the live display reads DEAD, and env-ready
+# never passes for that account.
+-   (/*) _s=$1 ;;
++   (/*) _s=$_d/$1 ;;
+m ABSOLUTE display whose socket is served
+
 = envhook-wayland-guesses-with-no-tool
 f share/envhooks.d/WAYLAND_DISPLAY
 t mux-envhooks

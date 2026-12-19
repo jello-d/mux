@@ -46,6 +46,7 @@
 #     SSH_AUTH_SOCK    /run/user/1000/gcr/ssh    the value itself
 #     WAYFIRE_SOCKET   /run/user/1000/wayfire-wayland-1-.socket  likewise
 #     WAYLAND_DISPLAY  wayland-1                 $XDG_RUNTIME_DIR/$v
+#                                                (as-is if absolute)
 #     DBUS_..._ADDRESS unix:path=/run/user/.../bus  its unix:path= field
 #     DISPLAY          :0                        /tmp/.X11-unix/X0
 #

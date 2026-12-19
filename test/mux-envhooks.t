@@ -144,6 +144,32 @@ environment rather than the value under test. With WAYLAND_DISPLAY unset (ssh,
 a unit, an agent pane) that means reporting a LIVE display dead, and
 'mux update-env' then removes a working one from every session."
 
+# AN ABSOLUTE VALUE IS THE SOCKET, and XDG_RUNTIME_DIR points ELSEWHERE: the
+# shape of a security-context socket handed to another account. Prefixing it
+# named a path that never exists, so the live display was judged DEAD and
+# env-ready never passed. Asserted on what the tool was asked, as above.
+mkdir -p "$T/share" "$T/elsewhere"
+python3 "$_mkso" "$T/share/wayland-0"
+rm -f "$T/asked"
+_rc=0
+env -u WAYLAND_DISPLAY PATH="$T/curated" MUX_T_ASKED="$T/asked" \
+  MUX_RESOLVED_XDG_RUNTIME_DIR="$T/elsewhere" \
+  "$H/WAYLAND_DISPLAY" "$T/share/wayland-0" >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 0 ] || fail "an ABSOLUTE display whose socket is served must be
+LIVE (0), got $_rc: the hook prefixed XDG_RUNTIME_DIR to a full path"
+[ "$(cat "$T/asked" 2>/dev/null)" = "$T/share/wayland-0" ] \
+  || fail "an absolute display must be probed AS GIVEN, asked
+[$(cat "$T/asked" 2>/dev/null)]"
+# ...and it needs no XDG_RUNTIME_DIR at all, as libwayland does not.
+_rc=0
+env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR -u MUX_RESOLVED_XDG_RUNTIME_DIR \
+  PATH="$T/curated" MUX_T_ASKED="$T/asked" \
+  "$H/WAYLAND_DISPLAY" "$T/share/wayland-0" >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 0 ] || fail "an absolute display must not need XDG_RUNTIME_DIR,
+got $_rc"
+[ "$(run WAYLAND_DISPLAY "$T/share/nothing")" = 1 ] \
+  || fail "an absolute display with no socket must be DEAD (1)"
+
 # --- WAYFIRE_SOCKET --------------------------------------------------------
 # THE VALUE IS THE PATH, like SSH_AUTH_SOCK, but the verdict follows
 # WAYLAND_DISPLAY: this socket lives in XDG_RUNTIME_DIR and OUTLIVES its
@@ -230,6 +256,11 @@ _rc=0
 env -u WAYLAND_DISPLAY PATH="$T/bare" \
   MUX_RESOLVED_XDG_RUNTIME_DIR="$T" \
   "$H/WAYLAND_DISPLAY" wayland-7 >/dev/null 2>&1 || _rc=$?
+_arc=0
+env -u WAYLAND_DISPLAY PATH="$T/bare" \
+  "$H/WAYLAND_DISPLAY" "$T/share/wayland-0" >/dev/null 2>&1 || _arc=$?
+[ "$_arc" = 2 ] || fail "an absolute display with no connect tool must say
+CANNOT TELL (2), got $_arc"
 # THE SAME CONTRACT ON THE PATH-SHAPED HOOK: the socket is present, nothing
 # can ask whether it is served, so CANNOT TELL and never dead.
 _wrc=0

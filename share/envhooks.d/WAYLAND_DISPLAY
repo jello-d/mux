@@ -15,10 +15,18 @@
 # SO THIS CONNECTS, and reports UNDETERMINED (exit 2) when it cannot ask, which
 # is the case mux must not read as dead: no tool is not the same answer as no
 # compositor.
+#
+# AN ABSOLUTE VALUE IS THE SOCKET ITSELF, as libwayland reads it: no prefix,
+# and XDG_RUNTIME_DIR is not needed. A security-context socket handed to
+# another account (`/run/<share>/wayland-0`) is the live case; prefixing it
+# names a path that never exists, so a working display was judged dead.
 set -eu
 _d=${MUX_RESOLVED_XDG_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-}}
-[ -n "${1:-}" ] && [ -n "$_d" ] || exit 1
-_s=$_d/$1
+[ -n "${1:-}" ] || exit 1
+case $1 in
+  (/*) _s=$1 ;;
+  (*) [ -n "$_d" ] || exit 1; _s=$_d/$1 ;;
+esac
 [ -S "$_s" ] || exit 1
 # A CONNECT, by whichever tool is here. Absent all of them the answer is 2:
 # the socket exists and mux cannot say whether anyone is behind it.
