@@ -28,8 +28,8 @@ class Mux < Formula
   # this version of `MUX_VERSION`, so a release that forgets this file turns
   # the suite red instead of leaving Homebrew users on an old mux forever.
   url "https://github.com/jello-d/mux.git",
-      tag:      "v0.87",
-      revision: "6412f7dda41446147ac5a7cdf49daa4860899d4b"
+      tag:      "v0.88",
+      revision: "775679f56821cb8f1330e60dccdbc00910e64f9e"
   license "Apache-2.0"
   head "https://github.com/jello-d/mux.git", branch: "main"
 
