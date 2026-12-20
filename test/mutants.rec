@@ -3561,9 +3561,16 @@ t setup
 # live tmux server, because PREFIX is an environment variable and `$2` was
 # never read. Removing the guard restores exactly that: the run succeeds, so
 # the exit-code assertion fires before the absence-of-an-install one.
+-       [ "$#" -le 1 ] || _badarg "$1" "$2"
++       :
+m must be refused with
+
+= setup-extra-argument-after-help-ignored
+f setup.sh
+t setup
 -   *) [ "$#" -le 1 ] || _badarg "${1:-help}" "$2" ;;
 +   *) ;;
-m must be refused with
+m an extra argument after help must exit 2
 
 = humming-rank-not-between
 f lib/mux-agent-state_lib

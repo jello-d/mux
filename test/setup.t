@@ -644,6 +644,14 @@ case $_o in
   *) fail "the refusal did not name the offending argument: [$_o]" ;;
 esac
 
+# AND A VERB OUTSIDE THE INSTALL FAMILY IS HELD TO IT TOO. `help` reaches the
+# catch-all arm of the guard, which the cases above never do: since
+# `--system` gave install, uninstall, check and paths an arm of their own,
+# they test only that one, and the catch-all lost its last caller unnoticed.
+_o=$(run help extra 2>&1) && _rc=0 || _rc=$?
+[ "$_rc" -eq 2 ] || fail "an extra argument after help must exit 2, got
+$_rc: [$_o]"
+
 # AND THE ONE VERB THAT TAKES MORE STILL DOES. `desktop-notifier` passes a
 # verb and its flags through to the sub-package, so the guard must exempt it:
 # this is the half a blanket arity check would break, and it would break the

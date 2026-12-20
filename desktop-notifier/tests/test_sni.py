@@ -1181,13 +1181,22 @@ class Blink(unittest.TestCase):
         common case, not the rare one: a busy agent changes state faster than
         the animation runs. Cancelling on the hidden frame without restoring
         would leave the cursor off until something else repainted."""
+        # A LONG frame and ONE yield, so the cancel lands on the HIDDEN frame
+        # every time: the blink's first step paints cursor-off and then sleeps.
+        # A short frame and a timed sleep landed on a hidden or a shown frame
+        # by chance, and a shown one passes without the restore under test.
         sni = _fresh(MUX_DESKTOP_NOTIFIER_BLINK="50",
-                     MUX_DESKTOP_NOTIFIER_BLINK_MS="1")
+                     MUX_DESKTOP_NOTIFIER_BLINK_MS="10000")
 
         async def go():
             i = self._item(sni)
             i.set("working", 2)
-            await asyncio.sleep(0.01)      # land mid-animation
+            await asyncio.sleep(0)         # the blink paints cursor-off
+            self.assertEqual(
+                i._pixmap,
+                sni.icon_pixmap("working", 2, cursor=False, host=i._host,
+                                mark=i._mark, ink=i._ink),
+                "precondition: the cancel must land on the hidden frame")
             i._blink.cancel()
             try:
                 await i._blink
