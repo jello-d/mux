@@ -84,7 +84,16 @@ tm set-option -pu -t "$_bot" @mux-bottom        # ... and t has lost its own
 [ -z "$(tm show-options -pqv -t "$_bot" @mux-bottom)" ] \
   || fail "setup: the marker was not actually cleared"
 
-tm run-shell "mux even --all" >/dev/null 2>&1 || true
+# RUN WITH TMUX_PANE ON `t`, so `t` is the CURRENT window and this case asks
+# one thing, adoption. Through a clientless run-shell the current window is
+# whatever tmux ranks first, which moved with load: a mux even reduced to
+# the current window failed HERE under the gate (23 of 24 loaded runs) and
+# at the --all case below when idle. $TMUX's session field does not pin it
+# (measured); TMUX_PANE does. Reach is the next case's question, and its
+# decoy makes that one deterministic.
+_sp=$(tm display-message -p '#{socket_path}')
+env TMUX="$_sp,0,0" TMUX_PANE="$_bot" "$HERE/libexec/mux-even" --all \
+  >/dev/null 2>&1 || true
 [ "$(tm show-options -pqv -t "$_bot" @mux-bottom)" = 5-10 ] \
   || fail "a window that lost @mux-bottom was left frozen: nothing can
 hold its height, and the width balance refuses too, so prefix-r and prefix-R
