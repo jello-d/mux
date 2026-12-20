@@ -52,6 +52,21 @@ esac
 # baked in deliberately.
 trap "rm -rf '$T'" EXIT INT HUP TERM
 
+# ONE SNAPSHOT, TAKEN NOW, AND EVERYTHING BELOW READS IT: the corpus, the
+# baselines, the anchor counts and every per-record copy. They used to read
+# the LIVE tree, so an edit made during a 50-minute run reached the records
+# after it: the 0.88 gate reported seven "line is not in" errors for records
+# added to the working tree mid-run, and code edits would have been tested
+# by later records without anyone saying so. A run now measures the tree as
+# it stood when it started, which is the only thing a release stamp can
+# vouch for.
+SNAP=$T/snap
+mkdir -p "$SNAP"
+( cd "$HERE" && tar cf - --exclude=.git . ) | ( cd "$SNAP" && tar xf - ) || {
+  echo "mutate: could not snapshot $HERE" >&2; exit 2; }
+HERE=$SNAP
+CORPUS=$HERE/test/mutants.rec
+
 PASS=0; FAIL=0; ERR=0
 
 # Parse under the shell the file actually declares. mux is dash-clean by rule,
@@ -317,7 +332,7 @@ _run_one() {   # name file tests old new msg
 # and -r so leading whitespace survives exactly: the indentation IS part of an
 # exact whole-line match, and getting that wrong is the commonest way a record
 # silently stops matching.
-ARGC=$#; ARGV="$*"
+ARGC=$#; ARGV="$*"; SEEN=
 M_N=; M_F=; M_T=; M_O=; M_P=; M_M=
 _flush() {
   [ -n "$M_N" ] || return 0
@@ -325,6 +340,7 @@ _flush() {
   if [ "$ARGC" -gt 0 ]; then
     _sel=0
     for _a in $ARGV; do [ "$_a" = "$M_N" ] && _sel=1; done
+    [ "$_sel" = 0 ] || SEEN="$SEEN $M_N "
   fi
   [ "$_sel" = 1 ] && _run_one "$M_N" "$M_F" "$M_T" "$M_O" "$M_P" "$M_M"
   M_N=; M_F=; M_T=; M_O=; M_P=; M_M=
@@ -340,6 +356,14 @@ while IFS= read -r _line; do
   esac
 done <"$CORPUS"
 _flush
+# A named record the corpus does not hold is a corpus error: otherwise a
+# typo in one of several names runs the rest and reports ok.
+for _a in $ARGV; do
+  case "$SEEN" in
+    (*" $_a "*) ;;
+    (*) echo "ERROR $_a: no such record in the corpus"; ERR=$((ERR + 1)) ;;
+  esac
+done
 
 echo ""
 printf '%d killed, %d SURVIVED, %d corpus error(s)\n' "$PASS" "$FAIL" "$ERR"
