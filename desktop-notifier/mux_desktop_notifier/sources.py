@@ -129,10 +129,16 @@ def activate_cmd(part=None):
     THE PARTITION TRAVELS WITH IT, or every item on a host does the same
     thing: the far side's login shell resolves its own default and jumps
     there, landing on a real session that is not the one clicked.
+
+    `--rank` IS THE CLICK'S RULE: the session the icon's state comes from,
+    and only when it outranks the one already showing. A far side running a
+    mux older than the flag answers 2 (usage), and then gets the walk it
+    always had rather than a click that does nothing. Any other status is
+    passed back untouched, so a refused switch still reads as one.
     """
-    if part and valid_partition(part):
-        return f"sh -lc 'mux next-blocked --partition {part}'"
-    return "sh -lc 'mux next-blocked'"
+    p = f" --partition {part}" if part and valid_partition(part) else ""
+    return (f"sh -lc 'mux next-blocked --rank{p}; r=$?; "
+            f"[ $r -eq 2 ] || exit $r; exec mux next-blocked{p}'")
 
 
 def local_label():

@@ -362,9 +362,10 @@ row.
 .RB ( \-p / \-\-persist
 is retired (accepted and ignored, since it is now the default.)
 .TP
-.B mux next-blocked " [" \-\-partition " " \fINAME\fR "] [" \-\-print\-client ]
-Jump to the session whose agent has needed you longest), the loudest chip on
-the strip. Repeat to walk down the urgency order.
+.B mux next-blocked " [" \-\-partition " " \fINAME\fR "] [" \-\-print\-client \
+"] [" \-\-rank ]
+Jump to the session whose agent has needed you longest (blocked), the
+loudest chip on the strip. Repeat to walk down the urgency order.
 .IP
 .B \-\-partition
 scopes the whole run to another partition: its SERVER and its STATE, which
@@ -385,6 +386,15 @@ not anything was blocked. The tray's click reads it: that client runs inside
 the terminal window to raise, so the window is found by process
 .RB ( MUX_FOCUS_PIDS ),
 never by title.
+.IP
+.B \-\-rank
+is the click's rule rather than the key's: the session with the HIGHEST
+state
+.RB ( blocked " > " working " > " humming " > " idle ),
+the one that entered it first on a tie, and only when it OUTRANKS the session
+the client is already on. Otherwise the selection is left alone, since the
+icon's state is already on screen. The tray passes it; a far side whose mux
+predates it answers 2 and gets the plain walk instead.
 .TP
 .B mux hide " " \fISESSION\fR ", " mux show " " \fISESSION\fR
 Hide or unhide

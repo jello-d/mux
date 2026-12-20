@@ -7,7 +7,15 @@
 # repeat press walks to the next-most-urgent. Silent by contract: it runs from a
 # key binding, whose stdout tmux would pop in a view-mode buffer over the pane.
 #
-#   mux next-blocked [--partition NAME] [--print-client] [CLIENT [CURRENT]]
+#   mux next-blocked [--partition NAME] [--print-client] [--rank]
+#                    [CLIENT [CURRENT]]
+#
+# --rank is the TRAY CLICK's rule rather than the key's: the session with
+# the HIGHEST state (blocked > working > humming > idle, mux_agent_rank),
+# earliest into that state on a tie, and only when it OUTRANKS the session
+# the client is on. Otherwise the selection is left alone: the icon was
+# clicked to look, and a session already at the top is what it shows. The
+# bare form walks: it skips the current session, so a repeat `b` moves on.
 #
 # --print-client prints the PID of the tmux client this run acted on, on one
 # line, whether or not anything was blocked. The tray's click is the caller:
@@ -42,6 +50,7 @@ _lib=$_libexec/../lib
 _part=
 _pflag=0
 _print=0
+_rank=0
 while [ $# -gt 0 ]; do
   case $1 in
     --partition)
@@ -52,6 +61,7 @@ while [ $# -gt 0 ]; do
       # distinguished from.
       if [ $# -gt 1 ]; then shift; fi ;;
     --print-client) _print=1 ;;
+    --rank)         _rank=1 ;;
     --) shift; break ;;
     -*) echo "mux: next-blocked: unknown option: $1" >&2
        exit "$MUX_EC_USAGE" ;;
@@ -145,19 +155,44 @@ dir=$(mux_agent_dir "$_ns")
 _notours=$(_nb list-panes -a -F '#{pane_id}	#{@mux-attention}' 2>/dev/null \
   | awk -F'\t' '$2 == "agent" { print $1 }' | tr '\n' ' ')
 
-best= bestep=
+best= bestep=9999999999 bestr=0
 while IFS= read -r s; do
   [ -n "$s" ] || continue
   mux_excluded_has "$excluded" "$s" && continue      # mux hide
   [ "$s" = "$current" ] && continue
   pair=$(mux_agent_state_skip "$dir" "$s" "$_notours")
-  [ "${pair%% *}" = blocked ] || continue
+  if [ "$_rank" = 1 ]; then
+    r=$(mux_agent_rank "${pair%% *}")
+  else
+    [ "${pair%% *}" = blocked ] || continue
+    r=1
+  fi
   ep=${pair##* }
   [ -n "$ep" ] || ep=9999999999
-  if [ -z "$best" ] || [ "$ep" -lt "$bestep" ]; then best=$s; bestep=$ep; fi
+  # A HIGHER STATE WINS, then the EARLIER epoch: one test per line, so each
+  # half of the order is its own mutation anchor.
+  _take=0
+  [ -n "$best" ] || _take=1
+  [ "$r" -le "$bestr" ] || _take=1
+  if [ "$r" -eq "$bestr" ] && [ "$ep" -lt "$bestep" ]; then _take=1; fi
+  [ "$_take" = 0 ] || { best=$s; bestep=$ep; bestr=$r; }
 done <<EOF
 $(_nb list-sessions -F '#{session_name}' 2>/dev/null)
 EOF
+
+# --rank SWITCHES ONLY TO A SESSION THAT OUTRANKS THE ONE THE CLIENT IS ON.
+# A tie stays: the current session already shows the state the icon does.
+# An UNKNOWN current session ranks 0, the same as one with no agent, so a
+# candidate with no agent (rank 0) never outranks anything and needs no
+# guard of its own.
+if [ "$_rank" = 1 ] && [ -n "$best" ]; then
+  _crk=0
+  if [ -n "$current" ]; then
+    _cur=$(mux_agent_state_skip "$dir" "$current" "$_notours")
+    _crk=$(mux_agent_rank "${_cur%% *}")
+  fi
+  [ "$bestr" -gt "$_crk" ] || best=
+fi
 
 # nothing blocked; nowhere to jump
 _sw=0

@@ -1274,6 +1274,9 @@ class Activate(unittest.TestCase):
         argv, _what = self.fired[0]
         self.assertIn("next-blocked", argv)
         self.assertNotIn("ssh", " ".join(argv))
+        # BY RANK: the session the icon's state comes from, not the walk the
+        # `b` key does.
+        self.assertIn("--rank", argv)
 
     def test_a_REMOTE_item_goes_over_the_transport(self):
         """And asks for next-blocked, not agent-summary. The same transport

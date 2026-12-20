@@ -1216,7 +1216,9 @@ async def activate(label, token="", part=None):
     if remote:
         argv = remote_argv(host, cmd=activate_cmd(part))
     else:
-        argv = [MUX, "next-blocked", "--print-client"]
+        # --rank: switch to the session the icon's state comes from, and
+        # only when it outranks the one already showing (mux next-blocked).
+        argv = [MUX, "next-blocked", "--print-client", "--rank"]
         if part:
             argv += ["--partition", part]
     out = await _fire(argv, f"switch {label or me}")

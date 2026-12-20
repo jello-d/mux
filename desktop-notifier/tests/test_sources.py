@@ -441,6 +441,16 @@ class ActivateCommand(unittest.TestCase):
                                    cmd=sources.activate_cmd("work"))
         self.assertIn("mux next-blocked --partition work", " ".join(argv))
 
+    def test_the_click_asks_by_RANK_and_falls_back_on_an_old_mux(self):
+        """--rank sends the human to the session the icon's state comes from.
+        A far side older than the flag answers 2, and must still get the walk
+        it always had rather than a click that does nothing; any other status
+        is passed back, so a refused switch is not reported as a success."""
+        cmd = sources.activate_cmd("work")
+        self.assertIn("mux next-blocked --rank --partition work;", cmd)
+        self.assertIn("[ $r -eq 2 ] || exit $r;", cmd)
+        self.assertIn("exec mux next-blocked --partition work'", cmd)
+
     def test_a_partition_that_is_not_a_LABEL_is_refused(self):
         """These names arrive from another machine and go straight back out
         inside `sh -lc`, so this is untrusted input crossing into a shell. The

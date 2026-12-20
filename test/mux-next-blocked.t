@@ -263,6 +263,61 @@ env -u MUX_SHARE TMUX="$T/default,0,0" \
   "$HERE/bin/mux" next-blocked /dev/pts/7 >/dev/null 2>&1 || _rc=$?
 [ "$_rc" = 1 ] || fail "a refused switch must exit 1, got $_rc"
 
+# --- --rank: THE TRAY CLICK GOES WHERE THE ICON POINTS ---------------------
+# The highest state wins (blocked > working > humming > idle), the earliest
+# into it on a tie, and only when it OUTRANKS the session the client is on
+# (`alpha` here): a click on an icon the current session already explains
+# must not move the human off it. The bare form above still walks blocked
+# sessions only, since that is the `b` key's job.
+cat >"$T/bin/tmux" <<'EOF'
+#!/bin/sh
+case "$*" in
+*list-sessions*)    printf 'alpha\nbravo\ncharlie\nworksess\n' ;;
+*client_pid*)       printf '4242\n' ;;
+*client_session*)   printf 'alpha\n' ;;
+*switch-client*)    printf 'SWITCH %s\n' "$*" >>"$TMUXLOG" ;;
+esac
+EOF
+chmod +x "$T/bin/tmux"
+_sd=$T/rt/mux/agent-state/default
+rk() {   # <alpha> <bravo> <charlie> <worksess>: each STATE:EPOCH or -
+  rm -f "$_sd"/p*
+  _i=0
+  for _a in "alpha $1" "bravo $2" "charlie $3" "worksess $4"; do
+    _i=$((_i + 1)); _ss=${_a%% *}; _v=${_a#* }
+    [ "$_v" = - ] && continue
+    agent_rec "$_sd/p$_i" "${_v%%:*}" "%$_i" "${_v##*:}" "$_ss" x
+  done
+  : >"$TMUXLOG"
+  env -u MUX_SHARE TMUX="$T/default,0,0" \
+    "$HERE/bin/mux" next-blocked --rank /dev/pts/7 >/dev/null \
+    || fail "next-blocked --rank exited $?"
+  cat "$TMUXLOG"
+}
+_to() { printf 'SWITCH switch-client -c /dev/pts/7 -t =%s' "$1"; }
 
+eq_rk() {   # <label> <got> <want>
+  [ "$2" = "$3" ] || fail "--rank $1: got [$2] want [$3]"
+}
+eq_rk working-outranks-idle "$(rk idle:50 working:300 working:200 idle:9)" \
+  "$(_to charlie)"
+eq_rk blocked-outranks-working \
+  "$(rk working:50 blocked:300 working:200 -)" "$(_to bravo)"
+eq_rk later-higher-wins "$(rk idle:50 working:100 blocked:400 -)" \
+  "$(_to charlie)"
+eq_rk tie-stays "$(rk working:500 working:300 working:200 idle:9)" ''
+eq_rk blocked-tie-stays "$(rk blocked:500 blocked:100 idle:9 -)" ''
+eq_rk lower-stays "$(rk blocked:500 working:100 idle:9 -)" ''
+eq_rk no-agent-takes-idle "$(rk - idle:300 idle:200 -)" "$(_to charlie)"
+eq_rk all-idle-stays "$(rk idle:500 idle:300 idle:200 idle:9)" ''
+eq_rk nothing-anywhere "$(rk - - - -)" ''
+# THE BARE FORM IS UNCHANGED: working never pulls the `b` key anywhere.
+rm -f "$_sd"/p*
+agent_rec "$_sd/p2" working %2 300 bravo x
+: >"$TMUXLOG"
+env -u MUX_SHARE TMUX="$T/default,0,0" \
+  "$HERE/bin/mux" next-blocked /dev/pts/7 >/dev/null
+[ ! -s "$TMUXLOG" ] || fail "the bare form switched to a WORKING session:
+$(cat "$TMUXLOG")"
 
 pass

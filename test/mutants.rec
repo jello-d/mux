@@ -5473,3 +5473,52 @@ t mux-check
 -     if mux_mode_valid "$_smode"; then
 +     if true; then
 m hybird
+
+= next-blocked-rank-ignored
+f libexec/mux-next-blocked
+t mux-next-blocked
+-     --rank)         _rank=1 ;;
++     --rank)         ;;
+m --rank working-outranks-idle
+
+= next-blocked-rank-every-state-counts
+f libexec/mux-next-blocked
+t mux-next-blocked
+-     r=$(mux_agent_rank "${pair%% *}")
++     r=1
+m --rank working-outranks-idle
+
+= next-blocked-rank-higher-state-wins
+f libexec/mux-next-blocked
+t mux-next-blocked
+-   [ "$r" -le "$bestr" ] || _take=1
++   :
+m --rank later-higher-wins
+
+= next-blocked-rank-earliest-on-a-tie
+f libexec/mux-next-blocked
+t mux-next-blocked
+-   if [ "$r" -eq "$bestr" ] && [ "$ep" -lt "$bestep" ]; then _take=1; fi
++   :
+m explicit client
+
+= next-blocked-rank-switches-off-a-tie
+f libexec/mux-next-blocked
+t mux-next-blocked
+-   [ "$bestr" -gt "$_crk" ] || best=
++   :
+m --rank tie-stays
+
+= notifier-local-click-by-rank
+f desktop-notifier/mux_desktop_notifier/sni.py
+t mux-desktop-notifier
+-         argv = [MUX, "next-blocked", "--print-client", "--rank"]
++         argv = [MUX, "next-blocked", "--print-client"]
+m test_the_LOCAL_item_runs_mux_directly
+
+= notifier-remote-click-swallows-the-status
+f desktop-notifier/mux_desktop_notifier/sources.py
+t mux-desktop-notifier
+-             f"[ $r -eq 2 ] || exit $r; exec mux next-blocked{p}'")
++             f"exec mux next-blocked{p}'")
+m test_the_click_asks_by_RANK_and_falls_back_on_an_old_mux
