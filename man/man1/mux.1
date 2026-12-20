@@ -312,6 +312,47 @@ editing the same name resumes it.
 .B mux rename " [" \fIOLD\fR "] " \fINEW\fR
 Rename a session and its matching layout.
 .TP
+.B mux mode " [" \fISESSION\fR " | \-\-all] [human | hybrid] [\-\-yes]"
+Show or set a session's MODE: whether agents may
+.B mux agent send
+into it.
+.B human
+takes nothing from an agent, in any state;
+.B hybrid
+takes an ordinary message into an idle or working agent and still never
+answers a prompt. The mode is the
+.B control
+class of every pane with no marker of its own (a pane's own marker wins
+either way), and lives on the session as the tmux option
+.BR @mux\-mode .
+.IP
+A new session gets its recorded mode, else the config's
+.BR session\-mode ,
+else
+.BR human .
+Setting one records it in
+.IR $MUX_STATE/modes.<partition> ,
+so a rebuilt session gets it back and a later config change reaches only
+sessions nobody set.
+.B \-\-all
+acts on every live or recorded session in the partition. With no mode
+word it prints
+.IR "SESSION MODE" .
+.IP
+TOWARD THE HUMAN IS FREE; toward
+.B hybrid
+needs a terminal AND
+.BR \-\-yes ,
+or the key (prefix
+.BR H ),
+the rule
+.B mux agent class
+applies to a pane: hybrid grants every agent on the box a way to type into
+the session. The gate is organisational, since an agent can run tmux itself;
+a naive call is refused and every change is logged.
+.B "mux mode SESSION sync"
+records what the live option says, which is the key's second half.
+.TP
 .B mux theme " [" \fINAME\fR " | next | prev]"
 Show, set, or cycle the current session's colour theme. Setting one REMEMBERS
 it: a theme chosen by hand is a decision, and the profile is the only place
@@ -1168,6 +1209,16 @@ would otherwise yank it), so nothing else puts it back.
 .IP
 Panes of differing HEIGHT are left alone: those are stacked rather than a single
 row, and it declines rather than rearranging a layout it does not model.
+.TP
+.B H
+Flip this session between
+.B human
+and
+.B hybrid
+(see
+.BR "mux mode" ),
+recording it and saying which it is now. An unset mode is human, so the
+first press opens the session to agent messages.
 .TP
 .B Space
 The explorer (\c
@@ -2318,9 +2369,10 @@ rather than taking a claim: the
 .BR window_id ,
 .BR window_name ,
 .BR pane ,
-.B control
+.BR control ,
+.B attention
 and
-.BR attention .
+.BR mode .
 The partition comes from the caller's own SOCKET and not from
 .BR context\-command ,
 which is a different question and can answer differently. It refuses, rather
@@ -2441,6 +2493,24 @@ and
 are ordinary: a running turn buffers the text and picks it up when it ends,
 which is the natural "queue the next instruction" case.
 .IP
+A HUMAN PANE TAKES NOTHING FROM AN AGENT, in any state, with reason
+.BR human :
+the pane's own
+.B control
+marker, else its session's mode (see
+.BR "mux mode" ),
+else
+.BR human .
+No policy grants it.
+.IP
+.B \-\-from
+SIGNS the text: mux prefixes
+.I "[from PARTITION::SESSION @WINDOW via mux agent send]"
+derived from the caller's own
+.BR $TMUX_PANE ,
+never from an argument, so a sender cannot claim another's name through it.
+With no pane to name it refuses rather than sending unsigned.
+.IP
 AND IT NEVER TYPES ACROSS A PARTITION, which is the one refusal with no
 override of any kind. A partition can be a boundary enforced by the kernel
 rather than by convention, in which case the pane on the far side holds
@@ -2519,6 +2589,15 @@ record names is gone. That distinction is the point: a remote
 at boot would otherwise report every pane as human\-controlled, which is
 plausible and wrong. Everything else in the answer is unaffected, so it is a
 missing FIELD rather than a missing answer.
+.B mode
+beside it is the session's mode
+.RB ( human " or " hybrid ,
+null with
+.BR control ),
+and an unmarked pane's
+.B control
+is that mode: the field a sender reads to choose between a message and a
+request file.
 .IP
 .B read
 RESOLVES THE PANE ITSELF, from the state record, rather than taking one from
@@ -2579,7 +2658,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 9" ,
+.BR "agent contract 10" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP
@@ -2979,8 +3058,10 @@ Invariants:
 .BR context\-command ,
 the
 .B latch\-*
-seams, and
-.BR env\-ready .
+seams,
+.BR env\-ready ,
+and
+.BR session\-mode .
 Every key, with its default and why you would change it, is documented in
 .IR $MUX_SHARE/config.sample ,
 which ships beside the code and is held against it by a test rather than by

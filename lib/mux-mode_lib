@@ -1,0 +1,97 @@
+#!/bin/sh
+# mux-mode_lib: a SESSION's mode (hybrid or human) and where it comes from.
+#
+# THE MODE IS THE CLASS OF EVERY PANE THAT HAS NO MARKER OF ITS OWN
+# (`mux_class_effective` in mux-class_lib is the one rule): `human` keeps
+# every agent's `mux agent send` out of the session, `hybrid` admits
+# ordinary messages. It lives on the session as the tmux option @mux-mode,
+# which every pane's format sees, and is REMEMBERED here so a rebuilt
+# session (`mux resume`, a `mux go` after the server died) gets back the
+# mode it had.
+#
+# WHERE A NEW SESSION'S MODE COMES FROM, in order:
+#
+#     the record   $MUX_STATE/modes.<partition>, NAME TAB MODE, written by
+#                  `mux mode` (and the toggle key) only, so it holds choices
+#     the config   `session-mode` in $MUX_DIR/config
+#     the code     human, the default out of the box
+#
+# A SIDECAR, NOT A THIRD COLUMN in sessions.<partition>: that file is read
+# by `cut -f1` and `awk $2` in several places, and a new fact goes beside a
+# record rather than into it.
+#
+# THE CALLER SOURCES THE DEPENDENCIES (a lib cannot source a lib):
+#
+#     mux-paths_lib      mux_state_path  mux_state_path_ro
+#     mux-class_lib      mux_mode_valid
+#     mux-context_lib    mux_ctx_conf (optional: without it, no config)
+
+MUX_MODE_DEFAULT=human
+
+mux_mode_file() {       # [partition] [ro]
+  _mfk=${1:-${MUX_CTX_PARTITION:-global}}
+  if [ -n "${2:-}" ]; then
+    mux_state_path_ro "modes.$_mfk"
+  else
+    mux_state_path "modes.$_mfk"
+  fi
+}
+
+# mux_mode_default -> the config's `session-mode`, else the code's default.
+# An INVALID value is the code's default, never passed on: `mux check` says
+# the key is bad, and a typo must not open a session to agents.
+mux_mode_default() {
+  _mdv=
+  if command -v mux_ctx_conf >/dev/null 2>&1; then
+    _mdv=$(mux_ctx_conf session-mode)
+  fi
+  if mux_mode_valid "$_mdv"; then
+    printf '%s\n' "$_mdv"
+  else
+    printf '%s\n' "$MUX_MODE_DEFAULT"
+  fi
+}
+
+mux_mode_recorded() {   # <name> [partition] -> the recorded mode, or nothing
+  _mrf=$(mux_mode_file "${2:-}" ro)
+  [ -f "$_mrf" ] || return 0
+  awk -F'\t' -v n="$1" '$1==n{print $2; exit}' "$_mrf"
+}
+
+# mux_mode_for NAME [partition] -> the mode a session built now should get.
+mux_mode_for() {
+  _mfr=$(mux_mode_recorded "$1" "${2:-}")
+  if mux_mode_valid "$_mfr"; then
+    printf '%s\n' "$_mfr"
+  else
+    mux_mode_default
+  fi
+}
+
+# mux_mode_record NAME MODE [partition]: replace NAME's record. Atomic by
+# rename, so a reader never sees half a file. Non-zero when it could not
+# write, which a caller reports: a mode that is set but not remembered
+# comes back as something else after a reboot.
+mux_mode_record() {
+  mux_mode_valid "${2:-}" || return 1
+  _mwf=$(mux_mode_file "${3:-}")
+  mkdir -p "$(dirname "$_mwf")" 2>/dev/null || return 1
+  _mwt=$_mwf.tmp.$$
+  { [ ! -f "$_mwf" ] || awk -F'\t' -v n="$1" '$1!=n' "$_mwf"
+    printf '%s\t%s\n' "$1" "$2"; } 2>/dev/null >"$_mwt" \
+    || { rm -f "$_mwt"; return 1; }
+  mv -f "$_mwt" "$_mwf" 2>/dev/null || { rm -f "$_mwt"; return 1; }
+}
+
+# mux_mode_rename OLD NEW [partition]: the record follows a rename, or the
+# renamed session comes back with the default.
+mux_mode_rename() {
+  _mno=$(mux_mode_recorded "$1" "${3:-}")
+  [ -n "$_mno" ] || return 0
+  _mnf=$(mux_mode_file "${3:-}")
+  _mnt=$_mnf.tmp.$$
+  awk -F'\t' -v o="$1" -v n="$2" 'BEGIN{OFS="\t"}
+    $1==n{next} $1==o{$1=n} {print}' "$_mnf" 2>/dev/null >"$_mnt" \
+    && mv -f "$_mnt" "$_mnf" 2>/dev/null || rm -f "$_mnt"
+  return 0
+}

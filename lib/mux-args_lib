@@ -52,7 +52,7 @@ mux_args_check() {   # <the caller's remaining $#>
   _an=$1
   case $cmd in
       go|resume|kill|kill-all|reload|ls|hide|show|show-all) ;;
-      save|new|help|theme|rename|edit|why) ;;
+      save|new|help|theme|rename|edit|why|mode) ;;
       *) echo "mux: unknown verb: $cmd" >&2; usage ;;
   esac
   # The retired verbs are the flag forms spelled out. Kept as aliases
@@ -95,6 +95,11 @@ mux_args_check() {   # <the caller's remaining $#>
         echo "mux: $cmd takes at most a NAME" >&2; usage; } ;;
       rename) { [ "$_an" -ge 1 ] && [ "$_an" -le 2 ]; } || {
         echo "mux: rename [OLD] NEW" >&2; usage; } ;;
+      # mode reads its own words and flags (cmd_mode), since `--yes` and
+      # `--all` may follow the positionals; this only bounds the count.
+      mode) [ "$_an" -le 4 ] || {
+        echo "mux: mode [SESSION|--all] [human|hybrid|toggle] [--yes]" >&2
+        usage; } ;;
       new) [ "$_an" -eq 1 ] || {
         echo "mux: new NAME (the session to create here)" >&2
         usage; } ;;
@@ -143,9 +148,9 @@ mux_args_check() {   # <the caller's remaining $#>
         echo "mux: --no-wait-env is only for resume" >&2; usage; } ;;
   esac
   case $cmd in
-      kill|show) ;;
+      kill|show|mode) ;;
       *) [ "$all" -eq 0 ] || {
-        echo "mux: --all is only for kill/show" >&2; usage; } ;;
+        echo "mux: --all is only for kill/show/mode" >&2; usage; } ;;
   esac
   case $cmd in
       resume) ;;

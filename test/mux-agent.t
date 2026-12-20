@@ -76,6 +76,11 @@ cat >"$T/bin/tmux" <<'EOF'
 # line off, which reads as a bug in the verb.
 _sock=
 [ "${1:-}" = -L ] && _sock=$2
+# THE SESSION MODE (@mux-mode) defaults to hybrid HERE, the fleet's setting,
+# so a case about something else is not refused as a human's; MODE=none is a
+# session with no mode, which is what human-by-default means.
+_mode=${MODE:-hybrid}
+[ "$_mode" = none ] && _mode=
 case "$*" in
 *list-clients*client_activity*)
   # presence's five fields, from a fixture declaring each client's activity
@@ -94,6 +99,10 @@ case "$*" in
 # that is what the real tool does: `display-message -t %999` succeeds and
 # answers every field empty, which is why the verb tests the session field
 # rather than the row.
+# --from SIGNS with the sender's session and window id. FROMID answers it;
+# BEFORE the self arm, which this format would also match.
+*display-message*'#{session_name}'?'#{window_id}')
+  printf '%s\n' "${FROMID:-}" ;;
 *display-message*session_name*)
   _j=$*; _dp=${_j##*-t }; _dp=${_dp%% *}
   awk -F'\t' -v pane="$_dp" -v k="$_sock" \
@@ -128,9 +137,9 @@ case "$*" in
   # definitions of one fixture being two tools.
   [ -z "${NOSERVER:-}" ] || exit 1
   awk -F'\t' -v c1="${CLASS1:-}" -v c2="${CLASS2:-}" -v k="$_sock" \
-    '$5 != k { next }
+    -v m="$_mode" '$5 != k { next }
      { c = ""; if ($4 == "%1") c = c1; if ($4 == "%2") c = c2;
-       print $4 "\t" c "\t" $2 "\t" $3 }' \
+       print $4 "\t" c "\t" $2 "\t" $3 "\t" m }' \
     "${PANESFILE:-/dev/null}" ;;
 *window_name*)   printf '%s\n' "${WINNAME:-main}" ;;
 # BEFORE the `@mux-control` arm, and that ordering is the point: a
@@ -143,8 +152,17 @@ case "$*" in
 # unanswered query falls back to `human`, so "escalate to human" was a
 # no-op and passed whichever way the comparison ran. The corpus said so.
 *@mux-attention*) printf '%s\n' "${ATTN:-}" ;;
+# send asks control and mode in ONE query, tab separated; class and self
+# ask the mode alone. Both before the bare control arm, which matches the
+# first.
+*@mux-control*@mux-mode*) printf '%s\t%s\n' "${CLASS:-}" "$_mode" ;;
+*@mux-mode*)     printf '%s\n' "$_mode" ;;
 *@mux-control*)  printf '%s\n' "${CLASS:-}" ;;
-*load-buffer*|*paste-buffer*|*send-keys*|*delete-buffer*)
+# THE PASTED TEXT is load-buffer's stdin, kept so --from can be asserted.
+*load-buffer*)
+  printf 'TMUX %s\n' "$*" >>"$CAPLOG"
+  cat >>"$CAPLOG.buf" ;;
+*paste-buffer*|*paste-buffer*|*send-keys*|*delete-buffer*)
   printf 'TMUX %s\n' "$*" >>"$CAPLOG" ;;
 # $NOSESSION makes the existence check fail, which is a DIFFERENT answer
 # from "it exists and is empty" and the whole reason open exits 3.
@@ -192,8 +210,8 @@ run() {   # <args...> -> stdout in $OUT, exit in $RC
     NOSERVER="${NOSERVER:-}" NOSESSION="${NOSESSION:-}" ATTN="${ATTN:-}" \
     NEWIDX="${NEWIDX:-3}" PANESFILE="${PANESFILE:-/dev/null}" \
     NEWWID="${NEWWID:-@3}" CLIENTSFILE="${CLIENTSFILE:-/dev/null}" \
-    SESSFILE="${SESSFILE:-}" \
-    MUX_SEND_POLICY_FILE="$T/etc/send-policy" \
+    SESSFILE="${SESSFILE:-}" MODE="${MODE:-}" FROMID="${FROMID:-}" \
+    TMUX_PANE="${TMUX_PANE:-}" MUX_SEND_POLICY_FILE="$T/etc/send-policy" \
     "$HERE/bin/mux" agent "$@" 2>"$T/err") || RC=$?
 }
 
@@ -425,11 +443,30 @@ eq peers-age-is-age \
 # --- peers reports WHO CONTROLS each pane ---------------------------------
 # So a caller can see the classification without attempting a send and reading
 # the refusal. One tmux query per PARTITION rather than per peer.
-CLASS2=agent run peers; unset CLASS2
+MODE=none CLASS2=agent run peers; unset MODE CLASS2
 eq peers-class-default \
   "$(jq '[p["control"] for p in d["peers"] if p["session"]=="alpha"][0]')" \
   human
+# A SESSION WITH NO MODE IS human, reported as such rather than null: null
+# is kept for "unknowable".
+eq peers-mode-default \
+  "$(jq '[p["mode"] for p in d["peers"] if p["session"]=="alpha"][0]')" \
+  human
 eq peers-class-agent \
+  "$(jq '[p["control"] for p in d["peers"] if p["session"]=="bravo"][0]')" \
+  agent
+
+# THE SESSION MODE IS THE CLASS OF AN UNMARKED PANE, and a pane's own marker
+# still wins over it: this is the field a sender reads to choose between a
+# message and a request file.
+MODE=hybrid CLASS2=agent run peers; unset MODE CLASS2
+eq peers-class-from-mode \
+  "$(jq '[p["control"] for p in d["peers"] if p["session"]=="alpha"][0]')" \
+  hybrid
+eq peers-mode-hybrid \
+  "$(jq '[p["mode"] for p in d["peers"] if p["session"]=="alpha"][0]')" \
+  hybrid
+eq peers-marker-beats-mode \
   "$(jq '[p["control"] for p in d["peers"] if p["session"]=="bravo"][0]')" \
   agent
 
@@ -451,7 +488,7 @@ eq peers-headless-state \
 # A PANE THAT IS GONE but whose record is not: the class is unknowable, which
 # is null rather than the default. `dead` records pane %7, which is in no
 # window of the live listing.
-CLASS2=agent run peers --partition work; unset CLASS2
+MODE=none CLASS2=agent run peers --partition work; unset MODE CLASS2
 # STATUS BEFORE PAYLOAD, at peers' first use of the flag. This is the rule the
 # contract gives a consumer, and it is what makes a failure legible: a mutation
 # that removed the `--partition` arm answers `{"status":"usage"}` (valid JSON
@@ -665,12 +702,12 @@ case $_o in
 esac
 
 # --- BLOCKED: mux will not answer a prompt on a human's behalf ------------
-# `alpha` is blocked. With no class set the pane is a HUMAN's: the safe
-# answer is the one you get by saying nothing.
-run send alpha 'y'
+# `alpha` is blocked. With no class set and no session mode the pane is a
+# HUMAN's: the safe answer is the one you get by saying nothing.
+MODE=none run send alpha 'y'; unset MODE
 eq blk-rc "$RC" 1
 eq blk-status "$(jq 'd["status"]')" refused
-eq blk-reason "$(jq 'd["reason"]')" blocked
+eq blk-reason "$(jq 'd["reason"]')" human
 eq blk-class "$(jq 'd["class"]')" human
 # NO OVERRIDE EXISTS FOR A HUMAN PANE, and the policy is never consulted.
 eq blk-override "$(jq 'd["override"]')" none
@@ -678,9 +715,55 @@ eq blk-msg "$(jq '"human-controlled" in d["message"]')" True
 
 # ... and the acknowledgement alone changes nothing, which is the property
 # that makes a forgeable flag safe to have: it grants nothing on its own.
-run send alpha 'y' --answer-prompt
+MODE=none run send alpha 'y' --answer-prompt; unset MODE
 eq blk-ack-rc "$RC" 1
 eq blk-ack-override "$(jq 'd["override"]')" none
+
+# A HYBRID PANE THAT IS BLOCKED is still refused with no policy: the mode
+# admits ordinary messages, never an answer to a prompt.
+run send alpha 'y'
+eq hyb-blk-rc "$RC" 1
+eq hyb-blk-reason "$(jq 'd["reason"]')" blocked
+eq hyb-blk-class "$(jq 'd["class"]')" hybrid
+
+# --- HUMAN REFUSES IN EVERY STATE ----------------------------------------
+# `bravo` is WORKING, which a hybrid session takes. A human one takes
+# nothing from an agent: idle or working, no paste reaches it.
+: >"$CAPLOG"
+MODE=none run send bravo 'not for you'; unset MODE
+eq human-working-rc "$RC" 1
+eq human-working-reason "$(jq 'd["reason"]')" human
+grep -q 'paste-buffer' "$CAPLOG" \
+  && fail "a human pane in a working state was typed into: $(cat "$CAPLOG")"
+MODE=none run send ahead 'not for you'; unset MODE
+eq human-idle-rc "$RC" 1
+eq human-idle-reason "$(jq 'd["reason"]')" human
+# A PANE MARKED human IN A HYBRID SESSION is human: the marker wins.
+CLASS=human run send bravo 'not for you'; unset CLASS
+eq human-marker-rc "$RC" 1
+eq human-marker-reason "$(jq 'd["reason"]')" human
+# AN AGENT PANE IN A HUMAN SESSION takes the message: the marker wins both
+# ways, which is what lets one pane of a human session take work.
+MODE=none CLASS=agent run send bravo 'for the agent'; unset MODE CLASS
+eq agent-in-human-rc "$RC" 0
+
+# --- --from: mux signs the text with the SENDER's address -----------------
+: >"$CAPLOG"; : >"$CAPLOG.buf"
+_fid=$(printf 'alpha\t@9')
+FROMID=$_fid TMUX_PANE=%9 run send bravo 'hi' --from; unset FROMID TMUX_PANE
+eq from-rc "$RC" 0
+eq from-text "$(cat "$CAPLOG.buf")" \
+  '[from global::alpha @9 via mux agent send] hi'
+# NO PANE, NO SIGNATURE: refused rather than sent unsigned.
+: >"$CAPLOG.buf"
+run send bravo 'hi' --from
+eq from-nopane-rc "$RC" 1
+eq from-nopane-msg "$(jq '"TMUX_PANE" in d["message"]')" True
+eq from-nopane-nopaste "$(cat "$CAPLOG.buf")" ''
+# A PANE THIS SERVER DOES NOT HAVE answers every field empty: refused.
+FROMID= TMUX_PANE=%999 run send bravo 'hi' --from; unset FROMID TMUX_PANE
+eq from-badpane-rc "$RC" 1
+eq from-badpane-msg "$(jq '"not a pane" in d["message"]')" True
 
 # --- an AGENT-CONTROLLED pane, with no policy -----------------------------
 # The class alone is not permission either. Both halves are required.
@@ -709,7 +792,7 @@ grep -q 'paste-buffer' "$CAPLOG" || fail "the override did not send"
 # class gate runs BEFORE the allowlist, so a grant naming only a window cannot
 # reach a human's pane by omission.
 pol 'send-blocked *'
-run send alpha 'y' --answer-prompt
+MODE=none run send alpha 'y' --answer-prompt; unset MODE
 eq human-star-rc "$RC" 1
 eq human-star-override "$(jq 'd["override"]')" none
 
@@ -1059,6 +1142,17 @@ case "$(cat "$CAPLOG")" in
     "it refused and wrote the option anyway: $(cat "$CAPLOG")" ;;
 esac
 
+# CONTROL IS JUDGED ON THE EFFECTIVE CLASS. An unmarked pane in a hybrid
+# session IS hybrid, so marking it hybrid relaxes nothing and goes through;
+# the same pane in a session with no mode is human, and the same call is a
+# relax, refused.
+: >"$CAPLOG"
+run class alpha --control hybrid
+eq "class-mode-same-rc" "$RC" 0
+MODE=none run class alpha --control hybrid; unset MODE
+eq "class-nomode-relax-rc" "$RC" 1
+eq "class-nomode-relax-reason" "$(jq 'd["reason"]')" relax
+
 # AND `--yes` ALONE IS NOT ENOUGH, which is the half that makes the flag mean
 # anything: a flag is forgeable (the agent composes its own argv), so it
 # grants nothing on its own. Same reasoning the send policy already uses.
@@ -1338,7 +1432,7 @@ selfrun() {   # <tmux> <pane> [args...]
   OUT=$(env -u MUX_SHARE MUX_DIR="$MUX_DIR" MUX_CACHE="$MUX_CACHE" \
     XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PATH="$T/bin:$PATH" \
     CAPLOG="${CAPLOG:-/dev/null}" PANESFILE="${PANESFILE:-/dev/null}" \
-    CLASS="${CLASS:-}" ATTN="${ATTN:-}" MUX_LOG="$T/log" \
+    CLASS="${CLASS:-}" ATTN="${ATTN:-}" MUX_LOG="$T/log" MODE="${MODE:-}" \
     TMUX="$_st" TMUX_PANE="$_sp" \
     "$HERE/bin/mux" agent self "$@" 2>"$T/err") || RC=$?
 }
@@ -1365,7 +1459,7 @@ eq self-window-typed "$(jq 'type(d["window"]).__name__')" int
 # window name holding a space comes back whole. tmux does not expand `\t` in
 # a format (measured: the fields arrive joined by a literal backslash-t,
 # which no IFS can split), so the query builds a real tab.
-CLASS= ATTN= selfrun /run/u/tmux-1000/global,9,0 %6; unset CLASS ATTN
+MODE=none selfrun /run/u/tmux-1000/global,9,0 %6; unset MODE CLASS ATTN
 eq self-space-wname "$(jq 'd["window_name"]')" 'two words'
 
 # THE CLASSES DEFAULT TO human, never to null: an unset marker means human to
@@ -1373,6 +1467,13 @@ eq self-space-wname "$(jq 'd["window_name"]')" 'two words'
 # invite a caller to guess.
 eq self-control-default "$(jq 'd["control"]')" human
 eq self-attention-default "$(jq 'd["attention"]')" human
+eq self-mode-default "$(jq 'd["mode"]')" human
+
+# THE SESSION MODE, and the control it implies for an unmarked pane; a
+# pane's own marker still wins (self-control above, agent in hybrid).
+MODE=hybrid selfrun /run/u/tmux-1000/global,9,0 %6; unset MODE CLASS ATTN
+eq self-mode "$(jq 'd["mode"]')" hybrid
+eq self-control-from-mode "$(jq 'd["control"]')" hybrid
 
 # THE PARTITION IS MY SOCKET'S, NOT THE CONTEXT COMMAND'S, which is the one
 # real decision in this verb. The hook here answers `global` while $TMUX

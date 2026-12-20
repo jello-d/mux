@@ -27,7 +27,7 @@ MUX_SHARE=${MUX_SHARE:-$(dirname "$0")/../share}
 # by the overlay counts, and one shadowed by it is judged on the overlay copy.
 for _l in mux-conf_lib mux-paths_lib mux-data_lib mux-context_lib \
     mux-scan_lib mux-profiles_lib mux-notify_lib mux-views_lib \
-    mux-sessions_lib; do
+    mux-sessions_lib mux-class_lib; do
   _lp=$(dirname "$0")/../lib/$_l
   [ -r "$_lp" ] || {
     printf '  [FAIL] %s missing (broken install)\n' "$_lp" >&2
@@ -274,6 +274,17 @@ EOF
     esac
   elif [ -f "$_cfgf" ]; then
     ok "config present; cannot audit its keys (no $_samp)"
+  fi
+  # A BAD session-mode IS READ AS human, the safe answer, so nothing breaks
+  # and nothing says so: the setting the human meant is silently not in
+  # force. Said here, beside the key audit.
+  _smode=$(mux_ctx_conf session-mode 2>/dev/null || true)
+  if [ -n "$_smode" ]; then
+    if mux_mode_valid "$_smode"; then
+      ok "session-mode $_smode (new sessions without a record)"
+    else
+      warn "session-mode '$_smode' is not human or hybrid: read as human"
+    fi
   fi
 else warn "no config overlay at $MUX_DIR (using shipped defaults)"; fi
 

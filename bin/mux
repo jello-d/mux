@@ -282,7 +282,8 @@ fi
 # ksh), so it cannot locate a sibling to source. mux-resolve_lib comes LAST
 # because it calls into mux-data_lib, mux-scan_lib and mux-sessions_lib.
 for _l in mux-paths_lib mux-data_lib mux-profiles_lib mux-scan_lib \
-    mux-sessions_lib mux-class_lib mux-log_lib mux-resolve_lib; do
+    mux-sessions_lib mux-class_lib mux-mode_lib mux-log_lib \
+    mux-resolve_lib; do
   [ -r "$MUX_LIB/$_l" ] || {
     echo "mux: $MUX_LIB/$_l missing (incomplete install)" >&2
     exit "$MUX_EC_FAIL"; }
@@ -896,6 +897,7 @@ cmd_rename() {
     mux_sess_drop "$_old" "$part"
     mux_sess_add "$_new" "$_oroot" "$part"
   fi
+  mux_mode_rename "$_old" "$_new" "$part"
   echo "mux: renamed session $_old -> $_new"
   if [ -f "$MUX_DIR/$_old.profile" ] \
      && [ ! -e "$MUX_DIR/$_new.profile" ]; then
@@ -906,6 +908,110 @@ cmd_rename() {
 }
 
 if [ "$cmd" = rename ]; then cmd_rename; fi
+
+# --- mode: who may type into a session, hybrid or human --------------------
+# `mux mode [SESSION]`                     print the mode
+# `mux mode [SESSION] human|hybrid [--yes]` set it, on the live session and
+#                                          in the record (mux-mode_lib)
+# `mux mode --all human|hybrid [--yes]`    every session, live or recorded
+# `mux mode SESSION sync`                  record what the live option says
+#                                          (the toggle key flips the option
+#                                          in tmux, then calls this)
+#
+# TOWARD THE HUMAN IS FREE, toward hybrid needs a terminal AND --yes, the
+# rule `mux agent class` applies to a pane, for its reason: hybrid GRANTS
+# every agent on the box a way to type here, so a bare agent call must not
+# be able to ask for it. The gate is organisational (an agent can run tmux
+# itself); its value is that a naive call is refused and every change is
+# logged.
+_mode_set() {   # <session> <mode> -> set the live option, then the record
+  if tm has-session -t "=$1" 2>/dev/null; then
+    tm set-option -t "=$1:" @mux-mode "$2" || {
+      echo "mux: could not set the mode of $1" >&2; return 1; }
+  fi
+  mux_mode_record "$1" "$2" "$part" || {
+    echo "mux: $1 is $2 now, but the record could not be written, so a" \
+      "rebuilt $1 would not get it back" >&2; return 1; }
+  mux_log mode "$1 ($part) -> $2"
+}
+# _mode_live SESSION -> its mode: the live option (`human` when unset), or
+# for a session that is not running, the mode a rebuild would give it.
+_mode_live() {
+  tm has-session -t "=$1" 2>/dev/null || { mux_mode_for "$1" "$part"
+    return 0; }
+  _mlv=$(tm show-options -qv -t "=$1:" @mux-mode 2>/dev/null) || _mlv=
+  mux_mode_valid "$_mlv" || _mlv=human
+  printf '%s\n' "$_mlv"
+}
+cmd_mode() {
+  _mw= _ms= _myes=0 _mn=0
+  for _ma in "$@"; do
+    case $_ma in
+      --yes) _myes=1 ;;
+      --all) all=1 ;;
+      human|hybrid|sync) _mw=$_ma ;;
+      -*) echo "mux: mode: unknown option: $_ma" >&2; usage ;;
+      *) _ms=$_ma; _mn=$((_mn + 1)) ;;
+    esac
+  done
+  [ "$_mn" -le 1 ] || usage
+  _mode_targets
+  if [ -z "$_mw" ]; then
+    while IFS= read -r _mx; do
+      printf '%s %s\n' "$_mx" "$(_mode_live "$_mx")"
+    done <<EOF
+$_msess
+EOF
+    exit "$MUX_EC_OK"
+  fi
+  if [ "$_mw" = sync ]; then
+    tm has-session -t "=$_ms" 2>/dev/null || {
+      echo "mux: mode sync: $_ms is not running" >&2
+      exit "$MUX_EC_NONAME"; }
+    _mode_set "$_ms" "$(_mode_live "$_ms")" || exit "$MUX_EC_FAIL"
+    exit "$MUX_EC_OK"
+  fi
+  if [ "$_mw" = hybrid ] && { [ "$_myes" -eq 0 ] || [ ! -t 0 ]; }; then
+    echo "mux: refused: hybrid lets every agent on this box type into" \
+      "the session. A human at a terminal adds --yes, or presses" \
+      "prefix H in it." >&2
+    exit "$MUX_EC_FAIL"
+  fi
+  _mrc=0
+  while IFS= read -r _mx; do
+    if _mode_set "$_mx" "$_mw"; then printf 'mux: %s is %s\n' "$_mx" "$_mw"
+    else _mrc=1; fi
+  done <<EOF
+$_msess
+EOF
+  [ "$_mrc" -eq 0 ] || exit "$MUX_EC_FAIL"
+  exit "$MUX_EC_OK"
+}
+# _mode_targets: $_msess, one session per line, from --all or the one named
+# (else the session this runs in). A name neither live nor recorded is 3.
+_mode_targets() {
+  if [ "$all" -eq 1 ]; then
+    [ -z "$_ms" ] && [ "$_mw" != sync ] || {
+      echo "mux: mode --all takes no SESSION, and no sync" >&2
+      usage; }
+    _msess=$( { tm list-sessions -F '#{session_name}' 2>/dev/null || true
+      mux_sess_list "$part"; } | awk 'NF && !seen[$0]++')
+  else
+    if [ -z "$_ms" ]; then
+      [ -n "${TMUX:-}" ] || {
+        echo "mux: mode needs a SESSION outside one (or --all)" >&2
+        exit "$MUX_EC_USAGE"; }
+      _ms=$(tm display-message -p '#{session_name}')
+    fi
+    _msess=$_ms
+    tm has-session -t "=$_ms" 2>/dev/null || mux_sess_has "$_ms" "$part" \
+      || { echo "mux: no such session: $_ms" >&2; exit "$MUX_EC_NONAME"; }
+  fi
+  [ -n "$_msess" ] || {
+    echo "mux: mode --all: no sessions here" >&2; exit "$MUX_EC_NONAME"; }
+  return 0
+}
+if [ "$cmd" = mode ]; then cmd_mode "$@"; fi
 
 # --- edit: open a profile, and never eat the work ---------------------------
 # `mux edit` is lib/mux-edit_lib.

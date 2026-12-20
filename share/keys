@@ -17,6 +17,7 @@ B	go back to the session you came from
 (	previous session
 u	put back the pane you just closed by accident
 E	even out every window on this server
+H	flip this session between human and hybrid (may agents send to it)
 r	rebuild this window's layout
 R	rebuild it from the profile, discarding local changes
 ?	this list

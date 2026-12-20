@@ -786,4 +786,15 @@ FAIL, so the check would pass on a box where mux resume refuses"
 has "NOSUCHPOINTER" "the refusal did not name the offending declaration"
 printf 'context-command cc\n' >"$T/conf/config"
 
+# --- a bad session-mode is SAID, since mux reads it as human in silence ----
+printf 'context-command cc\nsession-mode hybird\n' >"$T/conf/config"
+check >/dev/null
+has "[WARN] session-mode 'hybird' is not human or hybrid" "a misspelt
+session-mode was not reported, so the human believes new sessions are open
+to agents while every one is built human"
+printf 'context-command cc\nsession-mode hybrid\n' >"$T/conf/config"
+check >/dev/null
+has "[OK]   session-mode hybrid" "a valid session-mode was not reported"
+printf 'context-command cc\n' >"$T/conf/config"
+
 pass

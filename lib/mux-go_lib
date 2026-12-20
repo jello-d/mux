@@ -47,6 +47,7 @@
 #                        expand_tilde
 #     mux-class_lib      mux_class_valid
 #     mux-data_lib       mux_data_find
+#     mux-mode_lib       mux_mode_for
 #     mux-profiles_lib   mux_expand_tilde  mux_fold_tilde  mux_prof_directives
 #                        mux_prof_file  mux_prof_find  mux_prof_get
 #                        mux_prof_has
@@ -530,6 +531,11 @@ _go_build() {
           # the agent panes below inherit it, and a pane environment is
           # fixed at exec, so after the build is too late for them.
           mux_env_ensure "$name" || true
+          # THE SESSION MODE, from its record, else the config, else
+          # human (mux-mode_lib). Before any pane is built, so no agent
+          # in it can be sent to under a mode it was not given.
+          _gmode=$(mux_mode_for "$name" "$part")
+          tm set-option -t "=$name:" @mux-mode "$_gmode"
           win=$(tm display-message -p -t "$name:" \
             '#{window_index}')
           firstwin=$win

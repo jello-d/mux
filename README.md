@@ -943,6 +943,7 @@ Provided by `mux.tmux` (prefix table unless noted; your prefix is untouched):
 | `r` / `R`           | refresh / rebuild a wedged pane layout        |
 | `u`                 | put back a pane you closed by accident        |
 | `E`                 | even out every window on this server          |
+| `H`                 | flip this session human / hybrid (`mux mode`) |
 | `Space`             | the explorer (`choose-tree`)                  |
 | `Tab` / `BTab`      | next / previous window                        |
 | `?`                 | show this list (also `mux keys`)              |

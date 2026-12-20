@@ -95,6 +95,25 @@
 #env-timeout   2
 
 
+# --- SESSION MODE ----------------------------------------------------------
+
+# session-mode human|hybrid
+#
+# The mode a session gets when mux builds it (`mux go`, `mux new`, `mux
+# resume`) and has no mode of its own on record. `human` keeps every
+# agent's `mux agent send` out of it; `hybrid` lets an agent message an idle
+# or working agent in it, and still never answers a prompt. A pane's own
+# `control` class wins over the mode either way.
+#
+# A session's mode is remembered once set (`mux mode`, prefix H), and the
+# record wins over this key, so changing it changes only sessions that were
+# never set. To move existing ones: `mux mode --all hybrid --yes` at a
+# terminal. An invalid value is human (`mux check` reports it).
+#
+# Default: human
+#session-mode   human
+
+
 # --- LATCH -----------------------------------------------------------------
 # Five seams, each also settable as MUX_LATCH_<NAME> in the environment,
 # which wins over this file. mux owns the state machine; the transport is

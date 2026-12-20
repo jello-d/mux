@@ -48,3 +48,30 @@ mux_class_rank() {
     *)      echo 0 ;;
   esac
 }
+
+# mux_mode_valid MODE -> 0 for a SESSION mode: `hybrid` or `human`. Not
+# `agent`: a session is a human's place of work that agents may or may not
+# message, and an agent-supervised worker is a pane, declared per pane.
+mux_mode_valid() {
+  case ${1:-} in
+    human|hybrid) return 0 ;;
+  esac
+  return 1
+}
+
+# mux_class_effective PANE-CONTROL SESSION-MODE -> the class that governs a
+# pane: its own @mux-control when set, else its session's @mux-mode, else
+# `human`. THE ONE RULE every reader applies (send's gate, peers, self,
+# class), so a pane cannot read as one class to the gate and another to a
+# report. A pane's own marker wins in both directions: a worker opened
+# `--control agent` stays an agent in a human session, and a pane flipped
+# to `human` stays shut in a hybrid one.
+mux_class_effective() {
+  if mux_class_valid "${1:-}"; then
+    printf '%s\n' "$1"
+  elif mux_mode_valid "${2:-}"; then
+    printf '%s\n' "$2"
+  else
+    printf 'human\n'
+  fi
+}

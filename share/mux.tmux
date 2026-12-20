@@ -73,10 +73,22 @@ bind R run-shell "mux refresh --force"
 # bottom-pane height, which tmux has no way to know about.
 bind E run-shell "mux even --all"
 
-# prefix+? = WHAT ARE THE KEYS. `b`, `B`, `(`, `)`, `u`, `r`, `R` and `E` are
-# not guessable, and a key nobody can find is a feature nobody has. The list is
-# `mux keys`, which reads its descriptions from share/keys and is checked in
-# both directions against the binds above, so it cannot drift from them.
+# prefix+H = FLIP THIS SESSION BETWEEN human AND hybrid, the mode that says
+# whether agents may `mux agent send` into it (see `mux mode`). The flip is
+# done HERE, in tmux, because a keypress is the human's own act and needs no
+# terminal check; `mux mode ... sync` then records the new value so a rebuilt
+# session gets it back, and the message says which mode it is now. An unset
+# mode is human, so the first press makes it hybrid. H is not a tmux default.
+bind H if -F '#{==:#{@mux-mode},hybrid}' 'set @mux-mode human' \
+  'set @mux-mode hybrid' \; \
+  run-shell -b "mux mode -- #{q:session_name} sync" \; \
+  display-message "mux: #{session_name} is #{?@mux-mode,#{@mux-mode},human}"
+
+# prefix+? = WHAT ARE THE KEYS. `b`, `B`, `(`, `)`, `u`, `r`, `R`, `E` and `H`
+# are not guessable, and a key nobody can find is a feature nobody has. The
+# list is `mux keys`, which reads its descriptions from share/keys and is
+# checked in both directions against the binds above, so it cannot drift from
+# them.
 #
 # `display-popup -E` needs tmux 3.2; on an older one the key reports an error
 # and `mux keys` still works as a command. Not worth a version guard in a

@@ -460,7 +460,7 @@ if [ "$_verb" = send ]; then
   # the layer above composes in two lines, so mux does not grow a verb
   # that decides when a worker starts.
   _spart= _sack_prompt=0 _sack_blind=0 _senter=1
-  _ssess= _stext= _shave_text=0 _ssel=
+  _ssess= _stext= _shave_text=0 _ssel= _sfrom=0
   while [ $# -gt 0 ]; do
     case $1 in
       --partition) shift
@@ -477,6 +477,11 @@ if [ "$_verb" = send ]; then
       --answer-prompt) _sack_prompt=1; shift ;;
       --blind)         _sack_blind=1; shift ;;
       --no-enter)      _senter=0; shift ;;
+      # --from: SIGN the text with the sender's own address, which mux
+      # derives from the sender's pane (as `self` does) and never takes
+      # from an argument, so a sender cannot claim to be somebody else
+      # through this flag.
+      --from)          _sfrom=1; shift ;;
       --) shift; break ;;
       -)  # stdin, so a long charge is not an argv-length problem
           [ "$_shave_text" -eq 0 ] || _out usage 2 "send takes one TEXT"
@@ -517,12 +522,17 @@ if [ "$_verb" = send ]; then
   # otherwise be matched against a policy written in window names.
   _swin=$(_tx display-message -p -t "$_spane" '#{window_name}' \
     2>/dev/null || true)
-  _sclass=$(_tx display-message -p -t "$_spane" '#{@mux-control}' \
-    2>/dev/null || true)
-  case ${_sclass:-} in
-    agent|hybrid) ;;
-    *) _sclass=human ;;
-  esac
+  # THE EFFECTIVE CLASS: the pane's own marker, else its SESSION's mode,
+  # else human (mux_class_effective). One query, tab separated, since the
+  # session option is visible through the pane's format.
+  _stab=$(printf '\t')
+  _scm=$(_tx display-message -p -t "$_spane" \
+    "#{@mux-control}$_stab#{@mux-mode}" 2>/dev/null || true)
+  _scc= _scmd=
+  IFS="$_stab" read -r _scc _scmd <<EOF
+$_scm
+EOF
+  _sclass=$(mux_class_effective "$_scc" "$_scmd")
 
   # A SEND MAY NOT LEAVE THE CALLER'S OWN PARTITION, refused structurally
   # and before the policy, for exactly the reason `human` is.
@@ -573,8 +583,8 @@ if [ "$_verb" = send ]; then
       # rather than a token an operator has to remember: a
       # grant naming only a window would otherwise reach a
       # human's pane by omission.
-      _rf_why="it is human-controlled; mux does not"
-      _rf_why="$_rf_why answer a prompt on a human's behalf"
+      _rf_why="it is human-controlled; mux does not type into it for"
+      _rf_why="$_rf_why an agent (a human opens it: mux mode SESSION hybrid)"
     elif mux_send_allowed "$1" "${_rp:-global}" "$_ssess" \
         "${_swin:-}" "$_sclass"; then
       _rf_av=available
@@ -602,6 +612,13 @@ if [ "$_verb" = send ]; then
   # states and misses the common one. A structural refusal that only fires on
   # the unusual path is not structural.
   [ -z "$_scross" ] || _refuse cross-partition ''
+
+  # A HUMAN PANE TAKES NOTHING FROM AN AGENT, in any state: `human` is the
+  # mode a person chooses to keep agents out of a session, so an idle or
+  # working one is as shut as a blocked one. Before the state is read, for
+  # the boundary gate's reason: a refusal that only fired on the rare path
+  # would not be structural. `hybrid` is what admits ordinary messages.
+  [ "$_sclass" != human ] || _refuse human ''
 
   # THE STATE DECIDES WHETHER AN OVERRIDE IS NEEDED AT ALL. idle and
   # working are ordinary: a turn that is running buffers the text and
@@ -637,6 +654,23 @@ if [ "$_verb" = send ]; then
   # reads Enter as submit would send the first line on its own and leave
   # the rest arriving as a new prompt.
   #
+  # --from, SIGNED BY MUX: the sender's partition, session and window id,
+  # read from its own pane. A sender with no pane cannot be named, and is
+  # refused rather than sending unsigned text it asked to sign.
+  if [ "$_sfrom" -eq 1 ]; then
+    [ -n "${TMUX_PANE:-}" ] \
+      || _out refused 1 "--from needs a pane to name: no TMUX_PANE"
+    _sfid=$(_tx display-message -p -t "$TMUX_PANE" \
+      "#{session_name}$_stab#{window_id}" 2>/dev/null || true)
+    _sfs= _sfw=
+    IFS="$_stab" read -r _sfs _sfw <<EOF
+$_sfid
+EOF
+    [ -n "$_sfs" ] && [ -n "$_sfw" ] \
+      || _out refused 1 "--from: $TMUX_PANE is not a pane on this server"
+    _stext="[from ${_rp:-global}::$_sfs $_sfw via mux agent send] $_stext"
+  fi
+
   # A buffer named for this process, deleted on paste, so a human's own
   # tmux buffers are not clobbered by an agent talking to a peer.
   _sbuf=mux-send-$$
@@ -965,6 +999,14 @@ if [ "$_verb" = class ]; then
     [ -z "$_mv" ] && continue
     _was=$(_tx display-message -p -t "$_clpane" \
       "#{@mux-$_mk}" 2>/dev/null || true)
+    # CONTROL IS JUDGED ON THE EFFECTIVE CLASS, the one the gate applies:
+    # a pane with no marker in a hybrid session IS hybrid, and moving it
+    # to agent relaxes it.
+    if [ "$_mk" = control ]; then
+      _clmode=$(_tx display-message -p -t "$_clpane" '#{@mux-mode}' \
+        2>/dev/null || true)
+      _was=$(mux_class_effective "$_was" "$_clmode")
+    fi
     mux_class_valid "$_was" || _was=human
     if [ "$(mux_class_rank "$_mv")" -lt "$(mux_class_rank "$_was")" ]; then
       # RELAXING. A tty AND an explicit flag, or refuse and say which
@@ -1088,7 +1130,10 @@ EOF
   # and invite a caller to guess.
   _sfc=$(_tx show-options -pqv -t "$TMUX_PANE" @mux-control 2>/dev/null)
   _sfa=$(_tx show-options -pqv -t "$TMUX_PANE" @mux-attention 2>/dev/null)
-  case ${_sfc:-} in (agent|hybrid) ;; (*) _sfc=human ;; esac
+  # THE SESSION'S MODE, and control is the EFFECTIVE class it implies.
+  _sfm=$(_tx show-options -qv -t "$TMUX_PANE" @mux-mode 2>/dev/null) || _sfm=
+  mux_mode_valid "$_sfm" || _sfm=human
+  _sfc=$(mux_class_effective "$_sfc" "$_sfm")
   case ${_sfa:-} in (agent|hybrid) ;; (*) _sfa=human ;; esac
 
   printf '{"status":"ok","partition":%s,"session":%s,"window":%s,' \
@@ -1099,8 +1144,9 @@ EOF
     "$(mux_json_str "$_sfwid")" \
     "$(mux_json_str "$_sfwn")" \
     "$(mux_json_str "$TMUX_PANE")"
-  printf '"control":%s,"attention":%s}\n' \
-    "$(mux_json_str "$_sfc")" "$(mux_json_str "$_sfa")"
+  printf '"control":%s,"attention":%s,"mode":%s}\n' \
+    "$(mux_json_str "$_sfc")" "$(mux_json_str "$_sfa")" \
+    "$(mux_json_str "$_sfm")"
   exit "$MUX_EC_OK"
 fi
 
@@ -1260,9 +1306,11 @@ if [ "$_verb" = peers ]; then
       # the same ride `@mux-agent` took onto the strip's query: on a path
       # that runs per poll, the ROUND TRIP is the cost and the extra fields
       # are not.
-      _ctl=$(tmux -L "$_p" list-panes -a \
-        -F "#{pane_id}	#{@mux-control}	#{window_id}	#{window_name}" \
-        2>/dev/null) || _ctl=
+      # THE SESSION'S MODE RIDES ALONG as a fifth field: a session option
+      # is visible through each pane's format.
+      _pfmt="#{pane_id}	#{@mux-control}	#{window_id}	#{window_name}"
+      _pfmt="$_pfmt	#{@mux-mode}"
+      _ctl=$(tmux -L "$_p" list-panes -a -F "$_pfmt" 2>/dev/null) || _ctl=
       mux_agent_sessions "$_dir" | while IFS= read -r _s; do
         [ -n "$_s" ] || continue
         # ONE ENTRY PER WINDOW, which is vicus's R4 and the half of R8 that
@@ -1313,7 +1361,7 @@ if [ "$_verb" = peers ]; then
         # is the thing `read` and `send` avoid, and
         # answering a different question with it is not
         # the same as handing it over.
-        _cl= _wid= _wnm=
+        _cl= _wid= _wnm= _md=
         if [ -n "$_ctl" ]; then
           _pn=$(mux_agent_pane_win "$_dir" "$_s" "$_wi")
           # ONE LOOKUP EACH, rather than one answer split here. A window
@@ -1329,12 +1377,11 @@ if [ "$_verb" = peers ]; then
           _cl=$(printf '%s\n' "$_ctl" | awk \
             -F'\t' -v k="$_pn" \
             '$1 == k { print $2; exit }')
-          # PARENTHESISED for the bash 3.2 reason given above:
-          # this is inside the same `$( )`.
-          case ${_cl:-} in
-            (agent|hybrid) ;;
-            (*) _cl=human ;;
-          esac
+          _md=$(printf '%s\n' "$_ctl" | awk \
+            -F'\t' -v k="$_pn" \
+            '$1 == k { print $5; exit }')
+          mux_mode_valid "$_md" || _md=human
+          _cl=$(mux_class_effective "$_cl" "$_md")
           # The pane is gone but its record is
           # not: the class is unknowable, which
           # is null rather than the default.
@@ -1361,7 +1408,8 @@ if [ "$_verb" = peers ]; then
           "$([ -n "$_cl" ] \
             && mux_json_str "$_cl" \
             || printf null)"
-        printf '"root":%s}\n' \
+        printf '"mode":%s,"root":%s}\n' \
+          "$([ -n "$_cl" ] && mux_json_str "$_md" || printf null)" \
           "$(mux_json_str \
             "$(mux_sess_root "$_s" "$_p")")"
         done
