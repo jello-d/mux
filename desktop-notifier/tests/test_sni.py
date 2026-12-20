@@ -14,7 +14,9 @@ The rule the whole feed rests on, and the one these tests exist to protect:
   failure this indicator exists to prevent.
 """
 import asyncio
+import contextlib
 import importlib
+import io
 import os
 import tempfile
 import unittest
@@ -1230,11 +1232,23 @@ class Activate(unittest.TestCase):
         self.sni = _fresh()
         self.fired = []
 
-        async def _fake(argv, what, token=""):
+        async def _fake(argv, what, token="", extra=None):
             self.fired.append((list(argv), what))
             self.tokens.append(token)
+            self.extras.append(extra)
+            return self.switch_out
         self.tokens = []
+        self.extras = []
+        self.switch_out = ""
         self.sni._fire = _fake
+        # THE WINDOW'S IDENTITY IS STUBBED HERE and tested in WindowPids:
+        # these cases are about which command goes where.
+        self.asked = []
+
+        def _pids(host, part, out):
+            self.asked.append((host, part, out))
+            return [4242, 1000], ""
+        self.sni.window_pids = _pids
         self._env = os.environ.get("MUX_DESKTOP_NOTIFIER_ACTIVATE")
         os.environ.pop("MUX_DESKTOP_NOTIFIER_ACTIVATE", None)
 
@@ -1291,6 +1305,130 @@ class Activate(unittest.TestCase):
         asyncio.run(self.sni.activate("a box"))
         hook, _w = self.fired[1]
         self.assertEqual(hook, ["focus-window", "a box"])
+
+    def test_the_hook_gets_the_PID_CHAIN_and_the_switch_does_not(self):
+        """The window is found by process, never by title: the chain goes
+        to the hook in MUX_FOCUS_PIDS, nearest first."""
+        os.environ["MUX_DESKTOP_NOTIFIER_ACTIVATE"] = "focus-window"
+        asyncio.run(self.sni.activate("boxname"))
+        self.assertEqual(self.extras,
+                         [None, {"MUX_FOCUS_PIDS": "4242 1000"}])
+
+    def test_the_LOCAL_switch_prints_its_client_and_that_is_the_anchor(
+            self):
+        """Locally the switch names the client it acted on, and that output
+        (not a remote host) is what the identity is derived from."""
+        os.environ["MUX_DESKTOP_NOTIFIER_ACTIVATE"] = "focus-window"
+        self.switch_out = "4242\n"
+        asyncio.run(self.sni.activate(self.sni.local_label()))
+        self.assertIn("--print-client", self.fired[0][0])
+        self.assertEqual(self.asked[0][0], None, "local must not ask latches")
+        self.assertEqual(self.asked[0][2], "4242\n")
+
+    def test_a_REMOTE_switch_is_not_asked_to_print(self):
+        """A far-side pid means nothing here, and an older far-side mux
+        would refuse the flag: the remote half is unchanged."""
+        os.environ["MUX_DESKTOP_NOTIFIER_TRANSPORT"] = "ssh %h %q"
+        try:
+            asyncio.run(self.sni.activate("someotherbox"))
+        finally:
+            os.environ.pop("MUX_DESKTOP_NOTIFIER_TRANSPORT", None)
+        self.assertNotIn("--print-client", " ".join(self.fired[0][0]))
+
+    def test_NO_IDENTITY_means_the_hook_is_NOT_run_and_it_says_why(self):
+        """Without a process the hook could only guess a window."""
+        os.environ["MUX_DESKTOP_NOTIFIER_ACTIVATE"] = "focus-window"
+        self.sni.window_pids = lambda h, p, o: ([], "2 latches to boxname")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            asyncio.run(self.sni.activate("boxname"))
+        self.assertEqual(len(self.fired), 1, self.fired)
+        self.assertIn("2 latches to boxname", buf.getvalue())
+        self.assertIn("nothing is raised", buf.getvalue())
+
+
+class WindowPids(unittest.TestCase):
+    """`window_pids` and the two sources it reads, with real processes.
+
+    The chain is checked against THIS test's own process, whose parent is
+    known, and the locks are real files in a scratch directory.
+    """
+
+    def setUp(self):
+        self.sni = _fresh()
+        self.src = self.sni.sources
+        self.d = tempfile.TemporaryDirectory()
+        self.run_dir = self.d.name
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def _lock(self, name, *lines):
+        with open(os.path.join(self.run_dir, name + ".lock"), "w") as fh:
+            fh.write("".join(f"{x}\n" for x in lines))
+
+    def test_the_chain_starts_at_the_pid_and_climbs_to_its_parent(self):
+        chain = self.src.pid_chain(os.getpid())
+        self.assertEqual(chain[:2], [os.getpid(), os.getppid()])
+        self.assertNotIn(1, chain)
+
+    def test_a_dead_pid_is_NO_chain(self):
+        self.assertEqual(self.src.pid_chain(2147483646), [])
+
+    def test_a_latch_to_the_host_is_found_by_its_pid(self):
+        me = os.getpid()
+        self._lock("box", me, "box:2222", "", "")
+        self._lock("other", me + 0, "elsewhere", "", "")
+        self.assertEqual(self.src.latch_pids("box", None, self.run_dir), [me])
+
+    def test_a_DEAD_latch_is_not_a_candidate(self):
+        self._lock("box", 2147483646, "box", "", "")
+        self.assertEqual(self.src.latch_pids("box", None, self.run_dir), [])
+
+    def test_LINE_4_picks_the_partition(self):
+        me, parent = os.getpid(), os.getppid()
+        self._lock("box_work", me, "box", "", "work")
+        self._lock("box_play", parent, "box", "", "play")
+        self.assertEqual(
+            self.src.latch_pids("box", "work", self.run_dir), [me])
+
+    def test_an_UNKNOWN_partition_stays_a_candidate(self):
+        """An empty line 4 (the far side's default) or an older lock with no
+        line 4 might be the clicked item: kept, so two of them refuse
+        rather than one being picked."""
+        me, parent = os.getpid(), os.getppid()
+        self._lock("box", me, "box", "")
+        self._lock("box_s", parent, "box", "s", "")
+        self.assertEqual(self.src.latch_pids("box", "work", self.run_dir),
+                         sorted([me, parent]))
+
+    def test_window_pids_LOCAL_reads_the_switch_output(self):
+        pids, why = self.sni.window_pids(None, None, f"{os.getpid()}\n")
+        self.assertEqual(pids[0], os.getpid())
+        self.assertEqual(why, "")
+
+    def test_window_pids_LOCAL_with_no_pid_says_so(self):
+        for out in ("", "x\n", None):
+            pids, why = self.sni.window_pids(None, None, out)
+            self.assertEqual(pids, [])
+            self.assertIn("no client pid", why)
+
+    def test_window_pids_REMOTE_refuses_TWO_latches(self):
+        self.src.latch_pids = lambda h, p: [11, 12]
+        pids, why = self.sni.window_pids("box", "work", "")
+        self.assertEqual(pids, [])
+        self.assertIn("2 latches to box partition work", why)
+
+    def test_window_pids_REMOTE_with_NO_latch_says_so(self):
+        self.src.latch_pids = lambda h, p: []
+        pids, why = self.sni.window_pids("box", None, "")
+        self.assertEqual(pids, [])
+        self.assertIn("no live latch to box", why)
+
+    def test_window_pids_REMOTE_uses_the_one_latch(self):
+        self.src.latch_pids = lambda h, p: [os.getpid()]
+        pids, _why = self.sni.window_pids("box", None, "")
+        self.assertEqual(pids[0], os.getpid())
 
 
 class StreamingFeed(unittest.TestCase):
@@ -1975,6 +2113,37 @@ class FireEnvironment(unittest.TestCase):
 
     def test_the_click_token_WINS_over_an_inherited_one(self):
         self.assertEqual(self._seen("tok-3", "stale"), "tok-3")
+
+    def _pids_seen(self, extra, inherited):
+        """MUX_FOCUS_PIDS as the child sees it, the same rule as the token:
+        only this click's chain, never one the daemon inherited."""
+        # SET AFTER _fresh, which restores the environment it was given
+        # before returning: passed to it, nothing would be inherited.
+        sni = _fresh()
+        os.environ["MUX_FOCUS_PIDS"] = inherited
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "seen")
+            argv = ["sh", "-c",
+                    'printf %s "${MUX_FOCUS_PIDS-unset}" >"$1"', "sh", out]
+            try:
+                asyncio.run(sni._fire(argv, "probe", extra=extra))
+            finally:
+                os.environ.pop("MUX_FOCUS_PIDS", None)
+            with open(out) as f:
+                return f.read()
+
+    def test_an_INHERITED_pid_chain_is_removed(self):
+        self.assertEqual(self._pids_seen(None, "9 8"), "unset")
+
+    def test_the_click_pid_chain_is_set(self):
+        self.assertEqual(
+            self._pids_seen({"MUX_FOCUS_PIDS": "3 2"}, "9 8"), "3 2")
+
+    def test_fire_RETURNS_the_childs_stdout(self):
+        """The switch's stdout is the client pid the hook anchors on."""
+        sni = _fresh()
+        out = asyncio.run(sni._fire(["sh", "-c", "echo 4242"], "probe"))
+        self.assertEqual(out, "4242\n")
 
 
 class BannerClicks(unittest.TestCase):

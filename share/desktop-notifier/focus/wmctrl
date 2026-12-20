@@ -1,41 +1,64 @@
 #!/bin/sh
-# focus/wmctrl - raise a window by title on X11, whatever the window manager.
+# focus/wmctrl - raise the window running a process on X11, whatever the
+# window manager.
 #
-# An ACTIVATE hook; see focus/kitty for the contract and for the `[host]`
-# title mux emits.
+# An ACTIVATE hook; see focus/kitty for the contract and for
+# MUX_FOCUS_PIDS, the process chain every hook here anchors on.
 #
 #     desktop-notifier-activate   wmctrl
 #
-# THE WIDEST COVERAGE PER LINE IN THIS DIRECTORY, which is why it is here
-# rather than a hook per window manager: wmctrl talks EWMH, so one file
-# reaches i3, bspwm, openbox, awesome, xfwm, Mutter-on-X11 and KWin-on-X11
-# without knowing which of them it is talking to. Every Wayland compositor
-# needs its own hook because each has its own IPC; X11 standardised this
-# twenty years ago and the standard still works.
+# THE WIDEST COVERAGE PER LINE IN THIS DIRECTORY: wmctrl talks EWMH, so one
+# file reaches i3, bspwm, openbox, awesome, xfwm, Mutter-on-X11 and
+# KWin-on-X11 without knowing which of them it is talking to.
 #
-# ALSO COVERS XWayland AND THAT IS A TRAP, so it is worth saying plainly: on
-# a Wayland session `DISPLAY` is usually set for XWayland's benefit, so this
-# hook will happily run and will only ever see X11 clients. If your terminal
-# is a native Wayland one, it is invisible here and the right hook is the one
-# named after your compositor. The guard below cannot tell the two apart,
-# because from inside X11 there is nothing to see.
+# `wmctrl -lp` LISTS EACH WINDOW'S _NET_WM_PID, so the window is the one
+# whose pid is nearest in the chain, raised by its id (`-ia`). A pid owning
+# several windows is refused rather than guessed. A client that sets no
+# _NET_WM_PID lists as 0 and can never match.
 #
-# NO REGEX, AND NO ESCAPING, which is the difference from sway's and
-# Hyprland's: `wmctrl -a` matches a SUBSTRING of the title, so the brackets
-# mux emits are literal characters and carry the anchoring for free.
+# ALSO COVERS XWayland AND THAT IS A TRAP: on a Wayland session `DISPLAY`
+# is usually set for XWayland's benefit, so this hook will run and only
+# ever see X11 clients. A native Wayland terminal is invisible here; use the
+# hook named after your compositor.
 #
-# NOT VERIFIED AGAINST A RUNNING X SERVER. `wmctrl` is not packaged on this
-# fleet and there is no X session here, so the flag and its substring
-# semantics come from wmctrl(1) rather than from a run.
+# VERIFIED AGAINST wmctrl 1.07 and xterm 407 under test/lab's X server
+# (2026-12-19): two windows ending in the same `[host]`, each raised by its
+# own pid chain, and a windowless process refused. xterm sets _NET_WM_PID.
 set -eu
 
 _me=focus/wmctrl
 _label=${1:-}
 [ -n "$_label" ] || { echo "usage: $_me LABEL" >&2; exit 78; }
+_pids=${MUX_FOCUS_PIDS:-}
+case $_pids in
+  (''|*[!0-9\ ]*)
+    echo "$_me: MUX_FOCUS_PIDS is unset or not a pid list, so there is no
+process to find '$_label' by (the notifier sets it on a click)" >&2
+    exit 78 ;;
+esac
 [ -n "${DISPLAY:-}" ] || {
   echo "$_me: DISPLAY unset, so there is no X server to ask" >&2; exit 78; }
 command -v wmctrl >/dev/null 2>&1 || {
   echo "$_me: wmctrl is not on PATH" >&2; exit 78; }
 
-wmctrl -a "[$_label]" >/dev/null 2>&1 || {
-  echo "$_me: no X11 window titled '$_label'" >&2; exit 78; }
+_list=$(wmctrl -lp 2>/dev/null) || {
+  echo "$_me: wmctrl would not list the windows" >&2; exit 78; }
+_id=
+for _p in $_pids; do
+  _r=$(printf '%s\n' "$_list" | awk -v p="$_p" \
+    '$3 == p { n++; if (!id) id = $1 } END { if (n) print n, id }')
+  [ -n "$_r" ] || continue
+  case $_r in
+    ('1 '*) _id=${_r#1 }; break ;;
+    (*) echo "$_me: process $_p draws ${_r%% *} windows, so which one shows
+'$_label' cannot be told here" >&2
+        exit 78 ;;
+  esac
+done
+[ -n "$_id" ] || {
+  echo "$_me: no X11 window belongs to any of pids [$_pids] for
+'$_label'" >&2
+  exit 78; }
+
+wmctrl -ia "$_id" >/dev/null 2>&1 || {
+  echo "$_me: could not raise X11 window $_id" >&2; exit 78; }

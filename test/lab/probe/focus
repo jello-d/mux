@@ -8,16 +8,17 @@
 # stub. It cannot know whether the compositor ACCEPTS that syntax, and four
 # of the six hooks shipped saying exactly that in their headers.
 #
-# THE ANCHOR IS THE PRIZE. mux's windows end in `[host_short]`, and the hooks
-# match on the brackets because the bare name would also hit a SESSION called
-# `northgate` or a path in a title. A stub can only record that the pattern
-# was composed; a real matcher is the only thing that can show it DISCRIMINATES.
-# So the decoys are the point of this file:
+# THE ANCHOR IS A PROCESS. A click hands the hook MUX_FOCUS_PIDS, a pid and
+# its ancestors nearest first, and the hook raises the window that pid's
+# process lives in. Here each target window runs `sleep TAG` with a unique
+# TAG; the probe finds that process in /proc and builds the chain exactly
+# as the notifier does. The decoys are the point:
 #
-#   [northgate] in brackets     must be raised
-#   northgate, no brackets      must NOT be raised
-#   [northgatex]                must NOT be raised, which is what the CLOSING
-#                               bracket buys and no argv check can see
+#   two windows ending in the SAME `[northgate]`, which is what a title
+#   matcher could never tell apart: the one asked for must be raised, and
+#   the one created FIRST is the one a first-match would land on
+#
+#   a process in NO window (a sleep this probe starts): must be refused
 #
 # EVERY CASE STARTS FROM THE WRONG WINDOW, because a hook that does nothing
 # at all passes any assertion made about a window that was already focused.
@@ -42,9 +43,11 @@ bad()  { _fail=$((_fail + 1)); printf '    FAIL %s\n' "$1" >&2
 # whole point of `up` writing a file: a hook guards on its compositor's own
 # variable and would refuse 78 without it, and that refusal reads exactly
 # like the matcher failing.
-runhook() {
+runhook() {   # PIDS LABEL
+  _pids=$1; shift
   # shellcheck disable=SC1091   # written by the environment's up()
   ( set -a; . "$_dir/env"; set +a
+    MUX_FOCUS_PIDS=$_pids; export MUX_FOCUS_PIDS
     # AN ENVIRONMENT MAY OWE THE HOOK AN ARGUMENT, which `focus/kitty` is
     # the first to need: kitten cannot find a kitty from a process with no
     # controlling terminal, so the socket address arrives as `--to` exactly
@@ -57,11 +60,48 @@ runhook() {
     fi ) >"$_dir/hook.out" 2>"$_dir/hook.err"
 }
 
-# `raises LABEL TITLE` -> the hook, started from a decoy, lands on TITLE.
+# `chain TAG` -> the pid chain of the `sleep TAG` this user runs, nearest
+# first and stopping before 1, built from /proc as the notifier builds it.
+# Empty when there is not exactly one such process.
+chain() {
+  python3 -I - "$1" <<'PY'
+import os, sys
+tag, me, hits = sys.argv[1], os.getuid(), []
+for d in os.listdir("/proc"):
+    if not d.isdigit():
+        continue
+    try:
+        if os.stat("/proc/" + d).st_uid != me:
+            continue
+        with open("/proc/%s/cmdline" % d, "rb") as f:
+            argv = f.read().split(b"\0")[:-1]
+    except OSError:
+        continue
+    if [os.path.basename(argv[0]) if argv else b"", argv[1:]] == \
+            [b"sleep", [tag.encode()]]:
+        hits.append(int(d))
+if len(hits) == 1:
+    out, p = [], hits[0]
+    while p > 1 and p not in out:
+        out.append(p)
+        try:
+            with open("/proc/%d/stat" % p) as f:
+                p = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    print(" ".join(map(str, out)))
+PY
+}
+
+# `raises TAG TITLE` -> the hook, started from a decoy and handed TAG's
+# chain, lands on TITLE.
 raises() {
   "$E" focus "$DECOY" || { bad "$1: could not start from the decoy"; return; }
+  _c=$(chain "$1")
+  [ -n "$_c" ] || { bad "raises  $1" "no single process ran sleep $1"
+    return; }
   sleep 0.2
-  _rc=0; runhook "$1" || _rc=$?
+  _rc=0; runhook "$_c" northgate || _rc=$?
   sleep 0.3
   _got=$("$E" focused || echo '(none)')
   if [ "$_got" = "$2" ]; then
@@ -72,12 +112,15 @@ raises() {
   fi
 }
 
-# `refuses LABEL` -> the hook does NOT move focus off the decoy, and says so
-# with 78 rather than claiming success.
+# `refuses TAG` -> handed TAG's chain, the hook does NOT move focus off the
+# decoy, and says so with 78 rather than claiming success.
 refuses() {
   "$E" focus "$DECOY" || { bad "$1: could not start from the decoy"; return; }
+  _c=$(chain "$1")
+  [ -n "$_c" ] || { bad "refuses $1" "no single process ran sleep $1"
+    return; }
   sleep 0.2
-  _rc=0; runhook "$1" || _rc=$?
+  _rc=0; runhook "$_c" northgate || _rc=$?
   sleep 0.3
   _got=$("$E" focused || echo '(none)')
   if [ "$_got" != "$DECOY" ]; then
@@ -94,45 +137,30 @@ refuses() {
 printf '  %s via focus/%s\n' "$_env" "$_hook"
 
 # ONE SPACE BETWEEN THE FIELDS, not the run of them mux's own
-# `set-titles-string` uses, and the reason is a fact about kitty: it
-# COLLAPSES runs of whitespace in a window title, so a fixture asking for
-# four spaces gets one back and a `grep -qxF` poll for the title it asked
-# for never matches. mux is unaffected in anger because its separator is
-# four U+2800 BRAILLE BLANKs rather than spaces, which no terminal treats as
-# whitespace. The separator is incidental to what is under test here, which
-# is the bracket anchor, so the fixture uses the form every environment
-# stores verbatim.
+# `set-titles-string` uses: kitty COLLAPSES runs of whitespace in a window
+# title, so a fixture asking for four spaces gets one back and the poll for
+# the title it asked for never matches. Titles only identify windows to the
+# FIXTURE here; the hook never sees one.
 #
 # --- THE FIXTURE ----------------------------------------------------------
-# Four windows, and three of them are decoys chosen to break a matcher that
-# is almost right. The first is where every case starts from.
+# The tags are unique durations, long enough to outlive any run.
 DECOY='shell:~ [elsewhere]'
 "$E" window "$DECOY"
-# A LONGER NAME IN BRACKETS: what a matcher missing the CLOSING bracket would
-# hit. This is the case `mux-focus-hooks.t` can only assert as a string.
-#
-# IT IS CREATED BEFORE THE REAL ONE, AND THAT ORDERING IS THE ASSERTION.
-# Measured against a live wayfire: with the target created first, a hook
-# whose anchor has LOST its closing bracket matches both windows, takes the
-# first, and lands on the right one anyway, so the case passes while the
-# rule it exists for is gone. Creating this one first makes a broken anchor
-# land HERE instead. The ordering was arbitrary and was deciding whether the
-# probe's best case could fail at all, which is this tree's own
-# vacuous-assertion rule met in a fixture's creation order rather than in
-# its values.
-"$E" window 'mux api [northgatex]'
-"$E" window 'mux api [northgate]'
-# NO BRACKETS: what an unanchored matcher would hit. A session really can be
-# called after a host, which is why the hooks anchor at all.
-"$E" window 'northgate'
+# THE TWIN IS CREATED FIRST, so a hook that matched `[northgate]` and took
+# the first window would land on it. Both carry the host a title anchor saw.
+"$E" window 'mux api [northgate]' 6101
+"$E" window 'mux web [northgate]' 6102
 
-raises  northgate  'mux api [northgate]'
-refuses nosuchhost
-# THE SUBSTRING CASES, which are the ones a real matcher answers and a
-# recorded argv cannot. `northgat` is a prefix of the real host and of the
-# decoy; `elsewher` is a prefix of the decoy's own label.
-refuses northgat
-refuses gate
+raises 6102 'mux web [northgate]'
+raises 6101 'mux api [northgate]'
+
+# A PROCESS IN NO WINDOW: a sleep started here, outside the compositor.
+# Its chain runs through this probe, which no window on this display owns.
+sleep 6103 &
+_orphan=$!
+refuses 6103
+kill "$_orphan" 2>/dev/null || :
+wait "$_orphan" 2>/dev/null || :
 
 printf '  %s: %d ok, %d failed\n' "$_env/$_hook" "$_pass" "$_fail"
 [ "$_fail" -eq 0 ]

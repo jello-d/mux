@@ -415,9 +415,16 @@ tray would be saying there are three machines.
 **A click carries the partition**: `mux next-blocked --partition work`. Without
 it every item on a host does the same thing: the far side's login shell
 resolves its own default and jumps there, landing on a real session that is not
-the one you clicked. The focus hook still gets the **host** as its first
-argument (the shipped examples match a terminal title against `[host]`), with
-the partition as a second one it may ignore.
+the one you clicked. The focus hook gets the **host** and partition as
+arguments, for its messages.
+
+**A click raises a window by PROCESS, never by title.** Titles repeat (one
+session name inside and outside a partition, two terminals on one host). The
+local switch prints the pid of the tmux client it moved (`mux next-blocked
+--print-client`); for a latched host the process is the `mux latch` holding
+it. The hook gets that pid and its ancestors in `MUX_FOCUS_PIDS` and raises the
+window the nearest one owns. With two latches to one host and partition, or
+one process owning several windows, nothing is raised and the log says why.
 
 **An unreachable host keeps its items.** The partition set lives on the other
 machine, so a failed query means "could not ask", never "it has none":

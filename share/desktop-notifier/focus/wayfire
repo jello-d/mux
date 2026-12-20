@@ -1,15 +1,20 @@
 #!/bin/sh
-# focus/wayfire - raise a window by title under wayfire.
+# focus/wayfire - raise the window running a process, under wayfire.
 #
-# An ACTIVATE hook; see focus/kitty for the contract and for the `[host]`
-# title mux emits.
+# An ACTIVATE hook; see focus/kitty for the contract and for
+# MUX_FOCUS_PIDS, the process chain every hook here anchors on.
 #
 #     desktop-notifier-activate   wayfire
 #
 # TWO STEPS, like focus/niri and for the same reason: wayfire's only focus
 # verb is `window-rules/focus-view`, which takes a view ID. Asked of a live
-# compositor rather than read: of 79 IPC methods, none matches by title. So
-# the anchor is matched HERE and only an id crosses into wayfire.
+# compositor rather than read: of 79 IPC methods, none matches by anything.
+# So the view is chosen HERE, by its `pid`, and only an id crosses over.
+#
+# A VIEW'S pid IS THE TERMINAL PROCESS, so this is exact when each window
+# is its own process (one kitty per window, foot, alacritty) and AMBIGUOUS
+# when one process draws several windows (a single kitty instance): then
+# it refuses, naming focus/kitty, rather than raising one of them.
 #
 # IT TALKS TO THE SOCKET DIRECTLY, which is what makes python3 a dependency,
 # uniquely in this directory. There is no CLI to call: wayfire ships eight
@@ -23,10 +28,9 @@
 # would add a dependency mux cannot install. No python3 is answered as 78,
 # naming it.
 #
-# A LITERAL SUBSTRING MATCH, so nothing is escaped, where focus/sway and
-# focus/hyprland hand a REGEX to the compositor. That is the quieter half of
-# matching here rather than there: `[` needs no treatment, because no regex
-# engine ever sees it.
+# VERIFIED AGAINST A LIVE wayfire 0.12.0 by test/lab (2026-12-19): two
+# windows ending in the same `[host]`, each raised by its own pid chain,
+# and a windowless process refused.
 #
 # THE FILTER IS wayfire's OWN. A view is a candidate only when it is mapped,
 # is not `desktop-environment` and has a real pid, which is the same triple
@@ -43,6 +47,13 @@ set -eu
 _me=focus/wayfire
 _label=${1:-}
 [ -n "$_label" ] || { echo "usage: $_me LABEL" >&2; exit 78; }
+_pids=${MUX_FOCUS_PIDS:-}
+case $_pids in
+  (''|*[!0-9\ ]*)
+    echo "$_me: MUX_FOCUS_PIDS is unset or not a pid list, so there is no
+process to find '$_label' by (the notifier sets it on a click)" >&2
+    exit 78 ;;
+esac
 # CHECKED BEFORE THE TOOL, because the socket is the half that is usually
 # missing: wayfire's IPC is a plugin you enable, and a box running wayfire
 # with no `ipc` in its plugin list has no socket at all.
@@ -53,20 +64,16 @@ command -v python3 >/dev/null 2>&1 || {
   echo "$_me: python3 is not on PATH, and this hook needs it to speak
 wayfire's IPC (see the header)" >&2; exit 78; }
 
-# THE ANCHOR IN A VARIABLE, for focus/niri's reason: `[label]` with its
-# brackets is the fact this directory turns on, and a rule buried in a
-# continued line is one the mutation corpus cannot take as a target.
-_anchor="[$_label]"
-
 # ARGUMENTS, NEVER INTERPOLATION. The label arrives from a tray item and the
 # heredoc is quoted, so no value is ever read as python source.
-python3 - "$_me" "$WAYFIRE_SOCKET" "$_anchor" <<'PY' || exit 78
+python3 - "$_me" "$WAYFIRE_SOCKET" "$_label" "$_pids" <<'PY' || exit 78
 import json
 import socket
 import struct
 import sys
 
-me, sock_path, anchor = sys.argv[1], sys.argv[2], sys.argv[3]
+me, sock_path, label = sys.argv[1], sys.argv[2], sys.argv[3]
+pids = [int(p) for p in sys.argv[4].split()]
 
 
 def die(msg):
@@ -113,11 +120,9 @@ if isinstance(views, dict) and "error" in views:
 if not isinstance(views, list):
     die("wayfire's view list is not a list")
 
-# FIRST MATCH WINS, which is a real choice: a label is a HOST, so two
-# terminals showing sessions on one machine both carry the anchor. Raising
-# either is a better answer than refusing, and the click has already
-# switched the session on the far side regardless.
-match = None
+# NEAREST PROCESS WINS: the chain runs from the switched client outwards,
+# so the first pid that owns a candidate view is the terminal showing it.
+by_pid = {}
 for v in views:
     if not isinstance(v, dict):
         continue
@@ -127,12 +132,21 @@ for v in views:
         continue
     if v.get("pid") == -1:
         continue
-    if anchor in (v.get("title") or ""):
-        match = v
+    by_pid.setdefault(v.get("pid"), []).append(v)
+
+match = None
+for p in pids:
+    found = by_pid.get(p, [])
+    if len(found) > 1:
+        die("process %d draws %d windows, so which one shows %r cannot be "
+            "told here; use focus/kitty" % (p, len(found), label))
+    if found:
+        match = found[0]
         break
 
 if match is None:
-    die("no wayfire window titled %r" % anchor)
+    die("no wayfire window belongs to any of pids %s for %r"
+        % (" ".join(map(str, pids)), label))
 
 res = call("window-rules/focus-view", {"id": match["id"]})
 if isinstance(res, dict) and "error" in res:

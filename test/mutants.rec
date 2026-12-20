@@ -678,7 +678,7 @@ m trap deleted the HOLDER's lock
 = latch-lock-omits-the-target
 f libexec/mux-latch
 t mux-latch
-- printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
+- printf '%s\n%s\n%s\n%s\n' "$$" "$_target" "$_sess" "$_part" >"$_lock"
 + printf '%s\n' "$$" >"$_lock"
 m line 2 must be the target
 
@@ -1300,8 +1300,8 @@ m three arguments must be a usage error
 = latch-lock-omits-the-session-line
 f libexec/mux-latch
 t mux-latch
-- printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
-+ printf '%s\n%s\n' "$$" "$_target" >"$_lock"
+- printf '%s\n%s\n%s\n%s\n' "$$" "$_target" "$_sess" "$_part" >"$_lock"
++ printf '%s\n%s\n\n%s\n' "$$" "$_target" "$_part" >"$_lock"
 m line 3 must be the session
 
 = indicator-partition-letter-not-drawn
@@ -4601,13 +4601,6 @@ t mux-migrate-profiles
 +   if false; then _pairs="$_pairs layout=$_base"
 m split-row: got
 
-= focus-kitty-matches-an-unanchored-title
-f share/desktop-notifier/focus/kitty
-t mux-focus-hooks
-- _m="title:\\[$_label\\]"
-+ _m="title:$_label"
-m kitty-argv: got
-
 = focus-kitty-acts-with-no-label
 f share/desktop-notifier/focus/kitty
 t mux-focus-hooks
@@ -4621,13 +4614,6 @@ t mux-focus-hooks
 - command -v kitten >/dev/null 2>&1 || {
 + true >/dev/null 2>&1 || {
 m kitten is not on PATH
-
-= focus-wayfire-matches-an-unanchored-title
-f share/desktop-notifier/focus/wayfire
-t mux-focus-hooks
-- _anchor="[$_label]"
-+ _anchor="[$_label"
-m wayfire-id: focused the wrong view
 
 = focus-wayfire-skips-the-socket-check
 f share/desktop-notifier/focus/wayfire
@@ -4699,40 +4685,19 @@ t mux-config-roots
 +                         colour themes, yours or overriding a shipped one
 m never names them, so a user cannot discover the overlay
 
-= focus-sway-anchor-unescaped
-f share/desktop-notifier/focus/sway
-t mux-focus-hooks
-- swaymsg "[title=\"\\[$_label\\]\"] focus" >/dev/null 2>&1 || {
-+ swaymsg "[title=\"$_label\"] focus" >/dev/null 2>&1 || {
-m sway-argv: got
-
-= focus-wmctrl-anchor-escaped
-f share/desktop-notifier/focus/wmctrl
-t mux-focus-hooks
-- wmctrl -a "[$_label]" >/dev/null 2>&1 || {
-+ wmctrl -a "\\[$_label\\]" >/dev/null 2>&1 || {
-m wmctrl-argv: got
-
 = focus-hyprland-trusts-its-exit-code
 f share/desktop-notifier/focus/hyprland
 t mux-focus-hooks
--   (ok*) ;;
-+   (*) ;;
-m hypr-exit-0-but-failed: got
+-   case $_out in (ok*) exit 0 ;; esac
++   exit 0
+m hypr-argv
 
 = focus-niri-focuses-a-wrong-window
 f share/desktop-notifier/focus/niri
 t mux-focus-hooks
 - niri msg action focus-window --id "$_id" >/dev/null 2>&1 || {
 + niri msg action focus-window --id 0 >/dev/null 2>&1 || {
-m niri-focuses-the-id
-
-= focus-niri-anchor-unbracketed
-f share/desktop-notifier/focus/niri
-t mux-focus-hooks
-- _anchor="[$_label]"
-+ _anchor="$_label"
-m niri-anchor
+m niri-focuses-the-nearest
 
 = toast-dim-emits-a-blank-row
 f share/desktop-notifier/toast/dim
@@ -5216,15 +5181,15 @@ m test_junk_is_NO_token_not_an_error
 = activation-token-inherited-leaks
 f desktop-notifier/mux_desktop_notifier/sni.py
 t mux-desktop-notifier
--            if k != "XDG_ACTIVATION_TOKEN"}
-+            if True}
+-            if k not in ("XDG_ACTIVATION_TOKEN", "MUX_FOCUS_PIDS")}
++            if k != "MUX_FOCUS_PIDS"}
 m test_an_INHERITED_token_is_removed
 
 = activation-token-never-reaches-hook
 f desktop-notifier/mux_desktop_notifier/sni.py
 t mux-desktop-notifier
--                         token=token)
-+                         token="")
+-                         token=token,
++                         token="",
 m test_the_token_reaches_the_HOOK_only
 
 = banner-has-no-default-action
@@ -5310,3 +5275,124 @@ t mux-desktop-notifier
 -     host, part = host_of(label), part or part_of(label)
 +     host, part = host_of(label), part_of(label)
 m test_a_partitioned_item_switches_its_own
+
+= focus-kitty-ignores-the-kitty-pid-template
+f share/desktop-notifier/focus/kitty
+t mux-focus-hooks
+# `{kitty_pid}` IN --to IS FILLED FROM THE CHAIN, so one config line
+# reaches a kitty per window. Unfilled, every kitty but none is asked.
+-     case $_to in (*"$_tag"*) _a=${_to%%"$_tag"*}$_p${_to#*"$_tag"} ;; esac
++     :
+m kitty-template-rc
+
+= focus-kitty-matches-the-parent-not-the-child
+f share/desktop-notifier/focus/kitty
+t mux-focus-hooks
+# THE WINDOW IS THE ONE WHOSE CHILD is in the chain; matching the parent
+# (the kitty process) names no window at all.
+-     if kitten @ --to "$_a" ls --match "pid:$_prev" >/dev/null 2>&1; then
++     if kitten @ --to "$_a" ls --match "pid:$_p" >/dev/null 2>&1; then
+m kitty-ok
+
+= focus-kitty-raises-with-no-pid-chain
+f share/desktop-notifier/focus/kitty
+t mux-focus-hooks
+# NO PROCESS, NO RAISE: without MUX_FOCUS_PIDS a hook could only guess.
+-     exit 78 ;;
++     ;;
+m focus/kitty ran its tool with no pid chain
+
+= focus-wayfire-takes-the-farthest-pid
+f share/desktop-notifier/focus/wayfire
+t mux-focus-hooks
+# NEAREST PROCESS WINS: the chain runs outwards from the switched client,
+# so a farther pid owning a view is outside the terminal.
+- for p in pids:
++ for p in reversed(pids):
+m wayfire-id
+
+= focus-wayfire-guesses-between-two-windows
+f share/desktop-notifier/focus/wayfire
+t mux-focus-hooks
+# ONE PROCESS, TWO WINDOWS cannot be told apart by pid: refused, never
+# the first of them.
+-     if len(found) > 1:
++     if False:
+m wayfire-ambiguous
+
+= focus-wmctrl-guesses-between-two-windows
+f share/desktop-notifier/focus/wmctrl
+t mux-focus-hooks
+-     ('1 '*) _id=${_r#1 }; break ;;
++     (*) _id=${_r#* }; break ;;
+m wmctrl-ambiguous
+
+= focus-niri-guesses-between-two-windows
+f share/desktop-notifier/focus/niri
+t mux-focus-hooks
+-     ('1 '*) _id=${_r#1 }; break ;;
++     (*) _id=${_r#* }; break ;;
+m niri-ambiguous
+
+= focus-sway-keeps-walking-after-a-hit
+f share/desktop-notifier/focus/sway
+t mux-focus-hooks
+# THE WALK STOPS at the first pid sway focuses; going on would leave the
+# focus on a farther process's window.
+-   swaymsg "[pid=$_p] focus" >/dev/null 2>&1 && exit 0
++   swaymsg "[pid=$_p] focus" >/dev/null 2>&1 || :
+m sway-ok
+
+= next-blocked-prints-no-client
+f libexec/mux-next-blocked
+t mux-next-blocked
+# THE CLICK'S ANCHOR: the client acted on, printed only when asked.
+-   case $_cp in (''|*[!0-9]*) ;; (*) printf '%s\n' "$_cp" ;; esac
++   :
+m --print-client
+
+= next-blocked-swallows-a-refused-switch
+f libexec/mux-next-blocked
+t mux-next-blocked
+- [ "$_sw" = 0 ] || exit "$MUX_EC_FAIL"
++ :
+m a refused switch must exit 1
+
+= latch-lock-drops-the-partition
+f libexec/mux-latch
+t mux-latch
+- printf '%s\n%s\n%s\n%s\n' "$$" "$_target" "$_sess" "$_part" >"$_lock"
++ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
+m line 4 must be the partition
+
+= notifier-picks-one-of-two-latches
+f desktop-notifier/mux_desktop_notifier/sni.py
+t mux-desktop-notifier
+# TWO LATCHES TO ONE ITEM cannot be told apart here: refused, never the
+# first of them.
+-         if len(found) > 1:
++         if False:
+m test_window_pids_REMOTE_refuses_TWO_latches
+
+= notifier-runs-the-hook-with-no-identity
+f desktop-notifier/mux_desktop_notifier/sni.py
+t mux-desktop-notifier
+-         if _h and not pids:
++         if False:
+m test_NO_IDENTITY_means_the_hook_is_NOT_run
+
+= notifier-latch-ignores-the-partition
+f desktop-notifier/mux_desktop_notifier/sources.py
+t mux-desktop-notifier
+-         if part and lpart and lpart != part:
++         if False:
+m test_LINE_4_picks_the_partition
+
+= notifier-hook-inherits-focus-pids
+f desktop-notifier/mux_desktop_notifier/sni.py
+t mux-desktop-notifier
+# ONLY THIS CLICK'S chain reaches a hook: an inherited one names some
+# other click's window.
+-            if k not in ("XDG_ACTIVATION_TOKEN", "MUX_FOCUS_PIDS")}
++            if k not in ("XDG_ACTIVATION_TOKEN",)}
+m test_an_INHERITED_pid_chain_is_removed

@@ -1212,25 +1212,23 @@ async def activate(label, token="", part=None):
     print(f"mux-desktop-notifier: click {label or me}"
           f"{' partition ' + part if part else ''}, "
           f"{'with' if token else 'NO'} activation token", flush=True)
-    if host and host != me:
+    remote = bool(host and host != me)
+    if remote:
         argv = remote_argv(host, cmd=activate_cmd(part))
     else:
-        argv = [MUX, "next-blocked"]
+        argv = [MUX, "next-blocked", "--print-client"]
         if part:
             argv += ["--partition", part]
-    await _fire(argv, f"switch {label or me}")
+    out = await _fire(argv, f"switch {label or me}")
 
     hook = activate_hook()
     if not hook:
         print("mux-desktop-notifier: no desktop-notifier-activate hook, so "
               "nothing raises the window", flush=True)
     if hook:
-        # THE HOST, NOT THE KEY, as the hook's first argument. The shipped
-        # examples match a terminal title against `[host]`, which is what mux
-        # itself puts there: a `host:partition` key would match nothing and
-        # the click would silently stop raising the window. The partition
-        # follows as a second argument, which an existing hook ignores and a
-        # new one can use.
+        # THE HOST, then the partition, as arguments, for the hook's
+        # messages. What it MATCHES ON is MUX_FOCUS_PIDS in its environment
+        # (see window_pids): a process chain, never a title.
         #
         # Shell-SPLIT rather than run through a shell: the hook is a command
         # line in config, not a script, and handing it to `sh -c` would make a
@@ -1246,15 +1244,55 @@ async def activate(label, token="", part=None):
         # the directory, and a banner composer handed a tray label would
         # print to stdout and report success having raised nothing.
         _h = hook_path(hook, "focus")
-        if _h:
+        pids, why = window_pids(host if remote else None, part, out)
+        if _h and not pids:
+            # SAID, AND THE HOOK IS NOT RUN: without a process to anchor on
+            # it could only guess a window, which is the title-matching
+            # this replaced.
+            print(f"mux-desktop-notifier: focus {label or me}: {why}, so "
+                  "nothing is raised", flush=True)
+        elif _h:
             await _fire(shlex.split(_h) + args, f"focus {label or me}",
-                        token=token)
+                        token=token,
+                        extra={"MUX_FOCUS_PIDS": " ".join(map(str, pids))})
         else:
             print(f"mux-desktop-notifier: activate hook {hook!r} resolves "
                   "to nothing", flush=True)
 
 
-async def _fire(argv, what, token=""):
+def window_pids(host, part, switched):
+    """-> (pids, why): the process chain the focus hook anchors on.
+
+    A PROCESS, NEVER A TITLE. Titles repeat (one session name inside and
+    outside a partition, two terminals on one host) and the hooks used to
+    raise the first `[host]` they found. Locally the switch printed the
+    pid of the tmux client it acted on, which runs inside the terminal to
+    raise; remotely that client is on the far box, and the process here is
+    the `mux latch` holding it, named by its lock. `why` says what was
+    missing when the answer is empty.
+    """
+    if host:
+        found = sources.latch_pids(host, part)
+        if not found:
+            return [], f"no live latch to {host} on this box"
+        if len(found) > 1:
+            return [], (f"{len(found)} latches to {host}"
+                        f"{' partition ' + part if part else ''} "
+                        f"(pids {' '.join(map(str, found))}) and no way "
+                        "to tell which one the click meant")
+        pid = found[0]
+    else:
+        first = (switched or "").strip().split("\n")[0].strip()
+        if not first.isdigit():
+            return [], "the switch named no client pid"
+        pid = int(first)
+    chain = sources.pid_chain(pid)
+    if not chain:
+        return [], f"pid {pid} is not a live process here"
+    return chain, ""
+
+
+async def _fire(argv, what, token="", extra=None):
     """Run something on a click, bounded, and never raise into the bus.
 
     The same reaping rules as _query, for the same reason: an arbitrary
@@ -1264,26 +1302,31 @@ async def _fire(argv, what, token=""):
 
     AN INHERITED XDG_ACTIVATION_TOKEN IS REMOVED, always: whatever started
     this daemon minted it for a click long gone, and a child handed it would
-    spend a token that is not this click's. Only `token` is passed on.
+    spend a token that is not this click's. Only `token` is passed on. The
+    same holds for MUX_FOCUS_PIDS, which is only ever `extra`'s.
+
+    -> the child's stdout as text ("" when it failed to start or timed
+    out): the switch prints the client pid the focus hook anchors on.
     """
     env = {k: v for k, v in os.environ.items()
-           if k != "XDG_ACTIVATION_TOKEN"}
+           if k not in ("XDG_ACTIVATION_TOKEN", "MUX_FOCUS_PIDS")}
     if token:
         env["XDG_ACTIVATION_TOKEN"] = token
+    env.update(extra or {})
     try:
         proc = await asyncio.create_subprocess_exec(
-            *argv, stdout=asyncio.subprocess.DEVNULL,
+            *argv, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, start_new_session=True,
             env=env)
     except OSError as e:
         print(f"mux-desktop-notifier: {what} failed to start: {e}", flush=True)
-        return
+        return ""
     try:
-        _o, err = await asyncio.wait_for(proc.communicate(), TIMEOUT)
+        out, err = await asyncio.wait_for(proc.communicate(), TIMEOUT)
     except asyncio.TimeoutError:
         await _reap(proc)
         print(f"mux-desktop-notifier: {what} timed out", flush=True)
-        return
+        return ""
     if proc.returncode != 0:
         # SAID OUT LOUD. A click that silently does nothing is the worst
         # outcome: it reads as the feature not existing.
@@ -1292,6 +1335,7 @@ async def _fire(argv, what, token=""):
               f"{': ' + _msg[-1] if _msg else ''}", flush=True)
     else:
         print(f"mux-desktop-notifier: {what} ok", flush=True)
+    return (out or b"").decode("utf-8", "replace")
 
 
 def item_set(hosts, feeds, known):

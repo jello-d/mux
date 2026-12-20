@@ -113,12 +113,14 @@ is no window manager to activate anything" >&2; return 1; }
   printf 'DISPLAY=%s\n' "$_dpy" >"$_dir/env"
 }
 
-window() {
+window() {   # TITLE [TAG]
+# `${2:-600}` IS THE PROBE'S TAG: a unique duration it finds the window's
+# process by, in /proc, to hand the hook the pid chain a click would.
   # `-T` IS THE TITLE AND `-e` MUST BE LAST, which is xterm's own grammar.
   # `sleep` rather than a shell, so a stray EOF cannot close the window
   # under the probe: a client that exits mid-assertion reads as the hook
   # having raised nothing.
-  DISPLAY=$_dpy xterm -T "$1" -e sleep 600 >/dev/null 2>&1 &
+  DISPLAY=$_dpy xterm -T "$1" -e sleep "${2:-600}" >/dev/null 2>&1 &
   _i=0
   while [ "$_i" -lt 120 ]; do
     DISPLAY=$_dpy wmctrl -l | sed 's/^[^ ]* *[^ ]* *[^ ]* *//' \
@@ -128,11 +130,8 @@ window() {
   echo "$_me: a window titled '$1' never appeared" >&2; return 1
 }
 
-# `-F` IS AN EXACT, FULL-TITLE MATCH, which the lab wants and the HOOK
-# deliberately does not: the hook uses wmctrl's default substring match
-# because mux's `[host]` anchor is meant to be found inside a longer title.
-# Using -F here keeps the fixture's own focusing from being as loose as the
-# thing under test.
+# `-F` IS AN EXACT, FULL-TITLE MATCH, so the fixture focuses one NAMED
+# window; the hook matches no title at all.
 focus() { DISPLAY=$_dpy wmctrl -F -a "$1"; }
 
 focused() { DISPLAY=$_dpy xdotool getactivewindow getwindowname 2>/dev/null \
@@ -162,12 +161,12 @@ case ${1:-} in
   (deps)      deps ;;
   (available) available ;;
   (up)        _need_dir;        up ;;
-  (window)    _need_dir;    shift; window "$1" ;;
+  (window)    _need_dir;    shift; window "$@" ;;
   (focus)     _need_dir;     shift; focus "$1" ;;
   (focused)   _need_dir;   focused ;;
   (shot)      _need_dir;      shift; shot "$1" ;;
   (down)      _need_dir;      down ;;
-  (*) echo "usage: $_me {kind|hooks|probes|deps|available|up|window T|focus T|
-                 focused|shot F|down}" >&2
+  (*) echo "usage: $_me {kind|hooks|probes|deps|available|up|
+                 window T [TAG]|focus T|focused|shot F|down}" >&2
       exit 2 ;;
 esac

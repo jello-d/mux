@@ -1,8 +1,8 @@
 #!/bin/sh
-# focus/hyprland - raise a window by title under Hyprland.
+# focus/hyprland - raise the window running a process, under Hyprland.
 #
-# An ACTIVATE hook; see focus/kitty for the contract and for the `[host]`
-# title mux emits.
+# An ACTIVATE hook; see focus/kitty for the contract and for
+# MUX_FOCUS_PIDS, the process chain every hook here anchors on.
 #
 #     desktop-notifier-activate   hyprland
 #
@@ -14,27 +14,27 @@
 # which reported a session that never existed. So the output is interrogated
 # before it is believed, and only a literal `ok` counts.
 #
-# A REGEX, ANCHORED BOTH ENDS, because Hyprland's `title:` matcher is a full
-# match rather than a search: `^.*\[host\].*$` is how a trailing `[host]`
-# becomes findable. The brackets are escaped for the same reason as sway's.
+# `pid:N` IS HYPRLAND'S OWN WINDOW SELECTOR, tried for each pid in the
+# chain, nearest first. A window's pid is its client process, so one
+# process drawing several windows (a single kitty instance) focuses
+# whichever Hyprland picks; use focus/kitty for that layout.
 #
-# VERIFIED AGAINST A RUNNING Hyprland 0.53.3, which this header spent two
-# releases saying it was not. Driven by test/lab/env/hyprland: it raises the
-# window carrying the anchor, and refuses the three decoys that break a
-# matcher which is almost right. Both halves of the reasoning above held, so
-# nothing here changed: `hyprctl dispatch` really does exit 0 while
-# reporting the outcome in its output, and the anchored full match really is
-# what `title:` needs.
-#
-# WORTH SAYING BECAUSE ITS NEIGHBOUR DID NOT HOLD: focus/wayfire was written
-# the same way, from the same kind of reading, and named a tool that does
-# not exist. A hook read rather than run is not WRONG, it is UNKNOWN, and
-# these two are what the difference looks like.
+# VERIFIED AGAINST A LIVE Hyprland 0.53.3 by test/lab (2026-12-19): two
+# windows ending in the same `[host]`, each raised by its own pid chain,
+# and a windowless process refused. The output contract above held for
+# `pid:` as it did for titles.
 set -eu
 
 _me=focus/hyprland
 _label=${1:-}
 [ -n "$_label" ] || { echo "usage: $_me LABEL" >&2; exit 78; }
+_pids=${MUX_FOCUS_PIDS:-}
+case $_pids in
+  (''|*[!0-9\ ]*)
+    echo "$_me: MUX_FOCUS_PIDS is unset or not a pid list, so there is no
+process to find '$_label' by (the notifier sets it on a click)" >&2
+    exit 78 ;;
+esac
 [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || {
   echo "$_me: HYPRLAND_INSTANCE_SIGNATURE unset, so Hyprland is not the
 live compositor" >&2
@@ -46,9 +46,11 @@ command -v hyprctl >/dev/null 2>&1 || {
 # tree's most repeated measurement mistake: `cmd | grep` reports grep's
 # status. Both streams, because hyprctl's refusals do not all pick the same
 # one and the string is what is being read either way.
-_out=$(hyprctl dispatch focuswindow "title:^.*\\[$_label\\].*$" 2>&1) || :
-case $_out in
-  (ok*) ;;
-  (*) echo "$_me: could not focus a window titled '$_label': $_out" >&2
-      exit 78 ;;
-esac
+_out=
+for _p in $_pids; do
+  _out=$(hyprctl dispatch focuswindow "pid:$_p" 2>&1) || :
+  case $_out in (ok*) exit 0 ;; esac
+done
+echo "$_me: no Hyprland window belongs to any of pids [$_pids] for
+'$_label': $_out" >&2
+exit 78

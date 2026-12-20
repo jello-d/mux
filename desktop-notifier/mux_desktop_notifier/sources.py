@@ -33,6 +33,7 @@ import re
 import shlex
 import shutil
 import socket
+import subprocess
 
 # The comment rule is mux_conf_clean's, deliberately: a FULL-LINE comment goes,
 # and an INLINE comment is WHITESPACE then #. A hash INSIDE a token survives, so
@@ -439,6 +440,84 @@ def latched(run_dir=None):
             continue
         seen.add(host)
         out.append((host, target))
+    return out
+
+
+def latch_pids(host, part=None, run_dir=None):
+    """-> the pids of this box's LIVE latches to (host, part), sorted.
+
+    WHICH PROCESS IS IN THE WINDOW TO RAISE, for a click on a remote item:
+    the latch runs inside the terminal showing that host, so its pid is the
+    window's identity on THIS box. Line 4 of a lock is the partition (empty
+    for the far side's default); an empty or absent one matches any, so
+    two latches that might both be the clicked item stay two candidates
+    and the caller refuses rather than picking one.
+    """
+    if run_dir is None:
+        run_dir = os.path.join(
+            os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "mux-latch")
+    try:
+        names = sorted(os.listdir(run_dir))
+    except OSError:
+        return []
+    out = []
+    for name in names:
+        if not name.endswith(".lock"):
+            continue
+        try:
+            with open(os.path.join(run_dir, name)) as fh:
+                lines = fh.read().split("\n")
+        except OSError:
+            continue
+        lines += [""] * (4 - len(lines))
+        pid, target, _sess, lpart = (x.strip() for x in lines[:4])
+        if not (pid.isdigit() and _alive(int(pid))):
+            continue
+        if split_address(target)[0] != host:
+            continue
+        if part and lpart and lpart != part:
+            continue
+        out.append(int(pid))
+    return sorted(set(out))
+
+
+def _ppid(pid):
+    """-> pid's parent, or None when it cannot be read (gone, no access).
+
+    /proc first (Linux, no fork), else `ps`, which macOS and the BSDs have.
+    The field after the LAST `)` is read, since a command name may itself
+    contain a parenthesis.
+    """
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            return int(fh.read().rsplit(")", 1)[1].split()[1])
+    except OSError:
+        pass
+    except (ValueError, IndexError):
+        return None
+    try:
+        r = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)],
+                           capture_output=True, text=True, timeout=2)
+        return int(r.stdout.strip()) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def pid_chain(pid, limit=64):
+    """pid -> [pid, its parent, ...], nearest first, stopping before 1.
+
+    The focus hooks' whole input: each takes the NEAREST pid in this list
+    that owns a window (or, for kitty, a kitty window's child), so no hook
+    walks the process tree itself and none matches on text. Empty when pid
+    is not a live process. Bounded, and a loop ends it.
+    """
+    out = []
+    while isinstance(pid, int) and pid > 1 and pid not in out \
+            and len(out) < limit:
+        if not _alive(pid):
+            break
+        out.append(pid)
+        pid = _ppid(pid)
     return out
 
 

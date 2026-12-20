@@ -507,10 +507,11 @@ fi
 # every exit path, and carrying a pid so a killed run is detectable. Nothing
 # extra has to be stood up or torn down.
 #
-# THREE LINES: the pid, the TARGET verbatim, then the SESSION (empty when none
-# was named). The target is written because the FILENAME CANNOT CARRY IT: it
-# is sanitised through `tr -c`, so `northwood:work` becomes `northwood_work`
-# and a reader cannot tell that from a host genuinely called `northwood_work`.
+# FOUR LINES: the pid, the TARGET verbatim, the SESSION (empty when none
+# was named), and the partition (see below). The target is written because
+# the FILENAME CANNOT CARRY IT: it is sanitised through `tr -c`, so
+# `northwood:work` becomes `northwood_work` and a reader cannot tell that
+# from a host genuinely called `northwood_work`.
 # A reader wanting the host takes everything before the first colon and the
 # partition everything after it, which is the target grammar's own rule.
 #
@@ -559,7 +560,10 @@ if [ -f "$_lock" ]; then
       fi ;;
   esac
 fi
-printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
+# LINE 4 IS THE PARTITION (empty for the far side's default), for the
+# tray's click: it raises the terminal running THIS process, and needs to
+# know which latch belongs to the (host, partition) item that was clicked.
+printf '%s\n%s\n%s\n%s\n' "$$" "$_target" "$_sess" "$_part" >"$_lock"
 trap 'rm -f "$_lock"' EXIT INT HUP TERM
 
 # MUX CLEARS THE LITTER MUX MAKES. Until now NOTHING removed a stale lock: the

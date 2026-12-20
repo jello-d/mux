@@ -7,7 +7,12 @@
 # repeat press walks to the next-most-urgent. Silent by contract: it runs from a
 # key binding, whose stdout tmux would pop in a view-mode buffer over the pane.
 #
-#   mux next-blocked [--partition NAME] [CLIENT [CURRENT]]
+#   mux next-blocked [--partition NAME] [--print-client] [CLIENT [CURRENT]]
+#
+# --print-client prints the PID of the tmux client this run acted on, on one
+# line, whether or not anything was blocked. The tray's click is the caller:
+# that pid runs inside the terminal window to raise, so the focus hook finds
+# the window by process, never by title.
 #
 # CLIENT defaults to the client of the pane we are running in, so the bare CLI
 # form resolves itself; the `b` binding passes it explicitly (#{client_name})
@@ -36,6 +41,7 @@ _lib=$_libexec/../lib
 # that partition's server. The bare form is unchanged and still follows $TMUX.
 _part=
 _pflag=0
+_print=0
 while [ $# -gt 0 ]; do
   case $1 in
     --partition)
@@ -45,6 +51,7 @@ while [ $# -gt 0 ]; do
       # reason, and one no mutation of the real guard could ever be
       # distinguished from.
       if [ $# -gt 1 ]; then shift; fi ;;
+    --print-client) _print=1 ;;
     --) shift; break ;;
     -*) echo "mux: next-blocked: unknown option: $1" >&2
        exit "$MUX_EC_USAGE" ;;
@@ -153,9 +160,21 @@ $(_nb list-sessions -F '#{session_name}' 2>/dev/null)
 EOF
 
 # nothing blocked; nowhere to jump
-[ -n "$best" ] || exit "$MUX_EC_OK"
-if [ -n "$client" ]; then
-  _nb switch-client -c "$client" -t "=$best"
-else
-  _nb switch-client -t "=$best"
+_sw=0
+if [ -n "$best" ]; then
+  if [ -n "$client" ]; then
+    _nb switch-client -c "$client" -t "=$best" || _sw=$?
+  else
+    _nb switch-client -t "=$best" || _sw=$?
+  fi
 fi
+# AFTER the switch, and for the client acted on even when nothing was
+# blocked: the click still raises the terminal showing that client. Empty
+# (no line) when tmux cannot name it, which the caller reports.
+if [ "$_print" = 1 ]; then
+  _cp=$(_nb display-message -c "$client" -p '#{client_pid}' 2>/dev/null) \
+    || _cp=
+  case $_cp in (''|*[!0-9]*) ;; (*) printf '%s\n' "$_cp" ;; esac
+fi
+[ "$_sw" = 0 ] || exit "$MUX_EC_FAIL"
+exit "$MUX_EC_OK"

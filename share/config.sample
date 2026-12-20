@@ -255,18 +255,25 @@
 # desktop-notifier-activate HOOK
 #
 # Run locally after a tray click has switched that host's client, handed the
-# item's LABEL. Clicking switches the session; RAISING the window that shows
+# item's LABEL (for messages) and, in MUX_FOCUS_PIDS, the process chain the
+# window is found by: never a title, which repeats across partitions and
+# terminals (`man mux`, ENVIRONMENT). Clicking switches the session; RAISING
+# the window that shows
 # it means knowing about a compositor, and mux manages sessions inside
 # terminals with no opinion about where a terminal sits.
 #
 # A BARE NAME RESOLVES IN $MUX_SHARE/desktop-notifier/focus/, overlaid from
 # $MUX_DIR the same way. Pick the one named after what you run:
 #
-#   kitty       kitty's own tabs/splits, any compositor. NEEDS an argument
-#               and a kitty started with `--listen-on`; see its header. It
-#               can focus a window WITHIN a kitty window and cannot RAISE
-#               one, so for one terminal per machine use the compositor's
-#               hook, unless the click carries a token (below).
+#   kitty       kitty, any compositor. NEEDS `--to ADDR` and each kitty
+#               started with `--listen-on`; `{kitty_pid}` in ADDR is filled
+#               in per window, so every kitty started with
+#               --listen-on 'unix:${XDG_RUNTIME_DIR}/kitty-{kitty_pid}'
+#               and the line below (your runtime dir written out) reach
+#               them all. Not `unix:@name`: an abstract socket has no
+#               permissions, so any uid could drive the terminal. Without
+#               a token (below) it can focus WITHIN a kitty window but
+#               not RAISE one.
 #   sway        sway
 #   hyprland    Hyprland
 #   niri        niri (needs jq)
@@ -291,4 +298,4 @@
 # control of its own. A hook that ignores the variable behaves as before.
 #
 # Default: unset, so the click does only the part mux owns.
-#desktop-notifier-activate   kitty --to unix:@mux
+#desktop-notifier-activate   kitty --to unix:/run/user/1000/kitty-{kitty_pid}

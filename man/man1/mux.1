@@ -321,7 +321,7 @@ row.
 .RB ( \-p / \-\-persist
 is retired (accepted and ignored, since it is now the default.)
 .TP
-.B mux next-blocked " [" \-\-partition " " \fINAME\fR ]
+.B mux next-blocked " [" \-\-partition " " \fINAME\fR "] [" \-\-print\-client ]
 Jump to the session whose agent has needed you longest), the loudest chip on
 the strip. Repeat to walk down the urgency order.
 .IP
@@ -337,6 +337,13 @@ on the
 .B work
 item has to jump to work's blocked session rather than to whichever partition
 the far side's login shell resolved.
+.IP
+.B \-\-print\-client
+prints, on one line, the pid of the tmux client the run acted on, whether or
+not anything was blocked. The tray's click reads it: that client runs inside
+the terminal window to raise, so the window is found by process
+.RB ( MUX_FOCUS_PIDS ),
+never by title.
 .TP
 .B mux hide " " \fISESSION\fR ", " mux show " " \fISESSION\fR
 Hide or unhide
@@ -2762,6 +2769,20 @@ which is the only thing able to reach the machine you are sitting at. A box
 you reach by
 .B mux latch
 therefore raises its banners where YOU are, not where the agent runs.
+.TP
+.B MUX_FOCUS_PIDS
+Set by
+.B mux\-desktop\-notifier
+for a focus hook
+.RB ( desktop\-notifier\-activate ),
+and read only by those hooks: a pid and its ancestors, nearest first,
+space separated. For a local item it starts at the tmux client the click
+switched; for a latched host, at the
+.B mux latch
+holding it (one latch to that host and partition; with several the click
+raises nothing and says why). Each hook raises the window owned by the
+nearest pid in the list, and refuses (exit 78) when there is none or one
+process owns several windows. An inherited value is never passed on.
 .TP
 .B MUX_DESKTOP_NOTIFIER_IGNORE
 Partitions the notifier says nothing about, on either surface; also

@@ -25,15 +25,13 @@
 # swallowing it, so a misconfigured hook says so instead of doing nothing.
 #
 # THE ASSERTIONS ARE ON THE ARGV wherever the rule is about WHAT was asked.
-# Every hook anchors on `[LABEL]`, because mux's own `set-titles-string` ends
-# each window title in `[host_short]`: matching the bare name would also hit
-# a SESSION called `northwood`, or a path in the title. A hook that raised the
-# wrong window still exits 0, so only the recorded argv can tell them apart.
-#
-# AND THE ANCHOR IS SPELLED THREE WAYS, which is the per-hook fact this file
-# exists to pin: escaped for a regex matcher (sway, Hyprland), literal for a
-# substring matcher (wmctrl), and matched in the hook itself for niri, whose
-# focus action takes an id rather than a title.
+# Every hook anchors on a PROCESS: MUX_FOCUS_PIDS, a pid and its ancestors,
+# nearest first, which the notifier derives from the client it switched.
+# Never on a title, which repeats (one session name inside and outside a
+# partition, two terminals on one host). Each fixture below carries a TITLE
+# DECOY, a window whose title a `[host]` matcher would pick, and the case
+# fails if it is the one raised. A hook that raised the wrong window still
+# exits 0, so only the recorded argv can tell them apart.
 set -eu
 _name=mux-focus-hooks
 . "$(dirname "$0")/harness_lib"
@@ -59,6 +57,9 @@ PY3=$(command -v python3 2>/dev/null || true)
 
 # A tool that records what it was asked and answers as told.
 mk() {   # <name> <exit-code> [stdout]
+  # REMOVED FIRST: mk_jq links the real jq here, and writing through that
+  # link would overwrite the system's jq.
+  rm -f "$T/bin/$1"
   cat >"$T/bin/$1" <<EOF
 #!/bin/sh
 printf '%s\n' "\$*" >>"$ARGV"
@@ -67,24 +68,31 @@ exit $2
 EOF
   chmod +x "$T/bin/$1"
 }
-# A kitten stub that dispatches on the VERB, because focus/kitty makes TWO
-# calls now: `focus-window` to act, then `ls --match ... and state:focused`
-# to VERIFY. A single-exit-code stub cannot answer them differently, and the
-# second one is the whole point: measured against a live kitty,
-# `focus-window` exits 0 having moved NOTHING whenever the target is in
-# another OS window, so a hook trusting that exit code reported success for
-# a click that raised nothing.
-mk_kitten() {   # <focus-window rc> <ls rc> [kitten rc]
+# A kitten stub that models ONE kitty window: its child process is
+# $KWIN, reachable only at $KSOCK when that is set. `ls --match pid:N`
+# answers whether N is that window (the hook's search); `focus-window`,
+# `ls ... and state:focused` (the VERIFY) and `kitten` answer as told.
+# The verify is the point: measured against a live kitty, `focus-window`
+# exits 0 having moved NOTHING whenever the target is in another OS window.
+mk_kitten() {   # <focus-window rc> <verify rc> [kitten rc]
+  rm -f "$T/bin/kitten"
   cat >"$T/bin/kitten" <<EOF
 #!/bin/sh
 printf '%s\n' "\$*" >>"$ARGV"
-for a in "\$@"; do
-  case \$a in
-    (focus-window) exit $1 ;;
-    (ls)           exit $2 ;;
-    (kitten)       exit ${3:-0} ;;
-  esac
-done
+[ "\$1" = @ ] && [ "\$2" = --to ] || exit 9
+_a=\$3; shift 3
+[ -z "\${KSOCK:-}" ] || [ "\$_a" = "\$KSOCK" ] || exit 1
+_w=pid:\${KWIN:-200}
+case \$1 in
+  (focus-window) exit $1 ;;
+  (kitten)       exit ${3:-0} ;;
+  (ls)
+    case \$3 in
+      ("\$_w") exit 0 ;;
+      ("\$_w and state:focused") exit $2 ;;
+    esac
+    exit 1 ;;
+esac
 exit 0
 EOF
   chmod +x "$T/bin/kitten"
@@ -95,12 +103,17 @@ EOF
 mkall() {
   mk_kitten 0 0; mk swaymsg 0; mk hyprctl 0 ok
   mk wmctrl 0; mk niri 0 '[]'; mk jq 0 '7'
+  # NIRI'S CHOICE IS MADE IN jq, so its happy-path cases need the real one
+  # (linked over the stub by mk_jq); the generic cases keep the stub.
   # A REAL python3, by name, because focus/wayfire's tool IS python3: there
   # is no wayfire IPC client to stub, so the hook speaks the protocol itself
   # and a recording stub would replace the logic under test. This is the
   # same move CI makes for `timeout`, with the difference stated: there a
   # harness dependency is linked in, here it is the hook's own.
   ln -sf "$PY3" "$T/bin/python3"
+  # awk likewise: focus/wmctrl reads `wmctrl -lp` with it.
+  # INTO the directory, keeping awk's own name.
+  _awk=$(command -v awk); ln -sf "$_awk" "$T/bin"
 }
 # EVERY COMPOSITOR'S ENV AT ONCE, so the generic cases get past each hook's
 # liveness guard whichever hook they are running. A real box never looks like
@@ -109,6 +122,9 @@ LIVE="WAYFIRE_SOCKET=/run/wf.sock SWAYSOCK=/run/sway.sock
 HYPRLAND_INSTANCE_SIGNATURE=sig NIRI_SOCKET=/run/niri.sock DISPLAY=:0
 KITTY_LISTEN_ON=unix:/run/kitty.sock"
 
+# THE CHAIN EVERY CASE USES unless it sets its own: 300 is the switched
+# client, 200 the shell a terminal window runs, 100 the terminal process.
+PIDS="300 200 100"
 run() {   # <hook> [args...] -> exit code, with stderr in $T/err
   : >"$ARGV"
   _h=$1; shift
@@ -121,7 +137,10 @@ run() {   # <hook> [args...] -> exit code, with stderr in $T/err
   # false pass on a developer's machine, which is the direction that wastes
   # the most time.
   # shellcheck disable=SC2086
-  env -i PATH="$T/bin" $ENVSET \
+  # THE STUBS' OWN KNOBS pass through `env -i` by name; nothing else does.
+  env -i PATH="$T/bin" MUX_FOCUS_PIDS="$PIDS" KWIN="${KWIN:-200}" \
+    KSOCK="${KSOCK:-}" WM_ROWS="${WM_ROWS:-}" NIRI_WINS="${NIRI_WINS:-}" \
+    $ENVSET \
     "$HOOKS/$_h" "$@" >"$T/out" 2>"$T/err" || _r=$?
   echo "$_r"
 }
@@ -143,6 +162,21 @@ for _h in $ALL; do
   errhas "usage: focus/$_h" "no-label-$_h-says-so"
   [ ! -s "$ARGV" ] || fail "focus/$_h ran its tool with no label to match"
 done
+
+# --- NO PROCESS TO ANCHOR ON IS 78, BEFORE ANY TOOL --------------------
+# The contract that replaced titles: without MUX_FOCUS_PIDS a hook could
+# only guess a window, so it refuses, and a value that is not a pid list
+# (it crosses a process boundary) is refused the same way.
+for _bad in "" "12;rm" "abc" "300 2x 100"; do
+  PIDS=$_bad
+  for _h in $ALL; do
+    mkall
+    eq "no-pids-$_h-[$_bad]" "$(run "$_h" box)" 78
+    errhas "MUX_FOCUS_PIDS" "no-pids-$_h-names-it"
+    [ ! -s "$ARGV" ] || fail "focus/$_h ran its tool with no pid chain"
+  done
+done
+PIDS="300 200 100"
 
 # --- A MISSING TOOL IS 78, AND NAMES THE TOOL ---------------------------
 # The likeliest real failure: the hook is wired and the tool for it is not
@@ -194,19 +228,37 @@ run wayfire box >/dev/null
 errhas "ipc plugin" wayfire-names-the-remedy
 ENVSET=$LIVE
 
-# --- THE HAPPY PATH, AND THE THREE SPELLINGS OF THE ANCHOR --------------
-# The load-bearing assertions. Each hook's matcher takes the anchor in its
-# own form and only the recorded argv can show which.
+# --- THE HAPPY PATH: EACH HOOK'S OWN PID MATCHER -----------------------
+# kitty: the window is the one whose CHILD is in the chain, found by
+# walking (child, parent) pairs. 300 is no window, 200 is; then the act and
+# the VERIFY name that window by pid, never by title.
 mkall
 eq kitty-ok "$(run kitty northwood)" 0
-# BOTH CALLS, IN ORDER, because the second is the GUARD and an assertion
-# on the first alone passes with the verification deleted. `--to` is on
-# each: without it kitten looks for a controlling terminal, which a
-# notification daemon does not have, so the hook could never have worked
-# from the only place it is ever invoked.
 eq kitty-argv "$(cat "$ARGV")" "\
-@ --to unix:/run/kitty.sock focus-window --match title:\\[northwood\\]
-@ --to unix:/run/kitty.sock ls --match title:\\[northwood\\] and state:focused"
+@ --to unix:/run/kitty.sock ls --match pid:300
+@ --to unix:/run/kitty.sock ls --match pid:200
+@ --to unix:/run/kitty.sock focus-window --match pid:200
+@ --to unix:/run/kitty.sock ls --match pid:200 and state:focused"
+
+# `{kitty_pid}` IN --to IS FILLED FROM THE CHAIN: the parent of the window's
+# child is the kitty process, whose own socket is the one asked. With one
+# kitty per window this is what makes a single config line reach them all.
+mkall
+eq kitty-template-rc "$(KSOCK=unix:@mux-100 \
+  run kitty --to 'unix:@mux-{kitty_pid}' northwood)" 0
+eq kitty-template-argv "$(cat "$ARGV")" "\
+@ --to unix:@mux-200 ls --match pid:300
+@ --to unix:@mux-100 ls --match pid:200
+@ --to unix:@mux-100 focus-window --match pid:200
+@ --to unix:@mux-100 ls --match pid:200 and state:focused"
+
+# NO WINDOW HOLDS ANY PID: 78, and nothing is focused.
+mkall
+eq kitty-no-window "$(KWIN=999 run kitty northwood)" 78
+errhas "no kitty window" kitty-no-window-says-so
+case $(cat "$ARGV") in
+  (*focus-window*) fail "kitty-no-window: it focused something anyway" ;;
+esac
 
 # WAYFIRE IS ASSERTED ON ITS REQUESTS, not an argv, because it has no tool
 # to record: `wf_serve` stands a fake socket up and logs what arrived. What
@@ -239,18 +291,18 @@ wf_serve() {   # <views-json> [focus-error]
 # has paid for exactly that once.
 wf_stop() { kill "$WF_PID" 2>/dev/null || :; wait "$WF_PID" 2>/dev/null || :; }
 
-WF_VIEWS='[{"id": 3, "mapped": true, "role": "toplevel", "pid": 11,
-  "title": "mux api [northwoodx]"},
- {"id": 5, "mapped": true, "role": "toplevel", "pid": 12,
+# THREE DECOYS BEFORE THE TARGET, and the ordering IS the assertion: 3 has
+# the title a `[host]` matcher picks, 4 belongs to a FARTHER process in the
+# chain (50, outside the terminal), and only 5, the terminal's pid (100),
+# is right. First-match or farthest-match would land on a decoy.
+PIDS="300 200 100 50"
+WF_VIEWS='[{"id": 3, "mapped": true, "role": "toplevel", "pid": 999,
   "title": "mux api [northwood]"},
- {"id": 7, "mapped": true, "role": "toplevel", "pid": 13,
-  "title": "northwood"}]'
+ {"id": 4, "mapped": true, "role": "toplevel", "pid": 50,
+  "title": "other"},
+ {"id": 5, "mapped": true, "role": "toplevel", "pid": 100,
+  "title": "mux:main"}]'
 
-# THE DECOY IS FIRST IN THE LIST, and that ordering IS the assertion: with
-# the real window first, a hook whose anchor had lost its closing bracket
-# would match both, take the first, and land on the right one anyway. The
-# lab learned this against a live wayfire, and the same ordering is why
-# test/lab/probe/focus creates its decoy before its target.
 mkall
 ENVSET="WAYFIRE_SOCKET=$T/wf.sock"
 wf_serve "$WF_VIEWS"
@@ -259,8 +311,7 @@ wf_stop
 eq wayfire-methods "$(sed -n 's/.*"method": "\([^"]*\)".*/\1/p' "$T/wf.log")" \
   "window-rules/list-views
 window-rules/focus-view"
-# THE ID IS THE LOAD-BEARING FIELD: 5 is `[northwood]` and 3 is the longer
-# name that a missing closing bracket reaches first.
+# THE ID IS THE LOAD-BEARING FIELD: 5 is the terminal's view.
 case "$(cat "$T/wf.log")" in
   (*'"id": 5'*) ;;
   (*) fail "wayfire-id: focused the wrong view: $(cat "$T/wf.log")" ;;
@@ -269,12 +320,27 @@ esac
 # NO MATCH IS 78, and the hook never asks wayfire to focus anything: an id
 # it guessed would be a wrong window raised with every appearance of
 # success.
+PIDS="300 200"
 wf_serve "$WF_VIEWS"
-eq wayfire-no-match "$(run wayfire nosuchhost)" 78
+eq wayfire-no-match "$(run wayfire northwood)" 78
 wf_stop
-errhas "no wayfire window titled" wayfire-no-match-says-so
+errhas "no wayfire window belongs" wayfire-no-match-says-so
 case "$(cat "$T/wf.log")" in
   (*focus-view*) fail "wayfire-no-match: it focused something anyway" ;;
+esac
+PIDS="300 200 100 50"
+
+# ONE PROCESS, TWO WINDOWS (a single kitty instance) cannot be told apart
+# by pid, so it is refused, naming the hook that can, never guessed.
+wf_serve '[{"id": 5, "mapped": true, "role": "toplevel", "pid": 100,
+  "title": "a"}, {"id": 6, "mapped": true, "role": "toplevel", "pid": 100,
+  "title": "b"}]'
+eq wayfire-ambiguous "$(run wayfire northwood)" 78
+wf_stop
+errhas "draws 2 windows" wayfire-ambiguous-says-so
+errhas "focus/kitty" wayfire-ambiguous-names-kitty
+case "$(cat "$T/wf.log")" in
+  (*focus-view*) fail "wayfire-ambiguous: it focused one anyway" ;;
 esac
 
 # AN ERROR IN THE PAYLOAD IS A FAILURE, which is the half no exit code can
@@ -290,56 +356,90 @@ errhas "could not focus view 5" wayfire-payload-error-says-so
 # AN UNMAPPED VIEW IS NOT A CANDIDATE, which is wayfire's own filter: a
 # background or unmapped view carrying the anchor would otherwise be raised
 # and nothing would be on screen.
-wf_serve '[{"id": 9, "mapped": false, "role": "toplevel", "pid": 14,
+wf_serve '[{"id": 9, "mapped": false, "role": "toplevel", "pid": 100,
   "title": "mux api [northwood]"}]'
 eq wayfire-unmapped "$(run wayfire northwood)" 78
 wf_stop
-errhas "no wayfire window titled" wayfire-unmapped-says-so
+errhas "no wayfire window belongs" wayfire-unmapped-says-so
 ENVSET=$LIVE
+PIDS="300 200 100"
 
-# SWAY'S CRITERIA ARE A REGEX, so the brackets are escaped INSIDE the quoted
-# criteria value, which is a second level of quoting a reader will get wrong.
+# SWAY, HYPRLAND: each pid is tried with the compositor's own criterion,
+# nearest first, and the walk STOPS at the first that lands. The stubs
+# accept only pid 200, so the argv shows 300 tried, 200 taken, 100 never.
+rm -f "$T/bin/swaymsg"; cat >"$T/bin/swaymsg" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$ARGV"
+[ "\$*" = '[pid=200] focus' ]
+EOF
+chmod +x "$T/bin/swaymsg"
 eq sway-ok "$(run sway northwood)" 0
-eq sway-argv "$(cat "$ARGV")" '[title="\[northwood\]"] focus'
+eq sway-argv "$(cat "$ARGV")" '[pid=300] focus
+[pid=200] focus'
+PIDS="300"
+eq sway-no-match "$(run sway northwood)" 78
+errhas "no sway window belongs" sway-no-match-says-so
+PIDS="300 200 100"
 
-# HYPRLAND'S MATCHER IS A FULL MATCH, so the anchor is wrapped in `.*` and
-# the whole thing anchored: an unwrapped title would match nothing at all,
-# which is the failure a bare "it exits 0" check cannot see.
+rm -f "$T/bin/hyprctl"; cat >"$T/bin/hyprctl" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$ARGV"
+case "\$*" in (*pid:200) echo ok ;; (*) echo 'No such window found' ;; esac
+EOF
+chmod +x "$T/bin/hyprctl"
 eq hypr-ok "$(run hyprland northwood)" 0
-eq hypr-argv "$(cat "$ARGV")" \
-  'dispatch focuswindow title:^.*\[northwood\].*$'
+eq hypr-argv "$(cat "$ARGV")" 'dispatch focuswindow pid:300
+dispatch focuswindow pid:200'
 
-# WMCTRL MATCHES A SUBSTRING, so the brackets are LITERAL here. A hook that
-# copied sway's escaping would search for backslashes and find nothing.
+# WMCTRL: `-lp` lists each window's pid; the nearest owning one is raised
+# BY ID. The first row is the title decoy.
+rm -f "$T/bin/wmctrl"; cat >"$T/bin/wmctrl" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$ARGV"
+[ "\$1" = -lp ] || exit 0
+if [ -n "\$WM_ROWS" ]; then printf '%s\n' "\$WM_ROWS"; exit 0; fi
+printf '%s\n' '0x01 0 999 box mux api [northwood]' '0x02 0 100 box term' \
+  '0x03 0 200 box shell'
+EOF
+chmod +x "$T/bin/wmctrl"
 eq wmctrl-ok "$(run wmctrl northwood)" 0
-eq wmctrl-argv "$(cat "$ARGV")" '-a [northwood]'
+eq wmctrl-argv "$(cat "$ARGV")" '-lp
+-ia 0x03'
+eq wmctrl-ambiguous "$(WM_ROWS='0x02 0 200 b x
+0x03 0 200 b y' run wmctrl northwood)" 78
+errhas "draws 2 windows" wmctrl-ambiguous-says-so
 
-# NIRI MATCHES IN THE HOOK, because its action takes an id: the argv proves
-# the anchor reached jq's filter and that the id came back out to the action.
+# NIRI CHOOSES IN jq, so these need the real one. Its window list carries
+# the same decoys as wayfire's.
+mk_jq() { _j=$(command -v jq 2>/dev/null) || return 1
+  rm -f "$T/bin/jq"; ln -s "$_j" "$T/bin/jq"; }
 mkall
-eq niri-ok "$(run niri northwood)" 0
-case $(cat "$ARGV") in
-  (*'[northwood]'*) ;;
-  (*) fail "niri-anchor: the label never reached the window query:
-[$(cat "$ARGV")]" ;;
-esac
-case $(cat "$ARGV") in
-  (*'msg action focus-window --id 7'*) ;;
-  (*) fail "niri-focuses-the-id: the id jq answered was not focused:
-[$(cat "$ARGV")]" ;;
-esac
-
-# --- A LABEL THAT IS A SUBSTRING OF ANOTHER MUST NOT MATCH IT -----------
-# What the CLOSING bracket buys, and what no exit code can show. `man` is a
-# substring of every host name here on purpose.
-mkall
-eq kitty-anchored-right "$(run kitty man; cat "$ARGV")" \
-  "0
-@ --to unix:/run/kitty.sock focus-window --match title:\\[man\\]
-@ --to unix:/run/kitty.sock ls --match title:\\[man\\] and state:focused"
-eq wmctrl-anchored-right "$(run wmctrl man; cat "$ARGV")" \
-  "0
--a [man]"
+if mk_jq; then
+  # shellcheck disable=SC2089   # JSON: its quotes are data, not shell
+  NIRI_WINS='[{"id": 3, "pid": 999, "title": "mux api [northwood]"},
+    {"id": 4, "pid": 100, "title": "term"},
+    {"id": 7, "pid": 200, "title": "shell"}]'
+  rm -f "$T/bin/niri"; cat >"$T/bin/niri" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$ARGV"
+case "\$*" in (*windows*) printf '%s' "\$NIRI_WINS" ;; esac
+EOF
+  chmod +x "$T/bin/niri"
+  eq niri-ok "$(run niri northwood)" 0
+  case $(cat "$ARGV") in
+    (*'msg action focus-window --id 7'*) ;;
+    (*) fail "niri-focuses-the-nearest: [$(cat "$ARGV")]" ;;
+  esac
+  NIRI_WINS='[{"id": 4, "pid": 200}, {"id": 5, "pid": 200}]'
+  eq niri-ambiguous "$(run niri northwood)" 78
+  errhas "draws 2 windows" niri-ambiguous-says-so
+  NIRI_WINS='[{"id": 4, "pid": 999}]'
+  eq niri-no-match "$(run niri northwood)" 78
+  errhas "no niri window belongs" niri-no-match-says-so
+  unset NIRI_WINS
+else
+  printf 'note %s: no jq, so focus/niri'"'"'s choice is unchecked\n' "$_name"
+fi
 
 # --- A TOOL THAT FAILS IS 78, NOT ITS OWN CODE --------------------------
 # A raise that did not happen is "cannot answer"; passing the tool's status
@@ -357,12 +457,12 @@ done
 # reads whatever stderr was written LAST, so a case appended below the loop
 # silently re-points it. That is the positional hazard this suite already
 # records for a shared `$_o`.
-errhas "no X11 window titled 'northwood'" wmctrl-failure-says-so
+errhas "wmctrl would not list the windows" wmctrl-failure-says-so
 
 # kitty separately, since its stub takes two codes. The ACT failing first.
 mkall; mk_kitten 3 0
 eq failed-kitty "$(run kitty northwood)" 78
-errhas "no kitty window titled 'northwood'" failed-kitty-says-so
+errhas "kitty refused to focus pid:200" failed-kitty-says-so
 
 # --- AND HYPRLAND'S EXIT CODE IS NOT THE ANSWER -------------------------
 # The one hook where a zero exit means nothing: `hyprctl dispatch` succeeds
@@ -379,17 +479,10 @@ errhas "Invalid dispatcher" hypr-quotes-what-it-was-told
 mkall
 eq hypr-ok-counts "$(run hyprland northwood)" 0
 
-# --- NIRI'S TWO EXTRA FAILURE MODES -------------------------------------
-# It is the only hook with a dependency beyond its compositor's CLI, and the
-# only one that can be told "no such window" by its own matcher rather than
-# by the tool.
+# --- NIRI WITHOUT jq ----------------------------------------------------
 mkall; rm -f "$T/bin/jq"
 eq niri-no-jq "$(run niri northwood)" 78
 errhas "jq is not on PATH" niri-no-jq-names-it
-
-mkall; mk jq 0 ''
-eq niri-no-match "$(run niri northwood)" 78
-errhas "no niri window titled 'northwood'" niri-no-match-says-so
 
 # --- AND KITTY'S ZERO EXIT IS NOT THE ANSWER ----------------------------
 # THE PRODUCT BUG THIS FILE EXISTS TO HOLD DOWN, found by building a lab
@@ -456,8 +549,10 @@ _kp=$(cd "$HERE/share/kittens" && pwd -P)/raise_window.py
 ENVSET="$LIVE XDG_ACTIVATION_TOKEN=tok-1"
 eq kitty-token-ok "$(run kitty northwood)" 0
 eq kitty-token-argv "$(cat "$ARGV")" "\
-@ --to unix:/run/kitty.sock kitten --match title:\\[northwood\\] $_kp tok-1
-@ --to unix:/run/kitty.sock ls --match title:\\[northwood\\] and state:focused"
+@ --to unix:/run/kitty.sock ls --match pid:300
+@ --to unix:/run/kitty.sock ls --match pid:200
+@ --to unix:/run/kitty.sock kitten --match pid:200 $_kp tok-1
+@ --to unix:/run/kitty.sock ls --match pid:200 and state:focused"
 
 # KITTY REFUSING THE KITTEN (remote control not allowing it, or no such
 # window) is a 78 that says so, never a silent success.

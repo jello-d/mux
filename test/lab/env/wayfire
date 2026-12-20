@@ -146,14 +146,16 @@ $_sock" >&2; return 1; }
     "$_sock" "$_wd" "$_rt" >"$_dir/env"
 }
 
-window() {
+window() {   # TITLE [TAG]
+# `${2:-600}` IS THE PROBE'S TAG: a unique duration it finds the window's
+# process by, in /proc, to hand the hook the pid chain a click would.
   # shellcheck disable=SC1091   # written by up(), read back here
   . "$_dir/env"
   # `sleep` RATHER THAN A SHELL, so the client cannot exit on a stray EOF:
   # that is how a probe of mine once destroyed the session it was measuring.
   env -u WAYFIRE_SOCKET XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
     WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
-    foot -T "$1" -- sleep 600 >/dev/null 2>&1 &
+    foot -T "$1" -- sleep "${2:-600}" >/dev/null 2>&1 &
   _i=0
   while [ "$_i" -lt 160 ]; do
     _ipc titles 2>/dev/null | grep -qxF -- "$1" && return 0
@@ -162,9 +164,8 @@ window() {
   echo "$_me: a window titled '$1' never appeared" >&2; return 1
 }
 
-# EXACT, NOT A SUBSTRING, which is the opposite of what the hook wants and is
-# right for both: the hook anchors on `[host]` deliberately, and the lab has
-# to put focus on one NAMED window.
+# EXACT, so the lab puts focus on one NAMED window; the hook matches no
+# title at all.
 focus() { _ipc focus-exact "$1" >/dev/null; }
 
 focused() { _ipc focused; }
@@ -201,12 +202,12 @@ case ${1:-} in
   (deps)      deps ;;
   (available) available ;;
   (up)        _need_dir;        up ;;
-  (window)    _need_dir;    shift; window "$1" ;;
+  (window)    _need_dir;    shift; window "$@" ;;
   (focus)     _need_dir;     shift; focus "$1" ;;
   (focused)   _need_dir;   focused ;;
   (shot)      _need_dir;      shift; shot "$1" ;;
   (down)      _need_dir;      down ;;
-  (*) echo "usage: $_me {kind|hooks|probes|deps|available|up|window T|focus T|
-                 focused|shot F|down}" >&2
+  (*) echo "usage: $_me {kind|hooks|probes|deps|available|up|
+                 window T [TAG]|focus T|focused|shot F|down}" >&2
       exit 2 ;;
 esac

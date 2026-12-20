@@ -53,8 +53,14 @@ _need_dir() { [ -n "${LAB_DIR:-}" ] || {
   echo "$_me: LAB_DIR must be set by the driver" >&2; exit 2; }; }
 
 SWAY=$_here/sway
-_sock=$_dir/kitty.sock
-_addr=unix:$_dir/kitty.sock
+# THE SOCKET IS NAMED BY kitty's OWN PID, `{kitty_pid}`, the form a user
+# wires when every kitty has its own socket: kitty fills it in at start and
+# focus/kitty fills it in from the pid chain, so the lab exercises that
+# substitution rather than a fixed address.
+_tmpl="unix:$_dir/kitty-{kitty_pid}.sock"
+_kpid=$(cat "$_dir/kitty.pid" 2>/dev/null || :)
+_sock=$_dir/kitty-$_kpid.sock
+_addr=unix:$_sock
 
 kind()  { echo wayland; }
 # FOCUS ONLY. kitty's clients draw a prompt, so a screenshot of this
@@ -89,7 +95,7 @@ up() {
 # `sleep` rather than a shell: a stray EOF closing the window mid-assertion
 # reads as the hook having raised nothing.
 printf '\033]0;%s\007' "$1"
-exec sleep 600
+exec sleep "${2:-600}"
 EOF
   chmod +x "$_dir/titler"
   # shellcheck disable=SC1091   # written by sway's up()
@@ -100,10 +106,11 @@ EOF
   # the one that matters and a fixture should not pretend to know it.
   env -u WAYFIRE_SOCKET -u KITTY_LISTEN_ON \
     WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
-    kitty --listen-on "$_addr" -o allow_remote_control=yes \
+    kitty --listen-on "$_tmpl" -o allow_remote_control=yes \
     -o confirm_os_window_close=0 \
     "$_dir/titler" 'lab:placeholder' >"$_dir/kitty.log" 2>&1 &
   echo "$!" >"$_dir/kitty.pid"
+  _kpid=$!; _sock=$_dir/kitty-$_kpid.sock; _addr=unix:$_sock
   _i=0
   while [ "$_i" -lt 120 ]; do
     [ -S "$_sock" ] && break
@@ -115,12 +122,14 @@ EOF
   # THE ADDRESS IS PUBLISHED, so the probe hands it to the hook as `--to`
   # exactly as a user's config would. Without it the hook correctly exits 78
   # and the probe would read that as the matcher failing.
-  printf 'KITTY_LAB_TO=%s\n' "$_addr" >>"$_dir/env"
+  printf 'KITTY_LAB_TO=%s\n' "$_tmpl" >>"$_dir/env"
 }
 
 _kitten() { env -u KITTY_LISTEN_ON kitten @ --to "$_addr" "$@"; }
 
-window() {
+window() {   # TITLE [TAG]
+# `${2:-600}` IS THE PROBE'S TAG: a unique duration it finds the window's
+# process by, in /proc, to hand the hook the pid chain a click would.
   # A NEW OS WINDOW PER TITLE, so each is independently focusable the way a
   # separate terminal would be. `--keep-focus` is NOT used: the probe forces
   # focus itself, and a fixture that also fought over it would make the
@@ -138,7 +147,7 @@ window() {
   # hook now VERIFIES its own outcome so the unsupported shape answers 78
   # instead of reporting success.
   _kitten launch -- \
-    "$_dir/titler" "$1" >/dev/null 2>&1 || {
+    "$_dir/titler" "$1" ${2:+"$2"} >/dev/null 2>&1 || {
       echo "$_me: kitten could not launch a window for '$1'" >&2; return 1; }
   _i=0
   while [ "$_i" -lt 120 ]; do
@@ -197,12 +206,12 @@ case ${1:-} in
   (deps)      deps ;;
   (available) available ;;
   (up)        _need_dir; up ;;
-  (window)    _need_dir; shift; window "$1" ;;
+  (window)    _need_dir; shift; window "$@" ;;
   (focus)     _need_dir; shift; focus "$1" ;;
   (focused)   _need_dir; focused ;;
   (shot)      _need_dir; shift; shot "$1" ;;
   (down)      _need_dir; down ;;
-  (*) echo "usage: $_me {kind|hooks|probes|deps|available|up|window T|focus T|
-                 focused|shot F|down}" >&2
+  (*) echo "usage: $_me {kind|hooks|probes|deps|available|up|
+                 window T [TAG]|focus T|focused|shot F|down}" >&2
       exit 2 ;;
 esac

@@ -25,6 +25,7 @@ case "$*" in
 # resolve a client when the code was fine. Most specific arm first.
 *list-clients*)     [ -n "${MUX_NB_NOCLIENTS:-}" ] && exit 0
                     printf '100 /dev/pts/1\n900 /dev/pts/9\n300 /dev/pts/3\n' ;;
+*client_pid*)       printf '%s\n' "${MUX_NB_CPID-4242}" ;;
 *client_name*)      printf '/dev/pts/7\n' ;;
 *client_session*)   printf 'alpha\n' ;;
 *switch-client*)    printf 'SWITCH %s\n' "$*" >>"$TMUXLOG" ;;
@@ -80,6 +81,23 @@ _exp='SWITCH switch-client -c /dev/pts/7 -t =bravo'
 rm -f "$T/rt/mux/agent-state/default/p1"
 _got=$(run '/dev/pts/7')
 [ -z "$_got" ] || fail "nothing blocked: expected no switch, got [$_got]"
+
+# --print-client: ONE LINE, the pid of the client acted on, AFTER the
+# switch, and also when nothing was blocked (the click still raises that
+# client's terminal). The tray finds the window by this pid.
+agent_rec "$T/rt/mux/agent-state/default/p1" blocked %1 200 bravo x
+_got=$(run --print-client '/dev/pts/7')
+# (run prints the verb's stdout, then the switch log.)
+_exp='4242
+SWITCH switch-client -c /dev/pts/7 -t =bravo'
+[ "$_got" = "$_exp" ] || fail "--print-client: got [$_got] want [$_exp]"
+rm -f "$T/rt/mux/agent-state/default/p1"
+_got=$(run --print-client '/dev/pts/7')
+[ "$_got" = 4242 ] || fail "--print-client with nothing blocked must still
+name the client, got [$_got]"
+# A pid tmux cannot give is NO LINE, never a guess or a stray word.
+_got=$(MUX_NB_CPID=x run --print-client '/dev/pts/7')
+[ -z "$_got" ] || fail "--print-client printed a non-pid: [$_got]"
 
 # No client and NOTHING ATTACHED to resolve one from: fail loud, non-zero.
 #
@@ -227,6 +245,23 @@ env -u MUX_SHARE -u TMUX MUX_CTX_PARTITION=default \
   "$HERE/libexec/mux-next-blocked" >/dev/null 2>&1 || _rc=$?
 [ "$_rc" = 1 ] || fail "with no client attached it must exit 1, got $_rc"
 [ ! -s "$TMUXLOG" ] || fail "it switched something with no client attached"
+
+# A SWITCH TMUX REFUSES IS A FAILURE, as it was when the switch was the
+# script's last command: the click must not log "ok" for nothing.
+cat >"$T/bin/tmux" <<'EOF'
+#!/bin/sh
+case "$*" in
+*list-sessions*) printf 'alpha\nbravo\n' ;;
+*client_session*) printf 'alpha\n' ;;
+*switch-client*) exit 1 ;;
+esac
+EOF
+chmod +x "$T/bin/tmux"
+agent_rec "$T/rt/mux/agent-state/default/p1" blocked %1 200 bravo x
+_rc=0
+env -u MUX_SHARE TMUX="$T/default,0,0" \
+  "$HERE/bin/mux" next-blocked /dev/pts/7 >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 1 ] || fail "a refused switch must exit 1, got $_rc"
 
 
 

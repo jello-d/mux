@@ -1232,6 +1232,10 @@ poll."
 # a partition of `part sess`.
 [ "$(sed -n 3p "$T/seen.lock")" = sess ] \
   || fail "line 3 must be the session, got [$(sed -n 3p "$T/seen.lock")]"
+# LINE 4 IS THE PARTITION, which a tray click needs to pick the latch (and
+# so the terminal) for the (host, partition) item that was clicked.
+[ "$(sed -n 4p "$T/seen.lock")" = part ] \
+  || fail "line 4 must be the partition, got [$(sed -n 4p "$T/seen.lock")]"
 
 # --- single flight still holds with two lines ------------------------------
 # THE TRAP THIS GUARDS: reading the pid with `$(cat)` folds both lines into one

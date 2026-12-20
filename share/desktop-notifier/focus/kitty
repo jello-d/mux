@@ -4,7 +4,9 @@
 # A `mux-desktop-notifier` ACTIVATE hook, and the one the others are written
 # against: it carries the contract, and the rest say "see focus/kitty".
 # Called as `kitty [--to ADDR] LABEL [PARTITION]`, on the box with the tray,
-# AFTER the click has already switched that host's session.
+# AFTER the click has already switched that host's session. The LABEL and
+# PARTITION are for messages; the window is chosen by MUX_FOCUS_PIDS (see
+# THE ANCHOR below), and with none the hook refuses.
 # XDG_ACTIVATION_TOKEN in the environment is the click's activation token,
 # when the tray host or notification daemon minted one: see below for why
 # it changes HOW the window is raised.
@@ -14,7 +16,14 @@
 # config's decision. Wire it in $MUX_DIR/config, by the bare name, because
 # the directory it lives in is the seam:
 #
-#     desktop-notifier-activate   kitty --to unix:@mux
+#   desktop-notifier-activate kitty --to unix:/run/user/1000/kitty-{kitty_pid}
+#
+# (your own runtime directory, written out: mux does not expand variables
+# in config). NEVER AN ABSTRACT SOCKET (`unix:@name`): it has no file, so
+# no permissions, and any process in the network namespace can connect,
+# whatever its uid. With remote control on, that is a way into this
+# terminal from another account, a sandboxed one included. A socket in
+# the 0700 runtime directory is guarded by the kernel's uid check.
 #
 # WHY MUX DOES NOT DO THIS ITSELF. Raising a window means knowing about a
 # compositor, and mux manages sessions inside terminals with no opinion about
@@ -77,32 +86,34 @@
 # colon is an address" breaks the day somebody's host has one). The flag is
 # spelled as kitten's own, so a reader who knows one knows the other.
 #
-# --- THE ANCHOR, ALSO MEASURED -----------------------------------------
+# --- THE ANCHOR IS A PROCESS, NEVER A TITLE ----------------------------
 #
-# MATCHED ON `[host]`, WHICH MUX ITSELF EMITS, and this is the half every
-# hook here shares. share/mux.tmux sets
+# MUX_FOCUS_PIDS is a process and its ancestors, nearest first, set by the
+# notifier: the tmux client the click switched, or the `mux latch` holding
+# a remote one. Both run INSIDE the kitty window to raise, so the window is
+# the one whose child (`pid:` in kitty's match) is in that chain, and the
+# kitty process is that child's parent, the next pid along. Titles were the
+# anchor until they were shown to repeat: one session name inside and
+# outside a partition, two terminals on one host.
 #
-#     set-titles-string '#{@mux-prefix}#S:#W....[#{host_short}]'
+# ONE kitty PER WINDOW IS THE COMMON CASE, each with its own socket, so
+# `--to` MAY CONTAIN `{kitty_pid}`: start every kitty with
+# `--listen-on 'unix:${XDG_RUNTIME_DIR}/kitty-{kitty_pid}'` (kitty
+# expands the variable and fills in its own pid) and the hook fills in the
+# same pid from the chain. A plain address also works, for a single kitty
+# holding every window.
 #
-# so every mux window's title ends in the host in SQUARE BRACKETS, and
-# host_short is the tmux SERVER's hostname, so a latched session advertises
-# the REMOTE's name in the terminal in front of you.
+# VERIFIED AGAINST A LIVE kitty 0.45.0 by test/lab (2026-12-19): two
+# windows ending in the same `[host]`, each raised by its own pid chain,
+# and a windowless process refused. The lab's kitty listens on a
+# `{kitty_pid}` socket and the hook is handed the template, so the
+# substitution is what the run depends on (removing it fails the raise).
 #
-# AND `title:` IS AN UNANCHORED SEARCH, so the brackets are ESCAPED: measured
-# against a real kitty, `title:northgate` and `title:[northgate]` BOTH match
-# a window titled `mux api [northgate]`, the second because an unescaped
-# bracket is a character class matching any one of those letters. Either
-# would also match a SESSION called `northgate`. The escaped form is the only
-# one that discriminates.
-#
-# IT IS THE KITTY WINDOW'S TITLE, not the OS window's, which cost a fixture
-# to learn: `kitty -T foo` sets the OS window title and leaves the kitty
-# window titled after the running program. tmux emits an OSC title, which is
-# what reaches both, so in real use this matches; a test client that does not
-# emit one is testing nothing.
-#
-# VERIFIED AGAINST A LIVE kitty 0.45.0, end to end, by test/lab. Which of the
-# others in this directory are, and are not, each says in its own header.
+# A kitty.conf `listen_on` IS SUFFIXED BY kitty: its 0.45.0 source
+# (main.py) appends `-{kitty_pid}` to a unix address from a config file.
+# That is likely why a config-only socket measured as absent above: it
+# exists under the pid-suffixed name, which `--to ...-{kitty_pid}` finds.
+# Read in the source, NOT measured.
 set -eu
 
 _me=focus/kitty
@@ -115,24 +126,23 @@ fi
 
 _label=${1:-}
 [ -n "$_label" ] || { echo "usage: $_me [--to ADDR] LABEL" >&2; exit 78; }
+_pids=${MUX_FOCUS_PIDS:-}
+case $_pids in
+  (''|*[!0-9\ ]*)
+    echo "$_me: MUX_FOCUS_PIDS is unset or not a pid list, so there is no
+process to find '$_label' by (the notifier sets it on a click)" >&2
+    exit 78 ;;
+esac
 command -v kitten >/dev/null 2>&1 || {
   echo "$_me: kitten is not on PATH" >&2; exit 78; }
 [ -n "$_to" ] || {
-  echo "$_me: no kitty socket to talk to. Start kitty with
-  --listen-on unix:@mux  (a kitty.conf listen_on line is NOT enough)
-and wire the hook as
-  desktop-notifier-activate   kitty --to unix:@mux
+  echo "$_me: no kitty socket to talk to. Start each kitty with
+  --listen-on 'unix:\${XDG_RUNTIME_DIR}/kitty-{kitty_pid}'
+and wire the hook with that directory written out, as
+  desktop-notifier-activate kitty --to unix:/run/user/UID/kitty-{kitty_pid}
 Without it kitten looks for a controlling terminal, which a notification
 daemon does not have." >&2
   exit 78; }
-
-# THE MATCH EXPRESSION IN ONE PLACE, which is both halves of a fix. It was
-# spelled twice, in the act and in the verify, so they could disagree about
-# the anchor the whole directory turns on; and both lines were
-# continuations, which cannot be mutation-corpus anchors, so the rule that
-# the brackets are ESCAPED had nothing holding it. Naming it makes the rule
-# assertable and the two calls agree by construction.
-_m="title:\\[$_label\\]"
 
 # --- WITH A CLICK'S ACTIVATION TOKEN ------------------------------------
 #
@@ -161,11 +171,34 @@ if [ -n "$_tok" ]; then
     echo "$_me: the raise kitten is not at $_k; a token cannot be spent
 without it (set MUX_SHARE if this hook was copied out of mux's tree)" >&2
     exit 78; }
+fi
+
+# THE WINDOW: walk the chain in (child, parent) pairs; the first child
+# that is a kitty window's process, asked of the socket its parent's pid
+# names, wins. Nearest first, so a kitty nested inside another resolves to
+# the inner one.
+_tag='{kitty_pid}'
+_m= _prev=
+for _p in $_pids; do
+  if [ -n "$_prev" ]; then
+    _a=$_to
+    case $_to in (*"$_tag"*) _a=${_to%%"$_tag"*}$_p${_to#*"$_tag"} ;; esac
+    if kitten @ --to "$_a" ls --match "pid:$_prev" >/dev/null 2>&1; then
+      _m="pid:$_prev"; _to=$_a; break
+    fi
+  fi
+  _prev=$_p
+done
+[ -n "$_m" ] || {
+  echo "$_me: no kitty window at $_to holds any of pids [$_pids] for
+'$_label'" >&2
+  exit 78; }
+
+if [ -n "$_tok" ]; then
   _r=$(kitten @ --to "$_to" kitten --match "$_m" "$_k" "$_tok" 2>&1) || {
     echo "$_me: kitty refused the raise kitten for '$_label' at $_to:
   $_r
-It needs a window titled '[$_label]' and remote control allowing the
-\`kitten\` command." >&2
+It needs remote control allowing the \`kitten\` command." >&2
     exit 78; }
   # THE COMPOSITOR ANSWERS ASYNCHRONOUSLY, and a refused token gets no reply
   # at all, so focus is polled for briefly rather than read once.
@@ -184,7 +217,8 @@ one it says why in its own log, not here." >&2
 fi
 
 kitten @ --to "$_to" focus-window --match "$_m" 2>/dev/null || {
-  echo "$_me: no kitty window titled '$_label' at $_to" >&2; exit 78; }
+  echo "$_me: kitty refused to focus $_m for '$_label' at $_to" >&2
+  exit 78; }
 
 # AND THE OUTCOME IS VERIFIED, because `focus-window` EXITS 0 HAVING DONE
 # NOTHING whenever the target is in another OS window. Measured on 0.45.0:

@@ -1,32 +1,38 @@
 #!/bin/sh
-# focus/sway - raise a window by title under sway.
+# focus/sway - raise the window running a process, under sway.
 #
-# An ACTIVATE hook; see focus/kitty for the contract and for the `[host]`
-# title mux emits.
+# An ACTIVATE hook; see focus/kitty for the contract and for
+# MUX_FOCUS_PIDS, the process chain every hook here anchors on.
 #
 #     desktop-notifier-activate   sway
 #
-# SWAY'S CRITERIA TAKE A REGEX, so the brackets are ESCAPED here where
-# focus/wmctrl leaves them literal: the same anchor, spelled for a different
-# matcher. `title=` is matched against the whole title, unanchored, which is
-# what makes a trailing `[host]` findable.
+# `[pid=N]` IS SWAY'S OWN CRITERION, so no text is matched anywhere: each
+# pid in the chain is tried, nearest first, until sway focuses one. A
+# window's pid is its client process, so one process drawing several
+# windows (a single kitty instance) focuses whichever sway picks; use
+# focus/kitty for that layout.
 #
 # i3 IS NOT THIS HOOK even though `i3-msg` speaks the same criteria syntax,
 # and the reason is the guard rather than the command: SWAYSOCK is how this
 # knows sway is the compositor in front of you, and on i3 it is unset while
-# I3SOCK is not. An i3 user is better served by focus/wmctrl, which reaches
-# every X11 window manager at once. Copy this and swap the two names if you
-# would rather have the precise form.
+# I3SOCK is not. Copy this and swap the two names for i3.
 #
-# NOT VERIFIED AGAINST A RUNNING sway. `swaymsg` is installed on this fleet
-# (the greeter runs sway) and the command form is checked to parse, but there
-# has been no sway session to raise a window in: the criteria syntax comes
-# from sway(5). Bounded and loud if wrong, like every hook here.
+# VERIFIED AGAINST A LIVE sway 1.11 by test/lab (2026-12-19): two windows
+# ending in the same `[host]`, each raised by its own pid chain, and a
+# windowless process refused. So `[pid=N]` works and a criterion matching
+# nothing exits non-zero, as sway(5) says.
 set -eu
 
 _me=focus/sway
 _label=${1:-}
 [ -n "$_label" ] || { echo "usage: $_me LABEL" >&2; exit 78; }
+_pids=${MUX_FOCUS_PIDS:-}
+case $_pids in
+  (''|*[!0-9\ ]*)
+    echo "$_me: MUX_FOCUS_PIDS is unset or not a pid list, so there is no
+process to find '$_label' by (the notifier sets it on a click)" >&2
+    exit 78 ;;
+esac
 # BEFORE THE TOOL, for focus/wayfire's reason: swaymsg is installed on plenty
 # of boxes that are not running sway right now, and on those the socket is
 # the fact that matters.
@@ -36,6 +42,8 @@ _label=${1:-}
 command -v swaymsg >/dev/null 2>&1 || {
   echo "$_me: swaymsg is not on PATH" >&2; exit 78; }
 
-swaymsg "[title=\"\\[$_label\\]\"] focus" >/dev/null 2>&1 || {
-  echo "$_me: could not focus a window titled '$_label'" >&2
-  exit 78; }
+for _p in $_pids; do
+  swaymsg "[pid=$_p] focus" >/dev/null 2>&1 && exit 0
+done
+echo "$_me: no sway window belongs to any of pids [$_pids] for '$_label'" >&2
+exit 78
