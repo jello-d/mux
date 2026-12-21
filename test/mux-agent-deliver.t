@@ -144,7 +144,7 @@ setbox 'my draft'
 if mux_dlv_send s %1 plain 'from a peer'; then
   fail "a box holding a draft took a paste with no way to set it aside"
 fi
-eq nostash-why "$(case $MUX_DLV_WHY in *'no stash key'*) echo y ;; esac)" y
+eq nostash-why "$(case $MUX_DLV_WHY in (*'no stash key'*) echo y ;; esac)" y
 eq nostash-box "$(box)" 'my draft'
 eq nostash-nothing "$(cat "$TX/submitted")" ''
 
