@@ -1,0 +1,18 @@
+#!/bin/sh
+# docs/shots/console - the shell pane in the README screenshot.
+#
+# Waits until the scene has settled, then shows a REAL `mux agent peers`
+# call against the scene's own server, behind a fixed prompt (a real shell
+# would print the build box's user and host).
+set -eu
+
+_want=${1:?usage: console SETTLED-FILE}
+_i=0
+while [ ! -e "$_want" ] && [ "$_i" -lt 600 ]; do
+  _i=$((_i + 1)); sleep 0.1
+done
+_q='.peers[] | {session, state, control}'
+printf "$ mux agent peers | jq -c '%s'\n" "$_q"
+mux agent peers | jq -c "$_q"
+printf '$ '
+exec sleep 86400

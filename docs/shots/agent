@@ -1,0 +1,128 @@
+#!/bin/sh
+# docs/shots/agent - a scripted pretend agent for the README screenshots.
+#
+# Usage: agent [SESSION]   (run by mux as the scene's `go` command)
+#
+# THE TEXT IS FIXED AND THE STATE IS REAL. Each session shows an invented
+# transcript and drives mux through `mux agent-hook`, exactly as a wired
+# agent does, so the strip, the chips, the tray and `mux agent peers` in the
+# pictures all come from the shipped code. Nothing here names a real
+# project, host or person.
+#
+# `api` is the one on camera, drawn in the shape of a Claude Code screen. It
+# THINKS until $HOME/.scene-block appears (the build creates it, which is
+# the moment the GIF records), then asks permission and goes `blocked`.
+# `web` waits for $HOME/.scene-web before it starts working.
+set -eu
+
+hook() { mux agent-hook "$1" >/dev/null 2>&1 || :; }
+say() { printf '%s\n' "$*"; }
+
+# The session is asked of tmux when not given: an agent profile's `go` line
+# is a fixed command, and this pane's own session is the one fact it needs.
+_s=${1:-$(tmux display-message -p -t "${TMUX_PANE:?}" '#S')}
+
+E=$(printf '\033')
+c0="$E[0m" dim="$E[38;5;248m" ok="$E[38;5;114m" wht="$E[38;5;231m"
+acc="$E[38;5;174m" rul="$E[38;5;244m" sel="$E[38;5;117m" b="$E[1m"
+el="$E[K"
+
+# ONE LINE, CLEARED TO ITS END: the screen is redrawn over itself from the
+# top, never cleared first, so a capture can never land on a blank frame.
+row() { printf '%s%s\n' "$*" "$el"; }
+rule() {
+  _r= _k=0
+  while [ "$_k" -lt "$C" ]; do _r="$_r─"; _k=$((_k + 1)); done
+  row "$1$_r$c0"
+}
+tool() {   # NAME(ARG) RESULT
+  row "$ok●$c0 $b$1$c0"
+  row "  $dim⎿  $2$c0"
+  row ""
+}
+
+api_draw() {   # thinking|asking SECONDS
+  # shellcheck disable=SC2046   # rows and columns, two words
+  set -- "$1" "$2" $(stty size 2>/dev/null || echo 24 80)
+  C=$4
+  printf '%s[H' "$E"
+  row "$dim>$c0 add rate limiting to the upload endpoint"
+  row ""
+  row "$wht●$c0 I'll put a token bucket in front of the upload handler."
+  row ""
+  tool "Read(src/upload/handler.go)" "Read 142 lines"
+  tool "Write(src/upload/limits.go)" "Wrote 57 lines to src/upload/limits.go"
+  tool "Update(src/upload/handler.go)" \
+    "Updated src/upload/handler.go with 24 additions and 3 removals"
+  tool "Bash(go test ./upload/...)" "ok    example.com/svc/upload    1.8s"
+  if [ "$1" = thinking ]; then
+    # The spinner's glyphs, cycled by the half second.
+    set -- "$@" '✢' '✳' '✶' '✻' '✽' '✻' '✶' '✳'
+    _g=$(($2 % 8 + 5))
+    eval "_g=\${$_g}"
+    row "$acc$_g Thinking… $dim($(($2 / 2 + 9))s · esc to interrupt)$c0"
+    row ""
+    rule "$rul"
+    row "$wht❯$c0 "
+    rule "$rul"
+    row "  $dim? for shortcuts$c0"
+  else
+    row "$wht●$c0 The limiter needs a new column, so I'll apply the migration."
+    row ""
+    rule "$acc"
+    row " $acc${b}Bash command$c0"
+    row ""
+    row "   psql -d upload_dev -f migrations/0042_upload_limits.sql"
+    row "   ${dim}Apply the upload limits migration to the local database$c0"
+    row ""
+    row " Do you want to proceed?"
+    row " $sel❯ 1. Yes$c0"
+    row "   2. Yes, and don't ask again for psql commands in this project"
+    row "   3. No, and tell Claude what to do differently ${dim}(esc)$c0"
+  fi
+  printf '%s[J' "$E"
+}
+
+hook UserPromptSubmit
+case $_s in
+  (api)
+    printf '%s[?25l%s[2J' "$E" "$E"
+    _t=0
+    while [ ! -e "$HOME/.scene-block" ]; do
+      api_draw thinking "$_t"
+      _t=$((_t + 1)); sleep 0.5
+    done
+    hook PermissionRequest
+    # REDRAWN, NOT DRAWN ONCE: the build resizes the output between the
+    # two layouts, and a screen painted once would keep the old geometry.
+    while :; do api_draw asking 0; sleep 0.5; done
+    ;;
+  (web)
+    # IDLE UNTIL THE GIF IS DONE: the tray's badge counts the sessions in
+    # the worst state, and a second working agent would make the GIF's
+    # working -> blocked read as a count going from 2 to 1.
+    sleep 1
+    hook Stop
+    while [ ! -e "$HOME/.scene-web" ]; do sleep 0.5; done
+    hook UserPromptSubmit
+    say "> fix the flaky checkout test"
+    # BEATS, NOT ONE EVENT: two tool beats inside the window are what
+    # corroborate `working` for an agent mux has not seen start a turn.
+    while :; do sleep 20; hook PostToolUse; done
+    ;;
+  (docs)
+    say "> update the install guide for the new flags"
+    sleep 1
+    hook Stop
+    ;;
+  (infra)
+    say "> run the full integration suite in the background"
+    # A LIVE DESCENDANT LEFT BEHIND at the end of the turn is what mux
+    # derives `humming` from; nothing stores the word.
+    sleep 86400 &
+    sleep 1
+    hook Stop
+    ;;
+  (*) say "agent: unknown scene session '$_s'" >&2; exit 2 ;;
+esac
+exec sleep 86400

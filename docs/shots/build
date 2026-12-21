@@ -1,0 +1,316 @@
+#!/bin/sh
+# docs/shots/build - regenerate the README screenshots from a synthetic scene.
+#
+# Usage: docs/shots/build [OUTDIR]     (default: docs/img beside this file)
+#
+# Run by hand when the look changes; not part of `test/run`. Needs sway,
+# kitty, grim, tmux and jq, and draws nothing on your screen: sway runs
+# HEADLESS, the way test/lab runs it.
+#
+# THE SCENE IS REAL MUX AGAINST INVENTED CONTENT. Four sessions built by
+# `mux go`, each running docs/shots/agent, which prints a fixed transcript
+# and drives the real hooks. So the strip, the chips and the JSON in the
+# picture are the shipped code's, and only the words are made up.
+#
+# NOTHING OF THE BUILD BOX MAY REACH THE PICTURE. Every path mux derives is
+# pinned under one scratch directory and the environment is rebuilt with
+# `env -i`, so the scene cannot see (or prune) a live server's agent state,
+# and a live $TMUX cannot route a call to the real server. The host chip
+# reads `hostname`, so a stub answering `northgate` sits first on PATH:
+# without it the box's real name is in the bar.
+set -eu
+
+_here=$(cd -- "$(dirname -- "$0")" && pwd)
+_root=$(cd -- "$_here/../.." && pwd)
+_out=${1:-$_root/docs/img}
+
+# RESOLVED ONCE, HERE, and linked into the scene's own bin below: the scene
+# runs on a pinned PATH, and a tool found on yours (~/.local/bin, /opt) but
+# not on that one passed this check and then silently never started.
+_tools='sway swaymsg kitty grim tmux jq waybar mako makoctl dbus-run-session
+busctl python3'
+_miss=
+for _t in $_tools; do
+  command -v "$_t" >/dev/null 2>&1 || _miss="$_miss $_t"
+done
+[ -z "$_miss" ] || { echo "build: missing:$_miss" >&2; exit 1; }
+mkdir -p -- "$_out"
+
+S=$(mktemp -d /var/tmp/mux-shots.XXXXXX)
+case $S in
+  (/var/tmp/mux-shots.?*) ;;
+  (*) echo "build: unusable scratch dir [$S]" >&2; exit 1 ;;
+esac
+_sock=$S/tt/tmux-$(id -u)/global
+
+# TORN DOWN BY THE SCENE'S OWN MARK, never by a name pattern. Every process
+# the scene starts inherits the pinned XDG_RUNTIME_DIR, and that is the only
+# complete list: sway detaches what it execs (mako, waybar, the notifier),
+# so killing sway leaves them running, and a pattern over argv matches the
+# killer's own shell. Survivors are reported, not ignored.
+_ours() {
+  for _e in /proc/[0-9]*/environ; do
+    tr '\0' '\n' 2>/dev/null <"$_e" \
+      | grep -qxF "XDG_RUNTIME_DIR=$S/rt" || continue
+    _p=${_e#/proc/}; echo "${_p%/environ}"
+  done
+}
+_down() {
+  if [ -S "$_sock" ]; then
+    env -i PATH=/usr/bin:/bin tmux -S "$_sock" kill-server 2>/dev/null || :
+  fi
+  # shellcheck disable=SC2046   # one pid per word
+  kill $(_ours) 2>/dev/null || :
+  _i=0
+  while [ -n "$(_ours)" ] && [ "$_i" -lt 30 ]; do
+    _i=$((_i + 1)); sleep 0.1
+  done
+  _left=$(_ours | tr '\n' ' ')
+  [ -z "$_left" ] || {
+    for _p in $_left; do
+      echo "build: SIGKILL $_p $(cat "/proc/$_p/comm" 2>/dev/null)" >&2
+    done
+    # shellcheck disable=SC2086
+    kill -9 $_left 2>/dev/null || :; sleep 0.5; }
+}
+# The literal is baked in when the trap is armed, so nothing later can
+# change what it removes.
+_C="'$S'"
+# shellcheck disable=SC2064   # expanded now on purpose
+trap "_down; rm -rf $_C" EXIT
+trap 'exit 1' INT TERM HUP
+
+mkdir -p "$S/bin" "$S/home" "$S/rt" "$S/tt" "$S/cfg/agents" \
+  "$S/cfg/layouts" "$S/cfg/profiles.d" "$S/state" "$S/cache"
+chmod 700 "$S/rt" "$S/tt"
+for _t in $_tools; do ln -s "$(command -v "$_t")" "$S/bin/$_t"; done
+printf '#!/bin/sh\necho northgate\n' >"$S/bin/hostname"
+chmod +x "$S/bin/hostname"
+
+# --- the scene's mux: config, agent, layouts, profiles ----------------------
+# The file the editor shows is the one the agent says it wrote.
+mkdir -p "$S/home/src/upload"
+cp "$_here/limits.go" "$S/home/src/upload/limits.go"
+printf 'syntax on\nset bg=dark nu ls=2 ru ts=4 sw=4\n' \
+  >"$S/vimrc"
+printf 'session-mode hybrid\n' >"$S/cfg/config"
+printf 'go %s/agent\n' "$_here" >"$S/cfg/agents/scene.agent"
+_con="bottom 9 $_here/console $S/settled"
+_vim="vim -u $S/vimrc -i NONE -n src/upload/limits.go"
+printf 'window main\npane agent\n' >"$S/cfg/layouts/shot.layout"
+printf 'window main\npane agent\n%s\n' "$_con" >"$S/cfg/layouts/split.layout"
+printf 'window main\npane %s\npane agent\n%s\n' "$_vim" "$_con" \
+  >"$S/cfg/layouts/editor.layout"
+_profile() {   # NAME THEME LAYOUT
+  printf 'root %s\ntheme %s\nagent scene\nlayout %s\n' \
+    "$S/home" "$2" "$3" >"$S/cfg/profiles.d/$1.profile"
+}
+_profile api cobalt split
+_profile web ember shot
+_profile docs sage shot
+_profile infra plum shot
+
+# The pinned environment, one assignment per word: no value holds a space.
+_env="HOME=$S/home XDG_RUNTIME_DIR=$S/rt TMUX_TMPDIR=$S/tt
+MUX_DIR=$S/cfg MUX_STATE=$S/state MUX_CACHE=$S/cache
+XDG_STATE_HOME=$S/state PATH=$S/bin:$_root/bin:/usr/bin:/bin
+LANG=C.UTF-8 TERM=xterm-256color SWAYSOCK=$S/sway.sock"
+_run() {
+  # shellcheck disable=SC2086   # word splitting of $_env is the point
+  env -i $_env ${_bus:+DBUS_SESSION_BUS_ADDRESS=$_bus} "$@"
+}
+_until() {   # TRIES WHAT COMMAND...: poll COMMAND every 0.1s
+  _n=$1 _what=$2; shift 2
+  _i=0
+  until "$@" >/dev/null 2>&1; do
+    _i=$((_i + 1))
+    [ "$_i" -lt "$_n" ] || { echo "build: $_what" >&2; return 1; }
+    sleep 0.1
+  done
+}
+
+# --- the notifier, in its own venv (the build box's copy is not ours) --------
+# Installed from a COPY, because pip's build writes beside its source.
+mkdir -p "$S/src"
+cp -R "$_root/desktop-notifier" "$S/src/dn"
+python3 -m venv --system-site-packages "$S/venv" >"$S/venv.log" 2>&1 \
+  && "$S/venv/bin/pip" install -q "$S/src/dn" >>"$S/venv.log" 2>&1 || {
+    echo "build: could not install the notifier into a venv" >&2
+    cat "$S/venv.log" >&2; exit 1; }
+
+# --- the compositor, on a PRIVATE bus ----------------------------------------
+# The tray watcher (waybar), the notification daemon (mako) and the notifier
+# must share a session bus, and it must not be the desktop's: a second mako
+# there would steal the name from the human's.
+_bar=28 _w=1120 _h=520
+cat >"$S/sway.conf" <<EOF
+output HEADLESS-1 resolution $((_w * 2))x$(((_h + _bar) * 2)) scale 2
+output HEADLESS-1 background #000000 solid_color
+default_border none
+focus_follows_mouse no
+exec waybar -c $S/waybar.json -s $S/waybar.css
+exec mako -c $S/mako.conf
+EOF
+cat >"$S/waybar.json" <<EOF
+{ "layer": "top", "position": "top", "height": $_bar,
+  "modules-right": ["tray"], "tray": { "icon-size": 20, "spacing": 8 } }
+EOF
+cat >"$S/waybar.css" <<'EOF'
+* { font-family: monospace; font-size: 13px; min-height: 0; }
+window#waybar { background: #1c1c1c; }
+#tray { padding: 0 10px; }
+EOF
+# mux's recommended line for toast/pango, the shipped default hook.
+cat >"$S/mako.conf" <<'EOF'
+font=monospace 12
+format=<big><b>%s</b></big> %b
+background-color=#262626
+border-color=#ff8700
+border-size=2
+border-radius=4
+width=360
+default-timeout=0
+EOF
+_run WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+  dbus-run-session -- sway -c "$S/sway.conf" >"$S/sway.log" 2>&1 &
+_until 100 "sway never opened its socket" test -S "$S/sway.sock" \
+  || { cat "$S/sway.log" >&2; exit 1; }
+# THE DISPLAY AND THE BUS ARE ASKED OF SWAY'S OWN CHILD: the only answer
+# that cannot be raced (see test/lab/env/sway).
+_run swaymsg -q exec -- \
+  "printf '%s\n%s\n' \"\$WAYLAND_DISPLAY\" \"\$DBUS_SESSION_BUS_ADDRESS\" \
+  >$S/ids"
+_until 100 "sway never reported its display and bus" test -s "$S/ids"
+_wd=$(sed -n 1p "$S/ids") _bus=$(sed -n 2p "$S/ids")
+[ -n "$_wd" ] && [ -n "$_bus" ] || {
+  echo "build: sway reported [$_wd] [$_bus]" >&2; exit 1; }
+
+# --- the sessions, and the states they must reach ---------------------------
+for _s in docs infra web api; do
+  _run mux go --no-attach "$_s" >"$S/go-$_s.log" 2>&1 || {
+    echo "build: mux go $_s failed" >&2; cat "$S/go-$_s.log" >&2; exit 1; }
+done
+_states() {   # WANT: the scene's sessions and states, sorted
+  [ "$(_run mux agent peers \
+    | jq -r '.peers[] | "\(.session) \(.state)"' | sort)" = "$1" ]
+}
+_rest='docs idle
+infra humming
+web working'
+_until 100 "the scene never settled" _states 'api working
+docs idle
+infra humming
+web idle'
+
+# --- the terminal and the tray ------------------------------------------------
+# ATTACHED TO docs, NOT api: a toast is suppressed for the pane you are
+# looking at, and the GIF is about a session that needs you while you are
+# somewhere else.
+_run swaymsg -q exec -- "kitty -o font_size=13 -o window_padding_width=6 \
+  mux go docs"
+_clients() { [ -n "$(_run tmux -S "$_sock" list-clients)" ]; }
+_until 100 "kitty never attached" _clients
+_client=$(_run tmux -S "$_sock" list-clients -F '#{client_name}' | head -1)
+_watcher() { _run busctl --user list | grep -q StatusNotifierWatcher; }
+_until 100 "waybar never offered a tray" _watcher
+_run swaymsg -q exec -- "$S/venv/bin/mux-desktop-notifier"
+_tray() { _run busctl --user list | grep -q StatusNotifierItem; }
+_until 100 "the notifier never published a tray item" _tray
+sleep 3
+_shot() {   # FILE X Y W H
+  _run WAYLAND_DISPLAY="$_wd" grim -g "$2,$3 ${4}x$5" "$_out/$1"
+  echo "build: wrote $_out/$1"
+}
+
+# --- the GIF: api goes from thinking to asking -------------------------------
+# FRAMES ARE TIMED, NOT ASSUMED: each grim takes as long as it takes, so the
+# capture records when each frame landed and the GIF replays those gaps.
+_tx=$((_w - 440)) _ty=0 _tw=440 _th=150
+mkdir -p "$S/frames"
+(
+  _k=0
+  while [ "$_k" -lt 45 ]; do
+    _f=$(printf '%s/frames/%03d' "$S" "$_k")
+    _run WAYLAND_DISPLAY="$_wd" grim -g "$_tx,$_ty ${_tw}x$_th" "$_f.png"
+    date +%s.%N >"$_f.t"
+    _k=$((_k + 1)); sleep 0.05
+  done
+) &
+_cap=$!
+sleep 1.5
+: >"$S/home/.scene-block"
+_toast() { [ -n "$(_run makoctl list)" ]; }
+_until 150 "no toast appeared" _toast
+wait "$_cap" || { echo "build: the frame capture failed" >&2; exit 1; }
+"$S/venv/bin/python3" - "$S/frames" "$_out/tray.gif" <<'EOF'
+import glob, sys
+from PIL import Image
+d, out = sys.argv[1], sys.argv[2]
+pngs = sorted(glob.glob(d + "/*.png"))
+if len(pngs) < 10:
+    sys.exit("build: only %d frames captured" % len(pngs))
+ts = [float(open(p[:-4] + ".t").read()) for p in pngs]
+# FULL 2x, like the stills: the README sets the display width, which is
+# what keeps a 20px tray icon legible on a dense screen.
+frames = [Image.open(p).convert("RGB") for p in pngs]
+ms = [max(20, int((b - a) * 1000)) for a, b in zip(ts, ts[1:])] + [3000]
+frames = [f.quantize(colors=128) for f in frames]
+frames[0].save(out, save_all=True, append_images=frames[1:], duration=ms,
+               loop=0, optimize=True)
+print("build: wrote %s (%d frames)" % (out, len(frames)))
+EOF
+: >"$S/home/.scene-web"
+_until 100 "api never blocked, or web never started" _states "api blocked
+$_rest"
+# The toast has done its job in the GIF; left up, it would sit over the
+# terminal in both stills (the daemon's timeout is 0 so the GIF holds it).
+_run makoctl dismiss --all
+: >"$S/settled"
+
+# --- the stills: two layouts around the same agent ---------------------------
+# SIZED IN CELLS, NOT PIXELS: kitty's cell is measured once, then the output
+# is set to hold the grid each layout wants. A pane under 80x24 looks
+# artificially cramped, so the agent's is asserted, not hoped for.
+_cells() { _run tmux -S "$_sock" display -p -c "$_client" \
+  '#{client_width} #{client_height}'; }
+# shellcheck disable=SC2046   # columns and rows, two words
+set -- $(_cells)
+_cw=$(awk -v w="$_w" -v c="$1" 'BEGIN { print (w - 12) / c }')
+_ch=$(awk -v h="$_h" -v r="$2" 'BEGIN { print (h - 12) / r }')
+_fits() {   # COLS ROWS: does the client hold at least that grid?
+  # shellcheck disable=SC2046
+  set -- "$1" "$2" $(_cells)
+  [ "$3" -ge "$1" ] && [ "$4" -ge "$2" ]
+}
+_frame() {   # COLS ROWS
+  _w=$(awk -v c="$1" -v k="$_cw" 'BEGIN { printf "%d", c * k + 13 }')
+  _h=$(awk -v r="$2" -v k="$_ch" 'BEGIN { printf "%d", r * k + 13 }')
+  _run swaymsg -q output HEADLESS-1 \
+    resolution "$((_w * 2))x$(((_h + _bar) * 2))" scale 2
+  _until 100 "the terminal never reached ${1}x$2" _fits "$1" "$2"
+}
+_switch() { _run tmux -S "$_sock" switch-client -c "$_client" -t "=$1:"; }
+_agent_fits() {
+  _run tmux -S "$_sock" list-panes -t '=api:' \
+    -F '#{pane_width} #{pane_height} #{pane_start_command}' \
+    | awk '/\/agent/ { if ($1 >= 80 && $2 >= 24) ok = 1 } END { exit !ok }'
+}
+_still() {   # FILE COLS ROWS
+  _switch api
+  _frame "$2" "$3"
+  _agent_fits || { echo "build: the agent pane is under 80x24" >&2
+    _run tmux -S "$_sock" list-panes -t '=api:' >&2; exit 1; }
+  sleep 3
+  _shot "$1" 0 "$_bar" "$_w" "$_h"
+}
+_still split.png 104 40
+
+# The same session rebuilt with the editor layout: same bar, same agent.
+_switch docs
+_run tmux -S "$_sock" kill-session -t '=api'
+_profile api cobalt editor
+_run mux go --no-attach api >"$S/go-api2.log" 2>&1 || {
+  echo "build: rebuilding api failed" >&2; cat "$S/go-api2.log" >&2; exit 1; }
+_until 100 "the rebuilt api never blocked" _states "api blocked
+$_rest"
+_still editor.png 184 40

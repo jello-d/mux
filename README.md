@@ -8,6 +8,18 @@ to answer a prompt or approve a step. The hard part is not running them; it is
 knowing **which one needs you, and jumping straight to it**, without hunting
 through a wall of look-alike sessions.
 
+![An editor on the left and an agent on the right asking permission to run
+a migration; the strip at the bottom shows four sessions, one blocked, one
+working, one idle and one with a background job still running, and the
+command pane shows `mux agent peers` reporting the same states as
+JSON](docs/img/editor.png)
+
+![The same session with the agent on top and a command pane below
+it](docs/img/split.png)
+
+<sub>A synthetic scene: real mux, invented sessions. `docs/shots/build`
+regenerates every image here.</sub>
+
 ## What mux is for
 
 **Every session comes up the same way.** A session's identity and appearance
@@ -48,6 +60,10 @@ shows one item per (host, partition) with its worst agent state and a count,
 following your latches: attach to a box and its item appears. The machine you
 are sitting at PULLS, so nothing is pushed to it and every platform-specific
 decision stays local. Clicking an item jumps that box to whoever needs you.
+
+<img src="docs/img/tray.gif" width="440" alt="An agent stops thinking and
+asks for permission: the tray icon turns from working to blocked and a
+notification names the session">
 
 It is POSIX shell over tmux. No daemon, no runtime dependencies beyond tmux
 itself (`fzf` optional, for a nicer session picker; the tray is a separate
