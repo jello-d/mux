@@ -1,6 +1,7 @@
 #!/bin/sh
 # test/mux-rename.t - `mux rename`, which moves three things that must agree:
-# the live tmux session, the profile file, and the RECORDED SESSION SET.
+# the live tmux session, its profile (a row or a breakout), and the RECORDED
+# SESSION SET.
 #
 # It had no test, and writing one found a bug. Renaming updated the session and
 # the profile and left the recorded set alone, so:
@@ -63,8 +64,11 @@ root_of()  { awk -F'\t' -v n="$1" '$1==n{print $2}' "$SET" 2>/dev/null; }
 reset() {
   printf 'alpha\n' >"$LIVE"
   printf 'alpha\t%s/proj\n' "$T" >"$SET"
-  rm -f "$T/conf"/*.profile
+  rm -f "$T/conf/profiles" "$T/conf/profiles.d"/*.profile
 }
+mkdir -p "$T/conf/profiles.d"
+ROWS=$T/conf/profiles
+BO=$T/conf/profiles.d
 
 # --- the recorded set must follow the rename ------------------------------
 # The bug. Without this the set still names the OLD session, so resume rebuilds
@@ -82,29 +86,71 @@ _l=$(mux resume --list | tr '\n' ' ') \
   || fail "resume --list exited non-zero after a rename: [$_l]"
 [ "$_l" = "zulu " ] || fail "resume --list still reports the old name: [$_l]"
 
-# --- a rename must not CLOBBER an existing profile ------------------------
-# The work-losing case. If NEW already has a profile, the old one must not
-# overwrite it; the session rename still happens.
+# --- the profile follows, in the form it has ------------------------------
+# It once moved only $MUX_DIR/<OLD>.profile, a path nothing reads: the test
+# planted a file there and passed while a real profile (a row, or a breakout
+# in profiles.d) stayed behind under the old name.
+#
+# A ROW is renamed IN PLACE: same pairs, same position, neighbours untouched.
 reset
-printf 'old settings\n' >"$T/conf/alpha.profile"
-printf 'KEEP ME\n' >"$T/conf/zulu.profile"
+printf '# mine\nfirst       theme=red\nalpha       theme=cyan layout=logs\n' \
+  >"$ROWS"
+printf 'last        theme=sage\n' >>"$ROWS"
 _o=$(mux rename alpha zulu) || fail "rename failed: $_o"
-grep -qx 'KEEP ME' "$T/conf/zulu.profile" \
-  || fail "rename clobbered an existing profile"
-[ -f "$T/conf/alpha.profile" ] \
-  || fail "the old profile was removed even though it was not moved"
-
-# --- ... but it DOES follow when the target is free ----------------------
-reset
-printf 'old settings\n' >"$T/conf/alpha.profile"
-_o=$(mux rename alpha zulu) || fail "rename failed: $_o"
-[ -f "$T/conf/zulu.profile" ] || fail "the profile did not follow the rename"
-[ ! -f "$T/conf/alpha.profile" ] || fail "the old profile was left behind"
-grep -qx 'old settings' "$T/conf/zulu.profile" \
-  || fail "the profile contents changed in the move"
+_want='# mine
+first       theme=red
+zulu        theme=cyan layout=logs
+last        theme=sage'
+[ "$(cat "$ROWS")" = "$_want" ] \
+  || fail "the row did not follow in place: [$(cat "$ROWS")]"
 case $_o in
-  *"renamed profile"*) ;;
-  *) fail "the profile move was silent" ;;
+  *"renamed profile alpha -> zulu"*) ;;
+  *) fail "the row move was silent: $_o" ;;
+esac
+
+# A BREAKOUT is moved, contents intact.
+reset
+printf 'theme cyan\n# a comment worth keeping\n' >"$BO/alpha.profile"
+_o=$(mux rename alpha zulu) || fail "rename failed: $_o"
+[ -f "$BO/zulu.profile" ] || fail "the breakout did not follow the rename"
+[ ! -e "$BO/alpha.profile" ] || fail "the old breakout was left behind"
+grep -qx '# a comment worth keeping' "$BO/zulu.profile" \
+  || fail "the breakout's contents changed in the move"
+case $_o in
+  *"renamed profile alpha -> zulu"*) ;;
+  *) fail "the breakout move was silent: $_o" ;;
+esac
+
+# --- a rename must not CLOBBER an existing profile ------------------------
+# The work-losing case. If NEW already has a profile, in EITHER form, the
+# old one stays where it is and the user is told; the session rename still
+# happens.
+reset
+printf 'alpha       theme=cyan\nzulu        theme=KEEP\n' >"$ROWS"
+_o=$(mux rename alpha zulu) || fail "rename failed: $_o"
+[ "$(live)" = "zulu " ] || fail "a profile collision stopped the rename"
+grep -qx 'zulu        theme=KEEP' "$ROWS" \
+  || fail "rename clobbered an existing row: [$(cat "$ROWS")]"
+grep -qx 'alpha       theme=cyan' "$ROWS" \
+  || fail "the old row was lost even though it was not moved"
+case $_o in
+  *"kept alpha's profile: zulu already has one"*) ;;
+  *) fail "a profile left behind was not reported: $_o" ;;
+esac
+reset
+printf 'alpha       theme=cyan\n' >"$ROWS"
+printf 'theme KEEP\n' >"$BO/zulu.profile"
+_o=$(mux rename alpha zulu) || fail "rename failed: $_o"
+grep -qx 'theme KEEP' "$BO/zulu.profile" \
+  || fail "rename clobbered an existing breakout"
+grep -qx 'alpha       theme=cyan' "$ROWS" \
+  || fail "the old row moved onto a name that has a breakout"
+
+# --- no profile, nothing said about one ----------------------------------
+reset
+_o=$(mux rename alpha zulu) || fail "rename failed: $_o"
+case $_o in
+  *profile*) fail "a session with no profile reported one: $_o" ;;
 esac
 
 # --- A DOT IS FOLDED, A COLON IS REFUSED, and they are two rules ---------
@@ -154,6 +200,8 @@ case $_o in *"no such session"*) ;; *) fail "unhelpful refusal: $_o" ;; esac
   || fail "a failed rename still changed the recorded set"
 
 # --- exact match: renaming `api` must not catch `api-old` ---------------
+reset
+printf 'api         theme=cyan\napi-old     theme=red\n' >"$ROWS"
 printf 'api\napi-old\n' >"$LIVE"
 printf 'api\t%s/proj\napi-old\t%s/proj\n' "$T" "$T" >"$SET"
 _o=$(mux rename api renamed) \
@@ -162,6 +210,8 @@ _o=$(mux rename api renamed) \
   || fail "rename hit the wrong session: [$(live)]"
 [ "$(recorded)" = "api-old renamed " ] \
   || fail "the recorded set renamed the wrong entry: [$(recorded)]"
+grep -qx 'api-old     theme=red' "$ROWS" \
+  || fail "the row rename hit the wrong row: [$(cat "$ROWS")]"
 
 # --- the one-argument form needs a session to be in ---------------------
 # Outside tmux there is no "current session" to rename, and guessing would be

@@ -392,7 +392,7 @@ usage: mux [OPTION] [VERB] [NAME] [PROFILE]  (OPTION may follow VERB too)
                              show --all clears this client's hidden set
   next-blocked               jump to the session that has needed you longest
   theme [NAME|next|prev]     set/cycle/show the theme (remembered)
-  rename [OLD] NEW           rename a session (and its matching layout)
+  rename [OLD] NEW           rename a session (and its profile)
   edit [NAME]                open a profile in $EDITOR
   resume [PARTITION [SESSION]]
                              rebuild a partition's sessions (--list to see

@@ -302,9 +302,10 @@ plain shell runs in the agent pane instead.
 Two files, two jobs, and a directive in the wrong one fails loud rather than
 half-working.
 
-A **profile** is the session: who it is and how it looks. It lives at
-`$MUX_DIR/<name>.profile`, and the filename is the session name. Every
-directive is optional.
+A **profile** is the session: who it is and how it looks. Most are one row
+in the table `$MUX_DIR/profiles` (below); one that outgrows a line is a file,
+`$MUX_DIR/profiles.d/<name>.profile`. Either way the session name is the key.
+Every directive is optional.
 
 | directive | meaning |
 | --- | --- |
@@ -334,10 +335,10 @@ something long-running). A session opens focused on the **agent** pane.
 | `pane CMD` | a pane running `CMD` (`pane agent` = the agent; bare = a shell) |
 | `bottom N\|MIN-MAX` | a full-width bottom shell, bounded height |
 
-So a real profile is three lines, or fewer:
+So a real profile file is three lines, or fewer:
 
 ```
-# ~/.config/mux/api.profile
+# ~/.config/mux/profiles.d/api.profile
 theme   orange
 root    ~/src/api
 layout  default          # optional; this is already the default

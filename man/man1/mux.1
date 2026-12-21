@@ -310,7 +310,8 @@ instead and its row dropped. A draft that does not parse is kept and reported;
 editing the same name resumes it.
 .TP
 .B mux rename " [" \fIOLD\fR "] " \fINEW\fR
-Rename a session and its matching layout.
+Rename a session, its profile (row or file) and its entry in the recorded
+set. A profile NEW already has is kept, and the old one left where it is.
 .TP
 .B mux mode " [" \fISESSION\fR " | \-\-all] [human | hybrid] [\-\-yes]"
 Show or set a session's MODE: whether agents may
@@ -1012,10 +1013,12 @@ path through the resolver.
 .SH PROFILES AND LAYOUTS
 A
 .B profile
-is the session: its identity and appearance. It lives at
-.IR "$MUX_DIR/<name>" .profile,
-and the FILENAME is the session name. Every directive is optional, and they are
-last-wins and order-independent:
+is the session: its identity and appearance. Most are one row in the table
+.I $MUX_DIR/profiles
+(\fBNAME key=value ...\fR); one that outgrows a line is a file,
+.IR $MUX_DIR/profiles.d/<name>.profile ,
+holding one directive per line. Either way the session NAME is the key. Every
+directive is optional, and they are last-wins and order-independent:
 .TP
 .B root \fIDIR\fR
 Working directory for every pane (a leading
@@ -3059,10 +3062,6 @@ replaces
 which is what lets the state machine be tested without waiting.
 .SH FILES
 .TP
-.I $MUX_DIR/<name>.profile
-User session profiles (\c
-.BR save " writes here)."
-.TP
 .I $MUX_DIR/config
 Invariants:
 .BR context\-command ,
@@ -3104,7 +3103,9 @@ Settings shared by everything in a partition.
 Settings unique to one context.
 .TP
 .I $MUX_DIR/profiles
-The profile TABLE: one line per session that deviates from what mux derives.
+The profile TABLE: one line per session that deviates from what mux derives
+(\c
+.BR new " and " save " write here)."
 .TP
 .I $MUX_DIR/profiles.d/<name>.profile
 A profile that outgrew one line (comments, or a value containing a space).

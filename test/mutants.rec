@@ -5522,3 +5522,66 @@ t mux-desktop-notifier
 -             f"[ $r -eq 2 ] || exit $r; exec mux next-blocked{p}'")
 +             f"exec mux next-blocked{p}'")
 m test_the_click_asks_by_RANK_and_falls_back_on_an_old_mux
+
+= rename-leaves-the-row
+f bin/mux
+t mux-rename
+-     mux_prof_rename "$1" "$2" || {
++     : || {
+m the row did not follow in place
+
+= rename-leaves-the-breakout
+f bin/mux
+t mux-rename
+-     mv "$_rpf" "$MUX_DIR/profiles.d/$2.profile" || {
++     : || {
+m the breakout did not follow the rename
+
+= rename-ignores-a-breakout-only-profile
+f bin/mux
+t mux-rename
+-   [ "$_rrow" = 1 ] || [ -f "$_rpf" ] || return 0
++   [ "$_rrow" = 1 ] || return 0
+m the breakout did not follow the rename
+
+= rename-clobbers-a-row
+f bin/mux
+t mux-rename
+-   if mux_prof_has "$2" || [ -n "$(mux_prof_find "$2")" ]; then
++   if [ -n "$(mux_prof_find "$2")" ]; then
+m the old row was lost even though it was not moved
+
+= rename-clobbers-a-breakout
+f bin/mux
+t mux-rename
+-   if mux_prof_has "$2" || [ -n "$(mux_prof_find "$2")" ]; then
++   if mux_prof_has "$2"; then
+m the old row moved onto a name that has a breakout
+
+= rename-keeps-quietly
+f bin/mux
+t mux-rename
+-     echo "mux: kept $1's profile: $2 already has one (mux edit $2)"
++     :
+m a profile left behind was not reported
+
+= rename-reports-a-missing-profile
+f bin/mux
+t mux-rename
+-   [ "$_rrow" = 1 ] || [ -f "$_rpf" ] || return 0
++   :
+m a session with no profile reported one
+
+= prof-rename-moves-the-row
+f lib/mux-profiles_lib
+t mux-rename
+-     if ($0 == "") print n; else printf "%-11s %s\n", n, $0
++     print
+m the row did not follow in place
+
+= prof-rename-catches-a-prefix
+f lib/mux-profiles_lib
+t mux-rename
+-   $1 == o {
++   index($1, o) == 1 {
+m the row rename hit the wrong row

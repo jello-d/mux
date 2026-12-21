@@ -29,15 +29,17 @@
 #   mux reload             re-source tmux.conf on every running mux server.
 #   mux ls                 list sessions in the current context.
 #   mux new [NAME] [COLOR] [ROOT]
-#                          write a <NAME>.profile. NAME
+#                          bind NAME to ROOT with a row in the profile
+#                          table. NAME
 #                          and ROOT default to the project (the git toplevel,
 #                          else the cwd: the same derivation go uses); ROOT
 #                          takes '-' to omit it, COLOR defaults to the
 #                          per-context default. --force to overwrite.
 #                          It lands in the (dir-linked) mux dir, so it shows as
 #                          git drift: commit to keep, or delete.
-#   mux save [NAME]        snapshot the CURRENT session into a <NAME>.profile
-#                          plus the <NAME>.layout it names; pane commands are
+#   mux save [NAME]        snapshot the CURRENT session: its deviations into
+#                          a profile row, its arrangement into the
+#                          <NAME>.layout it names; pane commands are
 #                          best-effort. --force to overwrite.
 #   mux hide SESSION       hide SESSION from THIS client's status strip and
 #                          ( / ) cycling; mux show SESSION restores it, mux
@@ -48,8 +50,8 @@
 #
 # A verb, or none for the session picker. For go/resume, NAME defaults to the
 # project (git toplevel basename, else cwd basename); kill requires it
-# explicitly. PROFILE is the third token; with none, a per-project
-# <NAME>.profile is used if one exists, else mux's built-in defaults.
+# explicitly. PROFILE is the third token; with none, NAME's own profile is
+# used if one exists, else mux's built-in defaults.
 #
 # Idempotent: `go`/`resume` on a live session just attaches, never clobbers.
 #
@@ -62,9 +64,10 @@
 # lists only the context you are in; `reload` freshens EVERY server (the config
 # is shared), so a single reload from any pane updates everything.
 #
-# A PROFILE is the session: its identity and appearance. It lives in $MUX_DIR
-# (default ~/.config/mux) as <name>.profile, and the FILENAME is the session
-# name. Directives, one per line, all optional:
+# A PROFILE is the session: its identity and appearance. Most are a row in
+# $MUX_DIR/profiles (default ~/.config/mux); one that outgrows a line is
+# $MUX_DIR/profiles.d/<name>.profile. The session NAME is the key either way.
+# Directives (one per line in a file, key=value in a row), all optional:
 #   root   DIR           working dir for the session (a leading ~ expands);
 #                        defaults to the project mux was invoked in
 #   theme  NAME          colour theme (a themes/NAME.theme fragment: purple,
@@ -850,11 +853,38 @@ if [ "$cmd" = why ]; then
   mux_why
 fi
 
-# --- rename: rename a live session (and its matching layout) ----------------
+# --- rename: rename a live session (and its profile) ------------------------
 # `mux rename NEW`       rename the CURRENT session (needs to run in one)
-# `mux rename OLD NEW`   rename OLD to NEW from anywhere. tmux forbids ':' and
-# '.' in names, so they fold to '-'. A matching <OLD>.layout is renamed too if
-# <NEW>.layout is free, so the per-project layout keeps matching the session.
+# `mux rename OLD NEW`   rename OLD to NEW from anywhere. A typed ':' is
+# refused and a '.' folds to '-' (see below). OLD's profile follows the
+# session in whichever form it has (a row in $MUX_DIR/profiles, a breakout in
+# profiles.d), unless NEW already has one: that is kept, and said.
+
+# THE PROFILE FOLLOWS, IN EVERY FORM. This once moved only
+# $MUX_DIR/<OLD>.profile, a path nothing has read since profiles became rows
+# and breakouts, so a rename silently left the profile behind and the
+# renamed session came back with derived settings.
+_rename_profile() {   # OLD NEW
+  _rpf=$MUX_DIR/profiles.d/$1.profile
+  _rrow=0
+  mux_prof_has "$1" && _rrow=1
+  [ "$_rrow" = 1 ] || [ -f "$_rpf" ] || return 0
+  if mux_prof_has "$2" || [ -n "$(mux_prof_find "$2")" ]; then
+    echo "mux: kept $1's profile: $2 already has one (mux edit $2)"
+    return 0
+  fi
+  if [ "$_rrow" = 1 ]; then
+    mux_prof_rename "$1" "$2" || {
+      echo "mux: could not rewrite $(mux_prof_file)" >&2
+      exit "$MUX_EC_FAIL"; }
+  fi
+  if [ -f "$_rpf" ]; then
+    mv "$_rpf" "$MUX_DIR/profiles.d/$2.profile" || {
+      echo "mux: could not move $_rpf" >&2; exit "$MUX_EC_FAIL"; }
+  fi
+  echo "mux: renamed profile $1 -> $2"
+}
+
 cmd_rename() {
   if [ -z "$layout_arg" ]; then
     [ -n "${TMUX:-}" ] || {
@@ -899,11 +929,7 @@ cmd_rename() {
   fi
   mux_mode_rename "$_old" "$_new" "$part"
   echo "mux: renamed session $_old -> $_new"
-  if [ -f "$MUX_DIR/$_old.profile" ] \
-     && [ ! -e "$MUX_DIR/$_new.profile" ]; then
-    mv "$MUX_DIR/$_old.profile" "$MUX_DIR/$_new.profile"
-    echo "mux: renamed profile $_old -> $_new"
-  fi
+  _rename_profile "$_old" "$_new"
   exit "$MUX_EC_OK"
 }
 

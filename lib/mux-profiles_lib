@@ -186,6 +186,25 @@ mux_prof_drop() {       # <name>
   mv -f "$_tmp" "$_pf"
 }
 
+# mux_prof_rename OLD NEW -> OLD's row becomes NEW's, IN PLACE: same pairs,
+# same position, so a rename does not churn the file's diff. Whether NEW is
+# free is the caller's question; this only moves the key.
+mux_prof_rename() {     # <old> <new>
+  _pf=$(mux_prof_file)
+  [ -f "$_pf" ] || return 0
+  _tmp=$_pf.tmp.$$
+  awk -v o="$1" -v n="$2" '
+  /^[[:space:]]*#/ || /^[[:space:]]*$/ { print; next }
+  $1 == o {
+    sub(/^[[:space:]]*[^[:space:]]+[[:space:]]*/, "")
+    if ($0 == "") print n; else printf "%-11s %s\n", n, $0
+    next
+  }
+  { print }
+  ' "$_pf" >"$_tmp" || { rm -f "$_tmp"; return 1; }
+  mv -f "$_tmp" "$_pf"
+}
+
 # --- the OVERLAY half: a profile's file, its full name set, its partition ---
 # ALL THREE ARE USED ON BOTH SIDES OF THE HELP SPLIT: `usage()` is bin/mux's
 # and `help_profiles` is libexec/mux-help's, and they ask the same three
