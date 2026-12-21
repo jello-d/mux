@@ -374,7 +374,10 @@ if [ "$state" != "${_pstate:-}" ]; then
       >"$file.why.$$" && mv -f "$file.why.$$" "$file.why"; } 2>/dev/null \
     || rm -f "$file.why.$$" 2>/dev/null || true
   _vby=
-  [ "$_via" != send ] || _vby=" (a send from $_vfrom)"
+  if [ "$_via" = send ]; then
+    _vby=" (a mux send)"
+    [ "$_vfrom" = - ] || _vby=" (a send from $_vfrom)"
+  fi
   mux_log agent \
     "${_sess:-?} ${_pstate:--} -> $state" \
     "${_src:+via }${_src:-}$_vby"

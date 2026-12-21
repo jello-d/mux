@@ -5640,15 +5640,15 @@ m nostash-why
 = deliver-box-ignores-continuation
 f lib/mux-deliver_lib
 t mux-agent-deliver
--     st == 1 { body = body bare(l) }
-+     st == 1 { }
+-   st == 1 { body = body bare(typed($0)) }
++   st == 1 { }
 m box-continuation
 
 = deliver-box-counts-the-padding
 f lib/mux-deliver_lib
 t mux-agent-deliver
--     function bare(s) { gsub("\302\240", "", s); gsub(/[ \t]/, "", s)
-+     function bare(s) { gsub(/[ \t]/, "", s)
+-   function bare(s) { gsub("\302\240", "", s); gsub(/[ \t]/, "", s)
++   function bare(s) { gsub(/[ \t]/, "", s)
 m box-empty
 
 = send-types-into-a-working-turn
@@ -5741,3 +5741,12 @@ t mux-agent-deliver
 -   [ -z "$_auh" ] || { printf '%s' "$_auh"; return 0; }
 +   :
 m agent-is-the-pane
+
+= deliver-box-reads-the-placeholder
+f lib/mux-deliver_lib
+t mux-agent-deliver
+# MEASURED: Claude Code's empty box shows a DIM placeholder. Read as text,
+# every send would stash, and the box would never seem to clear.
+-             else if (k == 2) dim = 1
++             else if (k == 2) dim = 0
+m box-empty

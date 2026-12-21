@@ -42,25 +42,68 @@ mux_dlv_agent() {   # <sock> <pane>
 
 # mux_dlv_box SOCK PANE AGENT -> `empty`, `text` or `unknown`. The box is the
 # LAST line opening with the agent's `input` marker, plus the lines under it
-# up to one opening with `input-end` (no end marker: that line alone). Blank
-# means spaces and the no-break space a TUI pads the cursor with.
+# up to one opening with `input-end` (no end marker: that line alone).
+#
+# READ WITH ATTRIBUTES (`capture-pane -e`), because what is on screen in an
+# empty box is not always blank. MEASURED on Claude Code: after a stash, or
+# an error, the empty box shows a PLACEHOLDER ("Once fixed, send a
+# message"), drawn DIM, with the cursor as a REVERSE cell over its first
+# letter. Read as plain text that is a draft, and the stash then never seems
+# to clear. So a cell drawn dim or reverse is not typed text (the TUI
+# convention for hints and the cursor), and neither are spaces or the
+# no-break space a TUI pads the cursor with.
+_MUX_DLV_BOX_AWK='
+  # typed(s): the cells of s drawn neither dim nor reverse, escapes removed.
+  function typed(s,   o, n, i, k, c) {
+    o = ""; dim = 0; rev = 0
+    while (s != "") {
+      if (match(s, "^\033\\[[0-9;:]*[@-~]")) {
+        if (substr(s, RLENGTH, 1) == "m") {
+          n = split(substr(s, 3, RLENGTH - 3), c, "[;:]")
+          if (n == 0) { dim = 0; rev = 0 }
+          for (i = 1; i <= n; i++) {
+            k = c[i] + 0
+            if (k == 0) { dim = 0; rev = 0 }
+            else if (k == 2) dim = 1
+            else if (k == 22) dim = 0
+            else if (k == 7) rev = 1
+            else if (k == 27) rev = 0
+            else if (k == 38 || k == 48 || k == 58)
+              i += (c[i + 1] == 5) ? 2 : 4
+          }
+        }
+        s = substr(s, RLENGTH + 1); continue
+      }
+      if (match(s, "^\033\\][^\007\033]*(\007|\033\\\\)")) {
+        s = substr(s, RLENGTH + 1); continue
+      }
+      if (!dim && !rev) o = o substr(s, 1, 1)
+      s = substr(s, 2)
+    }
+    return o
+  }
+  function plain(s) { gsub("\033\\[[0-9;:]*[@-~]", "", s); return s }
+  function bare(s) { gsub("\302\240", "", s); gsub(/[ \t]/, "", s)
+    return s }
+  { p = plain($0); sub(/^[ \t]+/, "", p) }
+  index(p, m) == 1 {
+    seen = 1; st = (e == "") ? 2 : 1
+    t = typed($0); sub(/^[ \t]+/, "", t)
+    if (index(t, m) == 1) t = substr(t, length(m) + 1)
+    body = bare(t); next }
+  st == 1 && index(p, e) == 1 { st = 2; next }
+  st == 1 { body = body bare(typed($0)) }
+  END { if (!seen) print "unknown"; else if (body != "") print "text"
+    else print "empty" }'
+
 mux_dlv_box() {   # <sock> <pane> <agent>
   _dbm=
   [ -z "$3" ] || _dbm=$(mux_agent_def "$3" input)
   [ -n "$_dbm" ] || { printf unknown; return 0; }
   _dbe=$(mux_agent_def "$3" input-end)
-  _dbc=$(tmux -L "$1" capture-pane -p -t "$2" 2>/dev/null) \
+  _dbc=$(tmux -L "$1" capture-pane -p -e -t "$2" 2>/dev/null) \
     || { printf unknown; return 0; }
-  printf '%s\n' "$_dbc" | awk -v m="$_dbm" -v e="$_dbe" '
-    function bare(s) { gsub("\302\240", "", s); gsub(/[ \t]/, "", s)
-      return s }
-    { l = $0; sub(/^[ \t]+/, "", l) }
-    index(l, m) == 1 { seen = 1; st = (e == "") ? 2 : 1
-      body = bare(substr(l, length(m) + 1)); next }
-    st == 1 && index(l, e) == 1 { st = 2; next }
-    st == 1 { body = body bare(l) }
-    END { if (!seen) print "unknown"; else if (body != "") print "text"
-      else print "empty" }'
+  printf '%s\n' "$_dbc" | awk -v m="$_dbm" -v e="$_dbe" "$_MUX_DLV_BOX_AWK"
 }
 
 # mux_dlv_keys SOCK PANE KEYS -> press KEYS (tmux key names, as words).
@@ -139,8 +182,8 @@ mux_dlv_qdir() {   # <sock> <pane>
 # dead holder's and is broken.
 mux_dlv_lock() {   # <qdir>
   _dln=0
-  mkdir -p "${1%/*}" 2>/dev/null || return 1
-  until mkdir "$1.lock" 2>/dev/null; do
+  ( umask 077; mkdir -p "${1%/*}" ) 2>/dev/null || return 1
+  until ( umask 077; mkdir "$1.lock" ) 2>/dev/null; do
     _dlt=
     read -r _dlt 2>/dev/null <"$1.lock/at" || true
     case $_dlt in ''|*[!0-9]*) _dlt=0 ;; esac

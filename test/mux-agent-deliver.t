@@ -29,12 +29,17 @@ case $_j in
   # reads the LAST one.
   printf '\342\235\257 an old prompt from the transcript\n\n'
   printf '%s\n' '────────'
+  # WITH ATTRIBUTES, as `capture-pane -e` gives them. MEASURED: an empty box
+  # shows a DIM placeholder with the cursor a REVERSE cell over its first
+  # letter; a draft is plain text with the cursor a reverse space after it.
   if [ -s "$TX/box" ]; then
     # The marker built by printf: sed reads no octal escapes.
-    _m=$(printf '\342\235\257')
-    sed "1s/^/$_m /; 2,\$s/^/  /" "$TX/box"
+    _m=$(printf '\033[39m\342\235\257\302\240')
+    _c=$(printf '\033[7m \033[0m')
+    sed "1s/^/$_m/; 1s/\$/$_c/; 2,\$s/^/  /" "$TX/box"
   else
-    printf '\342\235\257\302\240 \n'
+    printf '\033[39m\342\235\257\302\240\033[7mO\033[0;2m'
+    printf 'nce fixed, send a message\033[0m\n'
   fi
   printf '%s\n' '────────' '  footer text'
   ;;
