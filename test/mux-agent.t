@@ -833,9 +833,8 @@ eq int-flag-rc "$RC" 2
 WATCHED=global run interrupt wsess --partition work; unset WATCHED
 eq int-cross-reason "$(jq 'd["reason"]')" cross-partition
 # A process the scan names `claude` under the pane: Escape is pressed.
-printf '#!/bin/sh\nwhile :; do sleep 1; done\n' >"$T/bin/claude"
-chmod +x "$T/bin/claude"
-( exec "$T/bin/claude" ) &
+t_fake_agent claude
+( exec "$T/bin/claude" 120 ) &
 _IAP=$!
 # ONE trap, so it carries the policy directory's cleanup set above too.
 t_trap "chmod 0755 '$T/etc' 2>/dev/null || true; kill $_IAP 2>/dev/null || true"

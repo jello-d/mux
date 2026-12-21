@@ -73,12 +73,9 @@ chmod +x "$T/bin/tmux"
 PATH=$T/bin:$PATH
 export PATH
 
-# A process the scan names `claude`, under this shell. A SCRIPT rather than a
-# copied binary: `sleep` may be one name of a multi-call binary, which
-# refuses to run as anything else.
-printf '#!/bin/sh\nwhile :; do sleep 1; done\n' >"$T/bin/claude"
-chmod +x "$T/bin/claude"
-( exec "$T/bin/claude" ) &
+# A process the scan names `claude`, under this shell.
+t_fake_agent claude
+( exec "$T/bin/claude" 120 ) &
 _AP=$!
 t_trap "kill $_AP 2>/dev/null || true"
 PANEPID=$$

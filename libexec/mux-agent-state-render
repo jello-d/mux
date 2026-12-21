@@ -254,7 +254,7 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
       # A pane's directory only: `N.lock` beside it belongs to a live one.
       case ${_qp##*/} in ''|*[!0-9]*) continue ;; esac
       case "$live" in *" %${_qp##*/} "*) continue ;; esac
-      rm -f "$_qp"/* "$_qp/.seq" "$_qp/.new" "$_qp/.sending" \
+      rm -f "${_qp:?}"/* "$_qp/.seq" "$_qp/.new" "$_qp/.sending" \
         "$_qp.lock/at" 2>/dev/null || true
       rmdir "$_qp" "$_qp.lock" 2>/dev/null || true
     done

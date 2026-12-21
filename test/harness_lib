@@ -315,6 +315,20 @@ pass() { MUX_T_SAID=1; printf 'ok   %s\n' "$_name"; exit 0; }
 # that encodes the format independently of the code is a test that can drift
 # without going red, which is the failure this whole suite exists to prevent.
 # One writer here means the next format change breaks compilation, not silence.
+# t_fake_agent NAME -> makes $T/bin/NAME, a long-running process whose
+# command name is NAME, for the scans that find an agent by PROCESS. Start it
+# as `( exec "$T/bin/NAME" 120 ) &`. A COPY of sleep where that works: on
+# the macOS runner a script was not found under its own name. A script where
+# sleep is a multi-call binary that refuses another name; Linux reports a
+# script under its own name, so it is seen.
+t_fake_agent() {   # NAME
+  mkdir -p "$T/bin"
+  cp "$(command -v sleep)" "$T/bin/$1"
+  "$T/bin/$1" 0 2>/dev/null && return 0
+  printf '#!/bin/sh\nwhile :; do sleep 1; done\n' >"$T/bin/$1"
+  chmod +x "$T/bin/$1"
+}
+
 agent_rec() {   # FILE STATE PANE EPOCH SESSION [NOTIF]
   mkdir -p -- "$(dirname -- "$1")"
   printf '%s 0 %s %s %s %s\n' "$2" "$3" "$4" "${6:--}" "$5" >"$1"
