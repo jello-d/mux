@@ -1,0 +1,208 @@
+#!/bin/sh
+# mux-deliver_lib - putting a message into an agent's input box, and the
+# short-lived queue that holds one until the agent can take it.
+#
+# THE CALLER SOURCES THE DEPENDENCIES (a lib cannot source a lib):
+#
+#     mux-agentfile_lib   mux_agent_def, mux_agent_set, mux_agent_under
+#     mux-data_lib        (for mux-agentfile_lib)
+#     mux-conf_lib        (for mux-agentfile_lib)
+#     mux-agent-state_lib mux_agent_dir, mux_agent_queue_root
+#
+# SOCK below is the tmux `-L` name, which is also the agent-state namespace.
+#
+# WHY A DRAFT IS SET ASIDE. A paste lands wherever the cursor is, so a message
+# sent while the human was halfway through typing used to be APPENDED to the
+# draft and submitted with it: one prompt holding two people's words. When the
+# agent declares a `stash` key and its box is seen to hold text, mux presses
+# it first, so the message goes in alone and the agent puts the draft back.
+#
+# MEASURED against Claude Code's stash (Ctrl+s), and both facts shape the code:
+#
+#   - on an EMPTY box it POPS the stash instead. Stashing blind would pour an
+#     old draft into the message, so the box is READ first, and stashed only
+#     when it is seen to hold text;
+#   - it holds ONE draft. A second stash replaces the first, so a human who
+#     had already stashed something and was typing again loses the older one.
+#     There is no key that reads the stash, so mux cannot avoid this.
+#
+# A box mux cannot read (no `input` marker, or none on screen) is delivered the
+# old way, a paste then submit, because refusing every send to an agent that
+# declares nothing would break what works today.
+
+# mux_dlv_agent SOCK PANE -> the agent command running in PANE, or nothing.
+mux_dlv_agent() {   # <sock> <pane>
+  _dap=$(tmux -L "$1" display-message -p -t "$2" '#{pane_pid}' \
+    2>/dev/null || true)
+  case $_dap in ''|*[!0-9]*) return 0 ;; esac
+  _das=$(ps -A -o pid= -o ppid= -o comm= 2>/dev/null || true)
+  _dar=$(mux_agent_under "$_dap" "$_das" "$(mux_agent_set)")
+  [ -z "$_dar" ] || printf '%s' "${_dar##* }"
+}
+
+# mux_dlv_box SOCK PANE AGENT -> `empty`, `text` or `unknown`. The box is the
+# LAST line opening with the agent's `input` marker, plus the lines under it
+# up to one opening with `input-end` (no end marker: that line alone). Blank
+# means spaces and the no-break space a TUI pads the cursor with.
+mux_dlv_box() {   # <sock> <pane> <agent>
+  _dbm=
+  [ -z "$3" ] || _dbm=$(mux_agent_def "$3" input)
+  [ -n "$_dbm" ] || { printf unknown; return 0; }
+  _dbe=$(mux_agent_def "$3" input-end)
+  _dbc=$(tmux -L "$1" capture-pane -p -t "$2" 2>/dev/null) \
+    || { printf unknown; return 0; }
+  printf '%s\n' "$_dbc" | awk -v m="$_dbm" -v e="$_dbe" '
+    function bare(s) { gsub("\302\240", "", s); gsub(/[ \t]/, "", s)
+      return s }
+    { l = $0; sub(/^[ \t]+/, "", l) }
+    index(l, m) == 1 { seen = 1; st = (e == "") ? 2 : 1
+      body = bare(substr(l, length(m) + 1)); next }
+    st == 1 && index(l, e) == 1 { st = 2; next }
+    st == 1 { body = body bare(l) }
+    END { if (!seen) print "unknown"; else if (body != "") print "text"
+      else print "empty" }'
+}
+
+# mux_dlv_keys SOCK PANE KEYS -> press KEYS (tmux key names, as words).
+mux_dlv_keys() {   # <sock> <pane> <keys>
+  # shellcheck disable=SC2086 # KEYS is a word list by contract
+  ( set -f; tmux -L "$1" send-keys -t "$2" $3 ) 2>/dev/null
+}
+
+# mux_dlv_paste SOCK PANE TEXT -> a bracketed paste through a buffer named for
+# this process, deleted on paste, so a human's own buffers are untouched.
+mux_dlv_paste() {   # <sock> <pane> <text>
+  _dpb=mux-send-$$
+  printf '%s' "$3" | tmux -L "$1" load-buffer -b "$_dpb" - 2>/dev/null \
+    || return 1
+  tmux -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null && return 0
+  tmux -L "$1" delete-buffer -b "$_dpb" 2>/dev/null || true
+  return 1
+}
+
+# mux_dlv_send SOCK PANE AGENT TEXT -> 0 when the text was pasted and
+# submitted, 1 when it was not (MUX_DLV_WHY says why). Sets MUX_DLV_BOX (what
+# the box held) and MUX_DLV_STASHED (1 when a draft was set aside).
+mux_dlv_send() {   # <sock> <pane> <agent> <text>
+  MUX_DLV_STASHED=0 MUX_DLV_WHY=
+  MUX_DLV_BOX=$(mux_dlv_box "$1" "$2" "$3")
+  if [ "$MUX_DLV_BOX" = text ]; then
+    _dsk=$(mux_agent_def "$3" key stash)
+    if [ -z "$_dsk" ]; then
+      MUX_DLV_WHY="its input box holds a draft and ${3:-the agent} has no"
+      MUX_DLV_WHY="$MUX_DLV_WHY stash key to set it aside"
+      return 1
+    fi
+    mux_dlv_keys "$1" "$2" "$_dsk" \
+      || { MUX_DLV_WHY="could not press $_dsk in $2"; return 1; }
+    MUX_DLV_STASHED=1
+    _dsn=0
+    # The agent redraws on its own clock: look again, then wait.
+    until [ "$(mux_dlv_box "$1" "$2" "$3")" != text ]; do
+      _dsn=$((_dsn + 1))
+      if [ "$_dsn" -gt 3 ]; then
+        MUX_DLV_WHY="its input box still holds text after $_dsk; nothing"
+        MUX_DLV_WHY="$MUX_DLV_WHY was sent (the draft may be set aside)"
+        return 1
+      fi
+      sleep 1
+    done
+  fi
+  mux_dlv_paste "$1" "$2" "$4" \
+    || { MUX_DLV_WHY="could not paste into $2"; return 1; }
+  _dsk=
+  [ -z "$3" ] || _dsk=$(mux_agent_def "$3" key submit)
+  mux_dlv_keys "$1" "$2" "${_dsk:-Enter}" || true
+  return 0
+}
+
+# --- the queue ---------------------------------------------------------------
+# A message for an agent mid-turn waits HERE, one file per message, and the
+# pane's next turn END (an `idle` from mux-agent-state-emit) delivers the
+# oldest. Typing it in mid-turn instead is `--now`.
+#
+# RUNTIME, beside the agent state and not in it: every reader of the state
+# directory parses each file as a record, so a directory there would be read
+# as one. Lost on reboot, which is right: so are the panes it was meant for.
+#
+#     send-queue/<ns>/<pane number>/<seq>   line 1: epoch, sender address
+#                                           (or `-`); then the text, verbatim
+#     send-queue/<ns>/<pane number>/.seq    the last sequence number used
+#     send-queue/<ns>/<pane number>.lock/   held while enqueueing or sending
+
+# mux_dlv_qdir SOCK PANE -> that pane's queue directory (pane as `%N` or `N`).
+mux_dlv_qdir() {   # <sock> <pane>
+  printf '%s/%s' "$(mux_agent_queue_root "$1")" "${2#%}"
+}
+
+# mux_dlv_lock QDIR -> 0 holding the lock, 1 not. A lock older than 30s is a
+# dead holder's and is broken.
+mux_dlv_lock() {   # <qdir>
+  _dln=0
+  mkdir -p "${1%/*}" 2>/dev/null || return 1
+  until mkdir "$1.lock" 2>/dev/null; do
+    _dlt=
+    read -r _dlt 2>/dev/null <"$1.lock/at" || true
+    case $_dlt in ''|*[!0-9]*) _dlt=0 ;; esac
+    if [ "$(($(date +%s) - _dlt))" -gt 30 ]; then
+      rm -f "$1.lock/at"; rmdir "$1.lock" 2>/dev/null || true
+      continue
+    fi
+    _dln=$((_dln + 1))
+    [ "$_dln" -le 5 ] || return 1
+    sleep 1
+  done
+  date +%s 2>/dev/null >"$1.lock/at" || true
+  return 0
+}
+
+mux_dlv_unlock() {   # <qdir>
+  rm -f "$1.lock/at"
+  rmdir "$1.lock" 2>/dev/null || true
+}
+
+# mux_dlv_enqueue SOCK PANE FROM TEXT -> prints the message id (`N-SEQ`).
+mux_dlv_enqueue() {   # <sock> <pane> <from> <text>
+  _deq=$(mux_dlv_qdir "$1" "$2")
+  mux_dlv_lock "$_deq" || return 1
+  _des=0
+  read -r _des 2>/dev/null <"$_deq/.seq" || true
+  case $_des in ''|*[!0-9]*) _des=0 ;; esac
+  _des=$((_des + 1))
+  if ( umask 077; mkdir -p "$_deq" \
+      && printf '%s\n' "$_des" >"$_deq/.seq" \
+      && printf '%s %s\n%s' "$(date +%s)" "${3:--}" "$4" >"$_deq/.new" \
+      && mv -f "$_deq/.new" "$_deq/$_des" ); then
+    mux_dlv_unlock "$_deq"
+    printf '%s-%s' "${2#%}" "$_des"
+    return 0
+  fi
+  mux_dlv_unlock "$_deq"
+  return 1
+}
+
+# mux_dlv_oldest QDIR -> the oldest message's sequence number, or nothing.
+mux_dlv_oldest() {   # <qdir>
+  [ -d "$1" ] || return 0
+  _dob=
+  for _dof in "$1"/*; do
+    _don=${_dof##*/}
+    case $_don in ''|*[!0-9]*) continue ;; esac
+    if [ -z "$_dob" ] || [ "$_don" -lt "$_dob" ]; then _dob=$_don; fi
+  done
+  printf '%s' "$_dob"
+}
+
+# mux_dlv_mark SOCK PANE FROM -> leave the `.sent` sidecar beside the pane's
+# record: the epoch, then on line 2 the sender's address (or `-`). The next
+# turn start claims it (mux-agent-state-emit), which is how a state change
+# can say it was a mux send that started the turn. Line 1 holds ONE word so
+# no reader of the state directory can parse it as a record.
+mux_dlv_mark() {   # <sock> <pane> <from>
+  _dmd=$(mux_agent_dir "$1")
+  [ -d "$_dmd" ] || return 0
+  { printf '%s\n%s\n' "$(date +%s)" "${3:--}" >"$_dmd/${2#%}.sent.$$" \
+    && mv -f "$_dmd/${2#%}.sent.$$" "$_dmd/${2#%}.sent"; } 2>/dev/null \
+    || rm -f "$_dmd/${2#%}.sent.$$" 2>/dev/null || true
+  return 0
+}

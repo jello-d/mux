@@ -1193,6 +1193,30 @@ command, each a shell command mux runs as the agent pane's process. Claude is
 the default; add a CLI by dropping in a profile. One in
 .I $MUX_DIR/agents
 overrides a shipped one of the same name.
+.PP
+Optional lines teach mux the agent's input, and are the only place any
+agent's keys are written (see
+.BR "mux agent send" ):
+.TP
+.BI key " ACTION KEYS..."
+tmux key names pressed for
+.IR ACTION :
+.B submit
+(default Enter),
+.B stash
+(set a draft aside; the agent restores it after the next submit) and
+.B interrupt
+(stop a running turn).
+.TP
+.BI input " MARKER" "\fR, \fP" input\-end " MARKER"
+What opens the input line, and the line under the box. Text between them,
+less the cursor's padding, is a draft. Without
+.BR input ,
+mux cannot read the box.
+.TP
+.BI busy " TEXT"
+On screen only while a turn runs
+.RB ( "mux agent\-doctor" ).
 .SH KEY BINDINGS
 Provided by the tmux fragment (prefix table unless noted):
 .TP
@@ -2503,8 +2527,68 @@ each other and route around the person.
 .B idle
 and
 .B working
-are ordinary: a running turn buffers the text and picks it up when it ends,
-which is the natural "queue the next instruction" case.
+are ordinary.
+.IP
+A WORKING AGENT'S MESSAGE IS QUEUED, not typed in: a message landing
+mid\-turn redirects work already under way. The answer is status
+.B queued
+(exit 0) with an
+.BR id ,
+and the pane's next turn END delivers the oldest one, a message per turn.
+The gates are asked again at delivery, so a session switched to
+.B human
+in the meantime holds it.
+.B \-\-now
+types it in mid\-turn instead.
+.B mux agent queue " [" \fISESSION\fR ]
+lists what is waiting (id, session, window, sender, bytes, age), and
+.B mux agent queue \-\-drop " " \fIID\fR
+cancels one, so an instruction overtaken by events need not arrive after
+them. The queue lives in the runtime directory and dies with its pane.
+.IP
+A DRAFT IS SET ASIDE, never merged. A paste lands where the cursor is, so a
+message sent while the human was typing used to be appended to the draft and
+submitted with it. When the agent's definition (see AGENTS) says how to read
+its input box and gives a
+.B stash
+key, mux reads the box first and, only when it holds text, presses the key,
+pastes, and submits; the agent puts the draft back. Only when it holds text,
+because Claude Code's stash key POPS the stash on an empty box, and that
+stash holds one draft: a human who had stashed one and was typing another
+loses the older. An agent with no stash key and a draft in the box is
+refused rather than merged; one whose box mux cannot read is pasted into as
+before. The answer says
+.B delivery
+.RB ( submitted ", " queued " or " pasted )
+and whether a draft was
+.BR stashed .
+A
+.B blocked
+pane is answered as\-is: its "box" is a dialog.
+.IP
+.B mux agent interrupt " " \fISESSION\fR
+presses the agent's own
+.B interrupt
+key, under the same partition and class gates as
+.BR send ,
+and only while the turn is
+.B working
+(reason
+.B not\-working
+otherwise: an idle agent has nothing to stop, and the same key at a
+permission prompt would ANSWER it). An agent that declares no key is refused
+.RB ( no\-key ).
+.IP
+WHY A STATE CHANGED rides on each
+.B stream
+announcement:
+.B event
+(the hook event that made the transition),
+.B via
+.RB ( send
+when a mux send started the turn, claimed within 15 seconds of it) and
+.B from
+(the sender's address), each null when unknown.
 .IP
 A HUMAN PANE TAKES NOTHING FROM AN AGENT, in any state, with reason
 .BR human :
@@ -2580,6 +2664,14 @@ today. What the refusal buys is that the dangerous thing stops being the easy
 one, the default sits outside the agent's reach, and a bypass leaves mux's
 audit log, which is itself a signal. Every send that lands is written to
 .BR "mux log" .
+An override taken, a refused crossing, an interrupt, a class relaxed and a
+mode set to
+.B hybrid
+also go to the SYSTEM log
+.RB ( "logger \-t mux" ;
+see
+.BR MUX_AUDIT ),
+the copy a process running as this user cannot rewrite.
 .IP
 .B peers
 is HEADLESS by construction, and that is protected rather than incidental: it
@@ -2659,9 +2751,11 @@ A SYMBOLIC
 alongside the numeric exit:
 .BR ok ,
 .BR refused ,
-.B usage
+.BR usage ,
+.B no\-such\-name
 and
-.BR no\-such\-name .
+.B queued
+(exit 0: accepted, not yet delivered).
 mux uses exactly four exit codes and the ABSENCE of every other one is
 load-bearing (see EXIT STATUS), so richer outcomes go in the PAYLOAD where
 they cost nothing: the exit code stays for the shell, the enumeration is for
@@ -2671,7 +2765,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 10" ,
+.BR "agent contract 11" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP
@@ -2800,6 +2894,18 @@ other value is used as the file. It lives under
 rather than
 .B MUX_CACHE
 because a log cannot be REBUILT, which is the test that divides the two.
+.TP
+.B MUX_AUDIT
+The command that copies an audit line to the system log, called as
+.IB CMD " \-t mux \-p user.notice " LINE\fR.
+Default
+.BR logger ;
+.B none
+keeps the line in
+.B MUX_LOG
+alone.
+.B mux check
+warns when it is missing or off.
 .TP
 .B MUX_LOG_MAX
 Bytes after which the log is truncated. Default 262144. Capped rather than
@@ -3141,6 +3247,19 @@ builds when a profile names no other.
 .TP
 .I $MUX_SHARE/mux.tmux
 The tmux integration fragment.
+.TP
+.I $XDG_RUNTIME_DIR/mux/agent\-state/<partition>/<pane>
+A pane's agent state, with sidecars beside it:
+.B .why
+(the last transition's event, and the sender when a mux send started the
+turn) and
+.B .sent
+(a send's mark, claimed by the turn it starts).
+.TP
+.I $XDG_RUNTIME_DIR/mux/send\-queue/<partition>/<pane>/<seq>
+A queued message (see
+.BR "mux agent queue" ),
+removed when delivered, dropped, or its pane goes.
 .SH EXAMPLES
 Open (or attach) a session for the current project, agent continuing:
 .PP

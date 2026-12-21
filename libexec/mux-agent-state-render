@@ -237,15 +237,28 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
     # lines in two days of logs, on two boxes" while the path corroborates
     # first time when driven directly: the auto-mode recovery built in 0.49 has
     # never once been able to fire in production, and this is the reason.
-    case $f in *.beat|*.hum|*.ask) continue ;; esac
+    case $f in *.beat|*.hum|*.ask|*.why|*.sent) continue ;; esac
     read -r st win pane ep nid ss <"$f" || continue
     case "$live" in
       *" $pane "*) [ "$st" = blocked ] && _unblock "$f"; continue ;;
     esac
     # The sidecars go WITH the record they describe, or a pruned pane leaves
     # orphans nothing will ever collect.
-    rm -f "$f" "$f.beat" "$f.hum" "$f.ask"
+    rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent"
   done
+  # A QUEUE DIES WITH ITS PANE (mux-deliver_lib): messages for a pane that is
+  # gone have nowhere to go, and nothing else would ever collect them.
+  _qr=$(mux_agent_queue_root "${dir##*/}")
+  if [ -d "$_qr" ]; then
+    for _qp in "$_qr"/*; do
+      # A pane's directory only: `N.lock` beside it belongs to a live one.
+      case ${_qp##*/} in ''|*[!0-9]*) continue ;; esac
+      case "$live" in *" %${_qp##*/} "*) continue ;; esac
+      rm -f "$_qp"/* "$_qp/.seq" "$_qp/.new" "$_qp/.sending" \
+        "$_qp.lock/at" 2>/dev/null || true
+      rmdir "$_qp" "$_qp.lock" 2>/dev/null || true
+    done
+  fi
 fi
 
 # Format an age in seconds as a fixed 3-column field (right-justified number and

@@ -18,3 +18,21 @@ resume  claude --resume
 # OPTIONAL. An agent with no `busy` line simply leaves the doctor where it was,
 # reporting a quiet working agent as mid-turn rather than calling it stale.
 busy    esc to interrupt
+
+# How mux drives the input box (mux-agentfile_lib reads these; the core names
+# no agent). `key ACTION KEYS...` are tmux key names, pressed as words.
+#
+#   submit     send what is in the box
+#   stash      set the draft aside; Claude Code puts it back after the next
+#              submit. MEASURED: on an EMPTY box this key POPS the stash
+#              instead, and the stash holds one draft, so mux presses it only
+#              when it has READ text in the box (the `input` lines below).
+#   interrupt  stop the running turn (`mux agent interrupt`)
+key submit      Enter
+key stash       C-s
+key interrupt   Escape
+
+# input: what opens the input line; input-end: what opens the rule under the
+# box. Text between them (bar the cursor's padding) is a human's draft.
+input       ❯
+input-end   ─

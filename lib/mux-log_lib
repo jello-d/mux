@@ -84,3 +84,25 @@ mux_log() {   # <subsystem> <message...>
     2>/dev/null >>"$_ml_f" || return 0
   return 0
 }
+
+# mux_audit SUBSYS MESSAGE... -> mux_log, and the same line to the system log
+# (`logger -t mux`). Always returns 0.
+#
+# FOR WHAT SOMEBODY MAY LATER HAVE TO ACCOUNT FOR: an override taken, a
+# boundary refused, a turn interrupted, a pane's class relaxed. mux.log is
+# the caller's own file, so a process running as that user can rewrite it;
+# the system log is the copy it cannot. Rare by construction, like mux_log.
+#
+# MUX_AUDIT is the command, `logger` by default (`mux check` warns when it is
+# missing); `none` keeps the line in mux.log alone.
+mux_audit() {   # <subsystem> <message...>
+  mux_log "$@"
+  _ma_c=${MUX_AUDIT:-logger}
+  [ "$_ma_c" != none ] || return 0
+  _ma_s=$1; shift
+  [ -n "${1:-}" ] || return 0
+  command -v "$_ma_c" >/dev/null 2>&1 || return 0
+  _ma_m="$_ma_s: $*"
+  "$_ma_c" -t mux -p user.notice "$_ma_m" </dev/null >/dev/null 2>&1 || true
+  return 0
+}

@@ -20,6 +20,7 @@ carries a `status`:
 | `status` | exit | what it means |
 | --- | --- | --- |
 | `ok` | 0 | the answer follows |
+| `queued` | 0 | `send` accepted the text; it goes in when the turn ends |
 | `refused` | 1 | a guard fired; `message` says which, and never guesses |
 | `timed-out` | 1 | `wait` gave up; the object says what state it found |
 | `usage` | 2 | the command was malformed |
@@ -239,8 +240,39 @@ THE GATE JUDGES THE PANE YOU NAMED, not the session. One worker sitting at a
 permission prompt does not make its idle siblings unwritable, and an idle
 session does not let a charge through to a `blocked` worker.
 
-Sending to a `working` agent is fine: the text queues and it picks it up when
-its turn ends. That is the normal way to give an agent its next instruction.
+Sending to a `working` agent is fine, and is the normal way to give it its
+next instruction: mux HOLDS the text and types it in when the turn ends, one
+message per turn end. The answer is `"status":"queued"` (exit 0) with an `id`.
+Leave it queued: a message landing mid-turn redirects work already under way.
+Only when it must change the turn now, pass `--now`.
+
+If a human is halfway through typing in that pane, mux sets their draft
+aside, sends yours alone, and the agent puts the draft back. The answer's
+`stashed` says when that happened. Where the agent cannot set a draft aside,
+the send is refused rather than merged into the human's words.
+
+## Taking back a queued message
+
+```sh
+mux agent queue builder        # what is waiting there, oldest first
+mux agent queue --drop 12-3    # cancel one, by the id send answered
+```
+
+Each entry has `id`, `session`, `window`, `from`, `bytes` and `age`
+(seconds). Drop yours when events overtake it, so a stale instruction does
+not arrive after the fact. A queue dies with its pane.
+
+## Stopping a peer's turn
+
+```sh
+mux agent interrupt builder --window @7
+```
+
+Presses that agent's own interrupt key. Only for a `working` turn (reason
+`not-working` otherwise), under the same partition and mode rules as `send`,
+and recorded in the system log as well as mux's. It is severe: the peer loses
+the turn in progress. Prefer a queued message unless the turn itself is the
+problem.
 
 ## Opening a window for a worker
 

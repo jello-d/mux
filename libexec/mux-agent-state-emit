@@ -352,10 +352,32 @@ notif=-
 # fill the file at tool-call rate. `--source` is included when the caller named
 # itself, which is the whole point of accepting it: `Stop` and `SessionStart`
 # both write plain `idle`, and only the caller can say which one did.
+#
+# THE CAUSE goes beside the record as `.why`, on a real transition only: line
+# 1 is "EVENT VIA" (the --source, or `-`; then `send` when a mux send started
+# this turn, else `-`), line 2 the sender's address or `-`. A send leaves a
+# `.sent` mark (mux_dlv_mark) and the next turn START claims it if it is at
+# most 15s old; anything older was not this turn's. Line 1 holds two words so
+# no reader of this directory can mistake the sidecar for a record.
 if [ "$state" != "${_pstate:-}" ]; then
+  _via=- _vfrom=-
+  if [ "$state" = working ] && [ -f "$file.sent" ]; then
+    _vt=
+    { read -r _vt; read -r _vfrom; } 2>/dev/null <"$file.sent" || true
+    case ${_vt:-} in ''|*[!0-9]*) _vt=0 ;; esac
+    if [ "$(($(date +%s) - _vt))" -le 15 ]; then _via=send
+    else _vfrom=-
+    fi
+    rm -f "$file.sent" 2>/dev/null || true
+  fi
+  { printf '%s %s\n%s\n' "${_src:--}" "$_via" "${_vfrom:--}" \
+      >"$file.why.$$" && mv -f "$file.why.$$" "$file.why"; } 2>/dev/null \
+    || rm -f "$file.why.$$" 2>/dev/null || true
+  _vby=
+  [ "$_via" != send ] || _vby=" (a send from $_vfrom)"
   mux_log agent \
     "${_sess:-?} ${_pstate:--} -> $state" \
-    "${_src:+via }${_src:-}"
+    "${_src:+via }${_src:-}$_vby"
 fi
 
 _tmp=$file.$$
@@ -446,6 +468,29 @@ if [ -n "${MUX_EMIT_LOG:-}" ]; then
       "$(date +%s)" "$state" "$_sess" "$TMUX_PANE" \
       "${_pstate:-none}" >>"$MUX_EMIT_LOG"
   } 2>/dev/null || true
+fi
+
+# A QUEUED MESSAGE GOES OUT AT THE TURN'S END. Through `run-shell -b`, so the
+# flush runs in the tmux server rather than as a child of this hook, which the
+# agent may reap when the hook returns; and with the environment that locates
+# mux's runtime and config passed in, since the server's own may predate it.
+if [ "$state" = idle ] && [ -r "$_lib/mux-deliver_lib" ]; then
+  . "$_lib/mux-deliver_lib"
+  if [ -n "$(mux_dlv_oldest "$(mux_dlv_qdir "${dir##*/}" "$key")")" ]; then
+    _shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+    _fc=
+    for _fv in HOME PATH XDG_RUNTIME_DIR TMUX_TMPDIR XDG_CONFIG_HOME \
+        XDG_STATE_HOME MUX_DIR MUX_SHARE MUX_STATE MUX_LOG MUX_AUDIT
+    do
+      _fval=
+      eval "_fset=\${$_fv+x} _fval=\${$_fv-}"
+      [ -z "$_fset" ] || _fc="$_fc$_fv=$(_shq "$_fval") "
+    done
+    _fx=$(cd "$_libexec" && pwd)/mux-agent-flush
+    _fc="${_fc}exec $(_shq "$_fx") $(_shq "${dir##*/}") $key"
+    tmux run-shell -b "$_fc" 2>/dev/null \
+      || mux_log send "${_sess:-?}: could not start the queue flush"
+  fi
 fi
 
 # Instant redraw for clients on this server. Interval polling is the

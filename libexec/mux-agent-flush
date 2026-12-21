@@ -1,0 +1,100 @@
+#!/bin/sh
+# mux-agent-flush: deliver the oldest queued message to one agent pane.
+#
+#   mux agent-flush NS PANE
+#
+# NS is the agent-state namespace (the tmux socket basename), PANE the pane as
+# `%N` or `N`. Started by mux-agent-state-emit when a pane goes `idle` with a
+# queue, through tmux `run-shell -b`, so it runs in the server and outlives
+# the hook that asked for it. Also by `mux agent send` itself, when the turn
+# it queued behind ended while it was queueing.
+#
+# ONE MESSAGE PER CALL, on purpose: a delivered message starts a turn, and
+# that turn's own end sends the next. Sending them all at once would hand the
+# agent several prompts stacked mid-turn, which is what queueing avoids.
+#
+# THE GATES ARE RE-ASKED HERE, at delivery, not trusted from the send: the
+# pane may be mid-turn again, or its session flipped to `human` while the
+# message waited. Either leaves the message queued (see `mux agent queue`).
+#
+# Always exits 0: nothing waits on this process, so its outcome goes to the
+# log (mux_log send), never to a caller.
+set -eu
+
+_libexec=$(dirname "$0")
+_lib=$_libexec/../lib
+[ -r "$_lib/mux-exit_lib" ] \
+  || { echo "mux: $_lib/mux-exit_lib missing" >&2; exit 1; }
+. "$_lib/mux-exit_lib"
+
+[ $# -eq 2 ] || {
+  echo "usage: mux agent-flush NS PANE" >&2; exit "$MUX_EC_USAGE"; }
+_ns=$1
+_pane=%${2#%}
+
+: "${MUX_SHARE:=$_libexec/../share}"
+: "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
+for _l in mux-data_lib mux-conf_lib mux-agentfile_lib mux-agent-state_lib \
+    mux-deliver_lib mux-class_lib mux-log_lib
+do
+  [ -r "$_lib/$_l" ] || {
+    echo "mux: $_l missing (incomplete install)" >&2; exit "$MUX_EC_FAIL"; }
+  . "$_lib/$_l"
+done
+
+# A moment for the agent to finish drawing its prompt after the turn ends.
+sleep 1
+
+_qd=$(mux_dlv_qdir "$_ns" "$_pane")
+[ -d "$_qd" ] || exit "$MUX_EC_OK"
+mux_dlv_lock "$_qd" || {
+  mux_log send "queue for $_pane ($_ns): busy lock, left for the next idle"
+  exit "$MUX_EC_OK"; }
+trap 'mux_dlv_unlock "$_qd"' EXIT
+
+_seq=$(mux_dlv_oldest "$_qd")
+[ -n "$_seq" ] || exit "$MUX_EC_OK"
+
+_rec=$(mux_agent_dir "$_ns")/${_pane#%}
+_st= _sess=
+read -r _st _w _p _e _n _sess 2>/dev/null <"$_rec" || true
+# `humming` is idle with background work: the turn is over either way.
+[ "$_st" = idle ] || exit "$MUX_EC_OK"
+
+_tab=$(printf '\t')
+_cm=$(tmux -L "$_ns" display-message -p -t "$_pane" \
+  "#{@mux-control}$_tab#{@mux-mode}" 2>/dev/null || true)
+_cc= _cmd=
+IFS="$_tab" read -r _cc _cmd <<EOF
+$_cm
+EOF
+_class=$(mux_class_effective "$_cc" "$_cmd")
+if [ "$_class" = human ]; then
+  mux_log send "${_sess:-?} queued $_seq held: the session is human"
+  exit "$MUX_EC_OK"
+fi
+
+# CLAIMED BY RENAME before it is typed, so a crash mid-delivery cannot send
+# it twice; a failed delivery renames it back.
+_sf=$_qd/.sending
+mv -f "$_qd/$_seq" "$_sf" || exit "$MUX_EC_OK"
+_qt= _from=
+read -r _qt _from 2>/dev/null <"$_sf" || true
+_text=$(sed 1d "$_sf")
+_agent=$(mux_dlv_agent "$_ns" "$_pane")
+
+if mux_dlv_send "$_ns" "$_pane" "$_agent" "$_text"; then
+  rm -f "$_sf"
+  mux_dlv_mark "$_ns" "$_pane" "${_from:--}"
+  _stash=
+  [ "$MUX_DLV_STASHED" -eq 0 ] || _stash=", draft set aside"
+  mux_log send "${_sess:-?} queued $_seq delivered (box $MUX_DLV_BOX$_stash)" \
+    "${#_text} bytes"
+  # HOLD THE LOCK while the turn starts, so a second idle that lands before
+  # the agent reports `working` cannot send the next message on top of it.
+  sleep 2
+else
+  mv -f "$_sf" "$_qd/$_seq" 2>/dev/null || true
+  mux_log send "${_sess:-?} queued $_seq held: $MUX_DLV_WHY"
+fi
+exit "$MUX_EC_OK"

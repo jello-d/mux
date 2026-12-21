@@ -82,7 +82,7 @@ _usage() {
   # and the guard that the status WORD is honoured is worth keeping killable.
   # Same move as the `untrusted` reason in mux-latch, for the same reason.
   _uv='status|stream|self|presence|peers|read|wait|send|open|ensure'
-  _uv="$_uv|class"
+  _uv="$_uv|class|interrupt|queue"
   _out usage 2 "usage: mux agent <$_uv> ..."
 }
 
@@ -92,6 +92,7 @@ shift
 
 case $_verb in
   status|stream|self|presence|peers|read|wait|send|open|ensure|class) ;;
+  interrupt|queue) ;;
   *) _out usage 2 "unknown agent verb: $_verb" ;;
 esac
 
@@ -270,13 +271,23 @@ WSEOF
 }
 
 case $_verb in
-  read|wait|send|class|stream)
+  read|wait|send|class|stream|interrupt|queue)
     . "$_lib/mux-paths_lib"
     . "$_lib/mux-agent-state_lib" ;;
 esac
 case $_verb in
   stream)
     . "$_lib/mux-agent-announce_lib" ;;
+  # DELIVERY reads agent definitions (their keys and input box), so these
+  # verbs need the data resolver; bin/mux exports both roots, and a direct
+  # run gets the defaults it would have computed.
+  send|interrupt|queue)
+    : "${MUX_SHARE:=$_libexec/../share}"
+    : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
+    for _l in mux-data_lib mux-agentfile_lib mux-deliver_lib; do
+      [ -r "$_lib/$_l" ] || _out refused 1 "$_l missing (incomplete install)"
+      . "$_lib/$_l"
+    done ;;
 esac
 
 if [ "$_verb" = read ]; then
@@ -447,8 +458,84 @@ if [ "$_verb" = wait ]; then
   exit "$MUX_EC_FAIL"
 fi
 
-if [ "$_verb" = send ]; then
-  # --- send ----------------------------------------------------------
+# _queue_drop: cancel one queued message by its id (`N-SEQ`, as `send`
+# answered and `queue` lists). AN ACTING VERB, so it may not cross a
+# partition, the rule every verb that changes another agent's pane follows.
+_queue_drop() {
+  case $_qdrop in
+    *[!0-9-]*|-*|*-|*-*-*) _qdrop= ;;
+    *-*) ;;
+    *) _qdrop= ;;
+  esac
+  [ -n "$_qdrop" ] \
+    || _out usage 2 "--drop wants an ID like 12-3, from mux agent queue"
+  if [ -r "$_lib/mux-context_lib" ]; then
+    . "$_lib/mux-context_lib"
+    mux_ctx_crossing "${_rp:-global}" 'cancel a message across' \
+      || _out refused 1 "$MUX_CTX_CROSS"
+  fi
+  _qd=$_qroot/${_qdrop%-*}
+  _qf=$_qd/${_qdrop#*-}
+  [ -f "$_qf" ] || _out no-such-name 3 \
+    "no queued message $_qdrop in partition ${_rp:-global}"
+  mux_dlv_lock "$_qd" || _out refused 1 "the queue for %${_qdrop%-*} is busy"
+  rm -f "$_qf"
+  mux_dlv_unlock "$_qd"
+  mux_log send "queued $_qdrop dropped (${_rp:-global})"
+  printf '{"status":"ok","partition":%s,"dropped":%s}\n' \
+    "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_qdrop")"
+  exit "$MUX_EC_OK"
+}
+
+# _queue_list: every queued message in the partition, oldest first per pane,
+# or only SESSION's. The pane's session and window come from the live
+# server; a pane it no longer has shows null (the render prunes those).
+_queue_list() {
+  _qtab=$(printf '\t')
+  _qpanes=$(_tx list-panes -a \
+    -F "#{pane_id}$_qtab#{session_name}$_qtab#{window_name}" \
+    2>/dev/null || true)
+  _qnow=$(date +%s)
+  _qrows=
+  for _qd in "$_qroot"/*; do
+    _qn=${_qd##*/}
+    case $_qn in ''|*[!0-9]*) continue ;; esac
+    _qps= _qpw=
+    while IFS="$_qtab" read -r _qpi _qpss _qpww; do
+      [ "$_qpi" = "%$_qn" ] || continue
+      _qps=$_qpss _qpw=$_qpww
+    done <<EOF
+$_qpanes
+EOF
+    [ -z "$_qsess" ] || [ "$_qps" = "$_qsess" ] || continue
+    _qfs=$(for _qx in "$_qd"/*; do printf '%s\n' "${_qx##*/}"; done \
+      | LC_ALL=C sort -n)
+    for _qf in $_qfs; do
+      case $_qf in *[!0-9]*) continue ;; esac
+      _qt= _qfrom=
+      read -r _qt _qfrom 2>/dev/null <"$_qd/$_qf" || true
+      case ${_qt:-} in ''|*[!0-9]*) _qt=$_qnow ;; esac
+      _qb=$(sed 1d "$_qd/$_qf" | wc -c | tr -d ' ')
+      _qsj=null _qwj=null _qfj=null
+      [ -z "$_qps" ] || _qsj=$(mux_json_str "$_qps")
+      [ -z "$_qpw" ] || _qwj=$(mux_json_str "$_qpw")
+      [ "${_qfrom:--}" = - ] || _qfj=$(mux_json_str "$_qfrom")
+      _qrows="$_qrows$(printf '{"id":%s,"session":%s,"window":%s,' \
+        "$(mux_json_str "$_qn-$_qf")" "$_qsj" "$_qwj")"
+      _qrows="$_qrows$(printf '"pane":%s,"from":%s,"bytes":%s,"age":%s}' \
+        "$(mux_json_str "%$_qn")" "$_qfj" "$(mux_json_num "$_qb")" \
+        "$(mux_json_num "$((_qnow - _qt))")")
+"
+    done
+  done
+  printf '{"status":"ok","partition":%s,"queued":%s}\n' \
+    "$(mux_json_str "${_rp:-global}")" \
+    "$(printf '%s' "$_qrows" | mux_json_array)"
+  exit "$MUX_EC_OK"
+}
+
+if [ "$_verb" = send ] || [ "$_verb" = interrupt ]; then
+  # --- send, interrupt -----------------------------------------------
   # Type into an agent's pane. THE HOOK A HIGHER LAYER NEEDS, and the
   # reason it belongs here rather than in that layer: mux already knows
   # which pane is the agent's, which partition it is in, and (the part
@@ -459,7 +546,10 @@ if [ "$_verb" = send ]; then
   # WHAT IT IS NOT: orchestration. `spawn` is `mux go` plus this, which
   # the layer above composes in two lines, so mux does not grow a verb
   # that decides when a worker starts.
-  _spart= _sack_prompt=0 _sack_blind=0 _senter=1
+  #
+  # `interrupt` SHARES THIS BLOCK, options and gates alike, because it acts on
+  # the same pane under the same rules: what differs is only what it presses.
+  _spart= _sack_prompt=0 _sack_blind=0 _senter=1 _snow=0
   _ssess= _stext= _shave_text=0 _ssel= _sfrom=0
   while [ $# -gt 0 ]; do
     case $1 in
@@ -477,6 +567,8 @@ if [ "$_verb" = send ]; then
       --answer-prompt) _sack_prompt=1; shift ;;
       --blind)         _sack_blind=1; shift ;;
       --no-enter)      _senter=0; shift ;;
+      # --now: type it in MID-TURN rather than queue it for the turn's end.
+      --now)           _snow=1; shift ;;
       # --from: SIGN the text with the sender's own address, which mux
       # derives from the sender's pane (as `self` does) and never takes
       # from an argument, so a sender cannot claim to be somebody else
@@ -494,7 +586,14 @@ if [ "$_verb" = send ]; then
           shift ;;
     esac
   done
-  [ -n "$_ssess" ] && [ "$_shave_text" -eq 1 ] \
+  if [ "$_verb" = interrupt ]; then
+    [ -n "$_ssess" ] && [ "$_shave_text" -eq 0 ] \
+      || _out usage 2 "usage: mux agent interrupt SESSION [--window NAME|@ID]"
+    [ "$((_sack_prompt + _sack_blind + _sfrom + _snow))" -eq 0 ] \
+      && [ "$_senter" -eq 1 ] \
+      || _out usage 2 "interrupt takes only --window and --partition"
+  fi
+  [ -n "$_ssess" ] && [ "$_shave_text" -eq 1 ] || [ "$_verb" = interrupt ] \
     || _out usage 2 \
     "usage: mux agent send SESSION TEXT|- [--window NAME|@ID]"
 
@@ -566,6 +665,164 @@ EOF
       || _scross=$MUX_CTX_CROSS
   fi
 
+  # _caller -> the calling pane's address, `PARTITION::SESSION @WID`, or
+  # nothing when the caller has no pane on this server. Read from the pane,
+  # never taken from an argument, so a caller cannot name somebody else.
+  #
+  # THE CALLER'S OWN SERVER, which `$TMUX` names: a pane id is per server, so
+  # asking the target's (`_tx`) about a caller in another partition would
+  # name whichever pane there happens to share the number.
+  _caller() {
+    [ -n "${TMUX_PANE:-}" ] || return 0
+    _cfmt="#{session_name}$_stab#{window_id}"
+    if [ -n "${TMUX:-}" ]; then
+      _cfp=${TMUX%%,*}; _cfp=${_cfp##*/}
+      _cfid=$(tmux display-message -p -t "$TMUX_PANE" "$_cfmt" \
+        2>/dev/null || true)
+    else
+      _cfp=${_rp:-global}
+      _cfid=$(_tx display-message -p -t "$TMUX_PANE" "$_cfmt" \
+        2>/dev/null || true)
+    fi
+    _cfs= _cfw=
+    IFS="$_stab" read -r _cfs _cfw <<EOF
+$_cfid
+EOF
+    [ -z "$_cfs" ] || [ -z "$_cfw" ] \
+      || printf '%s::%s %s' "$_cfp" "$_cfs" "$_cfw"
+  }
+
+  # _interrupt: press the agent's own `key interrupt` in the resolved pane.
+  # ONLY A RUNNING TURN: an idle agent has nothing to stop, and the same key
+  # at a permission prompt ANSWERS it (Escape declines), which is a send by
+  # another name and already has its own gate. AUDITED, since stopping
+  # somebody's turn is the most disruptive thing this surface does.
+  _interrupt() {
+    case $_sstate in
+      working) ;;
+      *) _irefuse not-working "$_ssess is $_sstate; only a working turn can \
+be interrupted" ;;
+    esac
+    _iagent=$(mux_dlv_agent "${_rp:-global}" "$_spane")
+    _ikey=
+    [ -z "$_iagent" ] || _ikey=$(mux_agent_def "$_iagent" key interrupt)
+    _inok="${_iagent:-the agent in $_spane} declares no interrupt key"
+    [ -n "$_ikey" ] || _irefuse no-key "$_inok"
+    mux_dlv_keys "${_rp:-global}" "$_spane" "$_ikey" \
+      || _out refused 1 "could not press $_ikey in $_spane"
+    _iby=$(_caller)
+    mux_audit interrupt "$_ssess (${_rp:-global}/${_swin:-?}) $_iagent" \
+      "turn interrupted by ${_iby:-a caller with no pane}"
+    printf '{"status":"ok","partition":%s,"session":%s,"window":%s,' \
+      "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_ssess")" \
+      "$(mux_json_str "${_swin:-}")"
+    printf '"pane":%s,"class":%s,"state":%s,"agent":%s,"keys":%s}\n' \
+      "$(mux_json_str "$_spane")" "$(mux_json_str "$_sclass")" \
+      "$(mux_json_str "$_sstate")" "$(mux_json_str "$_iagent")" \
+      "$(mux_json_str "$_ikey")"
+    exit "$MUX_EC_OK"
+  }
+
+  # _irefuse REASON MESSAGE: an interrupt refused for a reason no override
+  # can change (the policy grants sends, not interrupts).
+  _irefuse() {
+    printf '{"status":"refused","reason":%s,"override":"none",' \
+      "$(mux_json_str "$1")"
+    printf '"partition":%s,"session":%s,"window":%s,"class":%s,' \
+      "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_ssess")" \
+      "$(mux_json_str "${_swin:-}")" "$(mux_json_str "$_sclass")"
+    printf '"state":%s,"message":%s}\n' \
+      "$(mux_json_str "$_sstate")" "$(mux_json_str "$2")"
+    exit "$MUX_EC_FAIL"
+  }
+
+  # _send_deliver: put the text in, by the target's state. Sets $_sdel (how:
+  # submitted, queued, pasted), $_sid (a queued message's id), $_sstashed.
+  #
+  #   idle, humming   into the box (mux_dlv_send: a draft is set aside)
+  #   working         QUEUED for the turn's end, unless --now types it in
+  #                   mid-turn; queueing is the default because a message
+  #                   landing mid-turn redirects work already under way
+  #   blocked, other  pasted and submitted as-is: the "box" on screen is a
+  #                   dialog, and reading it as a draft would stash nothing
+  #                   and press a key the dialog may treat as an answer
+  #   --no-enter      pasted only, never submitted, never set aside (the
+  #                   agent puts a draft back on SUBMIT, which is not coming)
+  _send_deliver() {
+    _sdel=submitted _sid= _sstashed=0
+    _sagent=$(mux_dlv_agent "${_rp:-global}" "$_spane")
+    if [ "$_senter" -eq 0 ]; then
+      mux_dlv_paste "${_rp:-global}" "$_spane" "$_stext" \
+        || _out refused 1 "could not paste into $_spane"
+      _sdel=pasted
+      return 0
+    fi
+    case $_sstate in
+      working)
+        [ "$_snow" -eq 1 ] || { _send_queue; return 0; } ;;
+      idle|humming) ;;
+      *)
+        mux_dlv_paste "${_rp:-global}" "$_spane" "$_stext" \
+          || _out refused 1 "could not paste into $_spane"
+        _tx send-keys -t "$_spane" Enter 2>/dev/null || true
+        mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr"
+        return 0 ;;
+    esac
+    mux_dlv_send "${_rp:-global}" "$_spane" "$_sagent" "$_stext" \
+      || _out refused 1 "$_ssess: $MUX_DLV_WHY"
+    _sstashed=$MUX_DLV_STASHED
+    mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr"
+  }
+
+  # _send_queue: hold the text for the turn's end. THE TURN MAY END WHILE
+  # THIS RUNS, after the state was read and before the message was on disk,
+  # and then no idle is coming to send it: so the record is read again, and
+  # an idle one is flushed from here.
+  _send_queue() {
+    _sid=$(mux_dlv_enqueue "${_rp:-global}" "$_spane" "$_sfaddr" \
+      "$_stext") || _out refused 1 "could not queue the text for $_spane"
+    _sdel=queued
+    _sqst=
+    read -r _sqst _sqrest 2>/dev/null <"$_rd/${_spane#%}" || true
+    [ "$_sqst" != idle ] \
+      || ( exec "$_libexec/mux-agent-flush" "${_rp:-global}" "$_spane" \
+        </dev/null >/dev/null 2>&1 ) &
+    return 0
+  }
+
+  # _send_report: log it and answer. LOGGED because a send is a MUTATION mux
+  # makes on another agent's behalf: who was typed at, in what state, and
+  # whether an override was taken. An override is also AUDITED (mux_audit),
+  # since that is the use of a grant somebody may later need to account for.
+  _send_report() {
+    _sov=
+    [ "$_sack_prompt" -eq 0 ] || _sov=" --answer-prompt"
+    [ "$_sack_blind" -eq 0 ]  || _sov="$_sov --blind"
+    _slog="$_ssess (${_rp:-global}/${_swin:-?}) $_sclass $_sstate$_sov"
+    _slog="$_slog ${#_stext} bytes $_sdel${_sid:+ $_sid}"
+    [ "$_sstashed" -eq 0 ] || _slog="$_slog, draft set aside"
+    if [ -n "$_sov" ]; then
+      _sby=$(_caller)
+      mux_audit send "$_slog, sent by ${_sby:-a caller with no pane}"
+    else
+      mux_log send "$_slog"
+    fi
+    _sst=ok
+    [ "$_sdel" != queued ] || _sst=queued
+    _sbj=false _sidj=null
+    [ "$_sstashed" -eq 0 ] || _sbj=true
+    [ -z "$_sid" ] || _sidj=$(mux_json_str "$_sid")
+    printf '{"status":%s,"partition":%s,"session":%s,"window":%s,' \
+      "$(mux_json_str "$_sst")" "$(mux_json_str "${_rp:-global}")" \
+      "$(mux_json_str "$_ssess")" "$(mux_json_str "${_swin:-}")"
+    printf '"pane":%s,"class":%s,"state":%s,"bytes":%s,' \
+      "$(mux_json_str "$_spane")" "$(mux_json_str "$_sclass")" \
+      "$(mux_json_str "$_sstate")" "$(mux_json_num "${#_stext}")"
+    printf '"delivery":%s,"stashed":%s,"id":%s}\n' \
+      "$(mux_json_str "$_sdel")" "$_sbj" "$_sidj"
+    exit "$MUX_EC_OK"
+  }
+
   # _refuse WHAT ACK: the target needs an override. Reports whether one
   # is AVAILABLE, which is the whole point of answering rather than just
   # refusing: a caller that does not know discovers the capability in one
@@ -576,8 +833,12 @@ EOF
     _rf_why=
     if [ -n "$_scross" ]; then
       # NEVER, and no override exists to report: there is deliberately
-      # no flag and no policy token that opens this.
+      # no flag and no policy token that opens this. AUDITED: an agent
+      # reaching across a boundary is the attempt worth a record.
       _rf_why=$_scross
+      _rf_by=$(_caller)
+      mux_audit send "refused $_verb across a partition: $_scross," \
+        "from ${_rf_by:-a caller with no pane}"
     elif [ "$_sclass" = human ]; then
       # NEVER, and the policy is not consulted. Structural
       # rather than a token an operator has to remember: a
@@ -620,6 +881,8 @@ EOF
   # would not be structural. `hybrid` is what admits ordinary messages.
   [ "$_sclass" != human ] || _refuse human ''
 
+  [ "$_verb" != interrupt ] || _interrupt
+
   # THE STATE DECIDES WHETHER AN OVERRIDE IS NEEDED AT ALL. idle and
   # working are ordinary: a turn that is running buffers the text and
   # picks it up when it ends, which is the natural "queue the next
@@ -649,59 +912,59 @@ EOF
       [ "$_sclass" != human ] || _refuse unknown --blind ;;
   esac
 
-  # BRACKETED PASTE, so the agent's TUI sees PASTED TEXT rather than a
-  # stream of keystrokes. It matters for anything multi-line: a TUI that
-  # reads Enter as submit would send the first line on its own and leave
-  # the rest arriving as a new prompt.
-  #
   # --from, SIGNED BY MUX: the sender's partition, session and window id,
-  # read from its own pane. A sender with no pane cannot be named, and is
-  # refused rather than sending unsigned text it asked to sign.
+  # read from its own pane (_caller). A sender with no pane cannot be named,
+  # and is refused rather than sending unsigned text it asked to sign.
+  _sfaddr=-
   if [ "$_sfrom" -eq 1 ]; then
     [ -n "${TMUX_PANE:-}" ] \
       || _out refused 1 "--from needs a pane to name: no TMUX_PANE"
-    _sfid=$(_tx display-message -p -t "$TMUX_PANE" \
-      "#{session_name}$_stab#{window_id}" 2>/dev/null || true)
-    _sfs= _sfw=
-    IFS="$_stab" read -r _sfs _sfw <<EOF
-$_sfid
-EOF
-    [ -n "$_sfs" ] && [ -n "$_sfw" ] \
+    _sfaddr=$(_caller)
+    [ -n "$_sfaddr" ] \
       || _out refused 1 "--from: $TMUX_PANE is not a pane on this server"
-    _stext="[from ${_rp:-global}::$_sfs $_sfw via mux agent send] $_stext"
+    _stext="[from $_sfaddr via mux agent send] $_stext"
   fi
 
-  # A buffer named for this process, deleted on paste, so a human's own
-  # tmux buffers are not clobbered by an agent talking to a peer.
-  _sbuf=mux-send-$$
-  printf '%s' "$_stext" | _tx load-buffer -b "$_sbuf" - 2>/dev/null \
-    || _out refused 1 "could not stage the text for $_spane"
-  _tx paste-buffer -p -d -b "$_sbuf" -t "$_spane" 2>/dev/null || {
-    _tx delete-buffer -b "$_sbuf" 2>/dev/null || true
-    _out refused 1 "could not paste into $_spane"; }
-  [ "$_senter" -eq 0 ] || _tx send-keys -t "$_spane" Enter 2>/dev/null \
-    || true
+  _send_deliver
+  _send_report
+fi
 
-  # LOGGED, because a send is a MUTATION and this is the one mux makes on
-  # another agent's behalf. It is also the audit trail the layer above
-  # would otherwise have to build: who was typed at, in what state, and
-  # whether an override was taken.
-  if [ -r "$_lib/mux-log_lib" ]; then
-    . "$_lib/mux-log_lib"
-    _sov=
-    [ "$_sack_prompt" -eq 0 ] || _sov=" --answer-prompt"
-    [ "$_sack_blind" -eq 0 ]  || _sov="$_sov --blind"
-    mux_log send "$_ssess (${_rp:-global}/${_swin:-?}) $_sclass \
-$_sstate$_sov ${#_stext} bytes"
+if [ "$_verb" = queue ]; then
+  # --- queue ---------------------------------------------------------
+  # What `send` is holding for agents mid-turn (mux-deliver_lib), and the way
+  # to take one back. A queued message goes out at its pane's next turn end;
+  # until then it is the SENDER'S to cancel, which is why this verb exists:
+  # an instruction overtaken by events should not arrive after them.
+  #
+  #   mux agent queue [SESSION] [--partition NAME]     list
+  #   mux agent queue --drop ID [--partition NAME]     cancel one
+  _qpart= _qsess= _qdrop=
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --partition) shift
+          _qpart=${1:-}
+          [ -n "$_qpart" ] || _out usage 2 "--partition needs a name"
+          shift ;;
+      --drop) shift
+          _qdrop=${1:-}
+          [ -n "$_qdrop" ] || _out usage 2 "--drop needs an ID"
+          shift ;;
+      -*) _out usage 2 "unknown option: $1" ;;
+      *)  [ -z "$_qsess" ] || _out usage 2 "queue takes one SESSION"
+          _qsess=$1; shift ;;
+    esac
+  done
+  [ -z "$_qdrop" ] || [ -z "$_qsess" ] \
+    || _out usage 2 "usage: mux agent queue --drop ID"
+  _rp=$_qpart
+  if [ -z "$_rp" ] && [ -r "$_lib/mux-context_lib" ]; then
+    . "$_lib/mux-context_lib"
+    _rp=$(mux_ctx_mine)
   fi
-
-  printf '{"status":"ok","partition":%s,"session":%s,"window":%s,' \
-    "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_ssess")" \
-    "$(mux_json_str "${_swin:-}")"
-  printf '"pane":%s,"class":%s,"state":%s,"bytes":%s}\n' \
-    "$(mux_json_str "$_spane")" "$(mux_json_str "$_sclass")" \
-    "$(mux_json_str "$_sstate")" "$(mux_json_num "${#_stext}")"
-  exit "$MUX_EC_OK"
+  [ -z "$_qsess" ] || _resolve "$_qsess" "$_rp"
+  _qroot=$(mux_agent_queue_root "${_rp:-global}")
+  [ -z "$_qdrop" ] || _queue_drop
+  _queue_list
 fi
 
 if [ "$_verb" = open ]; then
@@ -1008,7 +1271,9 @@ if [ "$_verb" = class ]; then
       _was=$(mux_class_effective "$_was" "$_clmode")
     fi
     mux_class_valid "$_was" || _was=human
+    _clrelax=0
     if [ "$(mux_class_rank "$_mv")" -lt "$(mux_class_rank "$_was")" ]; then
+      _clrelax=1
       # RELAXING. A tty AND an explicit flag, or refuse and say which
       # override exists, so a caller learns it in one round trip instead of
       # guessing.
@@ -1026,7 +1291,13 @@ human, which only a human may do")"
     # LOGGED, ALWAYS, and for the relax direction that log IS the gate's
     # value: the check itself is organisational, so the record of a change
     # having happened is the part that survives somebody working around it.
-    mux_log agent "$_clsess $_mk $_was -> $_mv via class"
+    #
+    # AUDITED when it RELAXES (mux_audit): away from the human is the
+    # direction somebody may later have to account for, and the system-log
+    # copy is the one an agent running as this user cannot rewrite.
+    _cllog=mux_log
+    [ "$_clrelax" -eq 0 ] || _cllog=mux_audit
+    "$_cllog" agent "$_clsess $_mk $_was -> $_mv via class"
     _clout="$_clout$_mk"
   done
 

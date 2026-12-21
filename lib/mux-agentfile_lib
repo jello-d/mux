@@ -1,0 +1,83 @@
+#!/bin/sh
+# mux-agentfile_lib - what an agent DEFINITION says, and which agent a pane
+# is running. The one reader of `share/agents/<name>.agent` beyond `go` and
+# `resume`, which bin/mux reads itself.
+#
+# THE CALLER SOURCES THE DEPENDENCIES (a lib cannot source a lib):
+#
+#     mux-data_lib   mux_data_find, mux_data_stems
+#     mux-conf_lib   mux_conf_clean
+#
+# WHY A DEFINITION CARRIES KEYS AT ALL. Delivering text to an agent is generic
+# (paste, then submit), but the keys that SET A DRAFT ASIDE or INTERRUPT a turn
+# are one program's bindings, and so is what its input box looks like on the
+# screen. Those are DATA in the agent's own file, so mux core names no agent
+# and a new agent teaches mux by shipping lines, not code:
+#
+#     key ACTION KEYS...   tmux key names for ACTION (submit, stash,
+#                          interrupt), handed to `send-keys` as words
+#     input MARKER         the text that opens the input line
+#     input-end MARKER     the text that opens the line closing the box
+#     busy TEXT            on screen only while a turn runs (agent-doctor)
+#
+# An agent that declares none of them gets the old behaviour: paste, Enter.
+
+# mux_agent_def AGENT KEYWORD [ARG] -> the rest of the first line whose first
+# word is KEYWORD (and, given ARG, whose second word is ARG), or nothing. An
+# agent with no definition file answers nothing rather than failing: every
+# caller treats "not declared" as "use the generic behaviour".
+mux_agent_def() {   # <agent> <keyword> [<arg>]
+  _adf=$(mux_data_find agents "$1" .agent 2>/dev/null) || return 0
+  [ -n "$_adf" ] && [ -r "$_adf" ] || return 0
+  # A flag rather than `exit`, so the writer is never cut off mid-pipe
+  # (a SIGPIPE that arrives ignored prints "write error" instead).
+  mux_conf_clean 2>/dev/null <"$_adf" | awk -v k="$2" -v a="${3:-}" '
+    f || $1 != k { next }
+    a != "" { if ($2 != a) next; $2 = "" }
+    { $1 = ""; sub(/^[ \t]+/, ""); print; f = 1 }'
+}
+
+# mux_agent_set -> the agents mux knows, as a space-padded set (" claude
+# gemini "), from the shipped and overlay definitions, so adding an agent
+# file teaches every reader. Never empty: claude is the default agent.
+mux_agent_set() {
+  _ast=" $(mux_data_stems agents .agent 2>/dev/null | tr '\n' ' ')"
+  [ "$_ast" != "  " ] || _ast=" claude "
+  printf '%s' "$_ast"
+}
+
+# mux_agent_under PANEPID PSTABLE SET -> "PID COMM" of the agent running under
+# the pane's process, or nothing. PSTABLE is `ps -A -o pid= -o ppid= -o comm=`
+# taken ONCE by the caller (a consistent table, and one ps per pass rather
+# than per pane). Breadth-first, so an agent started through a wrapper (a
+# shell, `claude --continue || claude`) is still found.
+#
+# THE COMMAND NAME, NOT `#{pane_current_command}`: tmux reports the
+# foreground process, and an agent under `sh -c 'a || b'` reads as the shell.
+#
+# THE PANE'S OWN PROCESS COUNTS: tmux execs a command with no shell syntax in
+# it directly, so the agent can BE the pane's process rather than its child.
+mux_agent_under() {   # <pane pid> <ps table> <set>
+  _auh=$(printf '%s\n' "$2" | awk -v p="$1" -v set="$3" '
+    !f && $1 == p { c = $3; sub(/.*\//, "", c)
+      if (index(set, " " c " ")) { print $1, c; f = 1 } }')
+  [ -z "$_auh" ] || { printf '%s' "$_auh"; return 0; }
+  _aug=$1
+  _aud=0
+  while [ -n "$_aug" ] && [ "$_aud" -lt 6 ]; do
+    _aun=
+    for _aup in $_aug; do
+      # The BASENAME of comm: macOS ps prints the executable's path.
+      _auh=$(printf '%s\n' "$2" | awk -v pp="$_aup" -v set="$3" '
+        !f && $2 == pp { c = $3; sub(/.*\//, "", c)
+          if (index(set, " " c " ")) { print $1, c; f = 1 } }')
+      [ -z "$_auh" ] || { printf '%s' "$_auh"; return 0; }
+      _auk=$(printf '%s\n' "$2" | awk -v pp="$_aup" '$2 == pp { print $1 }' \
+        | tr '\n' ' ')
+      _aun="$_aun $_auk"
+    done
+    _aug=$_aun
+    _aud=$((_aud + 1))
+  done
+  return 0
+}

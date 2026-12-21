@@ -1,0 +1,225 @@
+#!/bin/sh
+# test/mux-agent-deliver.t - putting a message into an agent's input box
+# (mux-deliver_lib), the queue that holds one for a turn's end, and the
+# cause a turn start records.
+#
+# THE STUB IS AN INPUT BOX, not a recorder: it holds a draft and a one-slot
+# stash and behaves as MEASURED on Claude Code, including the trap the lib
+# exists to avoid (the stash key on an EMPTY box pops the old draft). A
+# recorder would pass a lib that pressed the stash key blind.
+set -eu
+_name=mux-agent-deliver
+. "$(dirname "$0")/harness_lib"
+
+MUX_SHARE=$HERE/share MUX_DIR=$T/conf
+export MUX_SHARE MUX_DIR
+TX=$T/tx; mkdir -p "$TX" "$T/bin" "$MUX_DIR"
+export TX
+: >"$TX/box"; : >"$TX/stash"; : >"$TX/submitted"; : >"$TX/keys"
+
+cat >"$T/bin/tmux" <<'EOF'
+#!/bin/sh
+# An input box. $TX/box is the draft, $TX/stash the one stashed draft.
+_j=$*
+case $_j in
+*capture-pane*)
+  # The box as Claude Code draws it: a rule, the prompt line (a no-break
+  # space and the cursor when empty), continuation lines, a rule, a footer.
+  # A PAST prompt above it opens with the same marker, which is why the lib
+  # reads the LAST one.
+  printf '\342\235\257 an old prompt from the transcript\n\n'
+  printf '%s\n' '────────'
+  if [ -s "$TX/box" ]; then
+    # The marker built by printf: sed reads no octal escapes.
+    _m=$(printf '\342\235\257')
+    sed "1s/^/$_m /; 2,\$s/^/  /" "$TX/box"
+  else
+    printf '\342\235\257\302\240 \n'
+  fi
+  printf '%s\n' '────────' '  footer text'
+  ;;
+*send-keys*)
+  _k=${_j#*-t }; _k=${_k#* }
+  for _key in $_k; do
+    printf '%s\n' "$_key" >>"$TX/keys"
+    case $_key in
+    C-s)
+      if [ -s "$TX/box" ]; then mv "$TX/box" "$TX/stash"; : >"$TX/box"
+      elif [ -s "$TX/stash" ]; then mv "$TX/stash" "$TX/box"; : >"$TX/stash"
+      fi ;;
+    Enter)
+      if [ -s "$TX/box" ]; then
+        { cat "$TX/box"; echo; echo '--'; } >>"$TX/submitted"; : >"$TX/box"
+        if [ -s "$TX/stash" ]; then
+          mv "$TX/stash" "$TX/box"; : >"$TX/stash"
+        fi
+      fi ;;
+    esac
+  done ;;
+*load-buffer*) cat >"$TX/buf" ;;
+*paste-buffer*) cat "$TX/buf" >>"$TX/box" ;;
+*delete-buffer*) ;;
+*'#{pane_pid}'*) printf '%s\n' "${PANEPID:-}" ;;
+*'#{@mux-control}'*) printf '\t%s\n' "${MODE:-hybrid}" ;;
+*'#{window_index} #{session_name}'*) printf '0 sess\n' ;;
+*run-shell*)
+  printf '%s\n' "$_j" >>"$TX/runshell"
+  _c=${_j#*-b }
+  sh -c "$_c" ;;
+esac
+exit 0
+EOF
+chmod +x "$T/bin/tmux"
+PATH=$T/bin:$PATH
+export PATH
+
+# A process the scan names `claude`, under this shell. A SCRIPT rather than a
+# copied binary: `sleep` may be one name of a multi-call binary, which
+# refuses to run as anything else.
+printf '#!/bin/sh\nwhile :; do sleep 1; done\n' >"$T/bin/claude"
+chmod +x "$T/bin/claude"
+( exec "$T/bin/claude" ) &
+_AP=$!
+t_trap "kill $_AP 2>/dev/null || true"
+PANEPID=$$
+export PANEPID
+
+for _l in mux-exit_lib mux-conf_lib mux-data_lib mux-agentfile_lib \
+    mux-agent-state_lib mux-deliver_lib mux-log_lib; do
+  . "$HERE/lib/$_l"
+done
+MUX_LOG=$T/log
+export MUX_LOG
+
+eq() { [ "$2" = "$3" ] || fail "$1: got [$2] want [$3]"; }
+box() { cat "$TX/box"; }
+setbox() { printf '%s' "$1" >"$TX/box"; }
+
+# --- the definition is DATA ----------------------------------------------
+eq def-stash "$(mux_agent_def claude key stash)" C-s
+eq def-submit "$(mux_agent_def claude key submit)" Enter
+eq def-input "$(mux_agent_def claude input)" '❯'
+eq def-none "$(mux_agent_def claude key nonesuch)" ''
+eq def-noagent "$(mux_agent_def nonesuch key stash)" ''
+eq agent-found "$(mux_dlv_agent s %1)" claude
+# The agent may BE the pane's process: tmux execs a plain command directly.
+eq agent-is-the-pane "$(PANEPID=$_AP; export PANEPID; mux_dlv_agent s %1)" \
+  claude
+
+# --- the box is READ -----------------------------------------------------
+setbox ''
+eq box-empty "$(mux_dlv_box s %1 claude)" empty
+setbox 'half a thought'
+eq box-text "$(mux_dlv_box s %1 claude)" text
+# TEXT ON A CONTINUATION LINE ONLY is still a draft.
+printf '\nsecond line\n' >"$TX/box"
+eq box-continuation "$(mux_dlv_box s %1 claude)" text
+# An agent that declares no input marker cannot be read.
+eq box-undeclared "$(mux_dlv_box s %1 gemini)" unknown
+eq box-noagent "$(mux_dlv_box s %1 '')" unknown
+
+# --- an empty box: pasted and submitted, nothing stashed ------------------
+: >"$TX/keys"; : >"$TX/submitted"; : >"$TX/stash"
+setbox ''
+printf 'an old stash\n' >"$TX/stash"
+mux_dlv_send s %1 claude 'the message' || fail "send failed: $MUX_DLV_WHY"
+eq empty-stashed "$MUX_DLV_STASHED" 0
+grep -qx 'C-s' "$TX/keys" \
+  && fail "the stash key was pressed on an EMPTY box, which pops a stash"
+eq empty-submitted "$(sed -n 1p "$TX/submitted")" 'the message'
+# The older stash was never touched, so the agent restored it on submit.
+eq empty-old-stash "$(box)" 'an old stash'
+
+# --- a DRAFT is set aside, the message goes alone, the draft comes back ---
+: >"$TX/keys"; : >"$TX/submitted"; : >"$TX/stash"
+setbox 'my half-typed'
+mux_dlv_send s %1 claude 'from a peer' || fail "send failed: $MUX_DLV_WHY"
+eq draft-stashed "$MUX_DLV_STASHED" 1
+eq draft-box-seen "$MUX_DLV_BOX" text
+eq draft-submitted "$(sed -n 1p "$TX/submitted")" 'from a peer'
+eq draft-restored "$(box)" 'my half-typed'
+
+# --- no stash key: REFUSED rather than merged ------------------------------
+mkdir -p "$MUX_DIR/agents"
+printf 'go claude\ninput ❯\ninput-end ─\n' >"$MUX_DIR/agents/plain.agent"
+: >"$TX/submitted"
+setbox 'my draft'
+if mux_dlv_send s %1 plain 'from a peer'; then
+  fail "a box holding a draft took a paste with no way to set it aside"
+fi
+eq nostash-why "$(case $MUX_DLV_WHY in *'no stash key'*) echo y ;; esac)" y
+eq nostash-box "$(box)" 'my draft'
+eq nostash-nothing "$(cat "$TX/submitted")" ''
+
+# --- the QUEUE: enqueue, then the turn's end delivers it ------------------
+# A pane mid-turn, a queued message, then the idle that ends the turn. The
+# flush runs through tmux run-shell, as it does live.
+REC=$XDG_RUNTIME_DIR/mux/agent-state/global/4
+agent_rec "$REC" working %4 100 sess
+_id=$(mux_dlv_enqueue global %4 'global::peer @2' 'queued one')
+eq q-id "$_id" 4-1
+_id2=$(mux_dlv_enqueue global %4 - 'queued two')
+eq q-id2 "$_id2" 4-2
+QD=$XDG_RUNTIME_DIR/mux/send-queue/global/4
+eq q-oldest "$(mux_dlv_oldest "$QD")" 1
+: >"$TX/submitted"; setbox 'typing at the bell'; : >"$TX/stash"
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+  "$HERE/libexec/mux-agent-state-emit" idle --source Stop \
+  </dev/null >/dev/null 2>"$T/emit.err" || fail "emit: $(cat "$T/emit.err")"
+[ -s "$TX/runshell" ] || fail "the idle started no flush"
+# ONE message per turn end: the second waits for the next.
+eq q-delivered "$(sed -n 1p "$TX/submitted")" 'queued one'
+eq q-only-one "$(grep -c -- '^--$' "$TX/submitted" || true)" 1
+eq q-draft-back "$(box)" 'typing at the bell'
+[ ! -e "$QD/1" ] || fail "the delivered message is still queued"
+[ -e "$QD/2" ] || fail "the second message was lost"
+# The send left its mark, and the turn it started claims it.
+[ -f "$REC.sent" ] || fail "no .sent mark after a delivery"
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+  "$HERE/libexec/mux-agent-state-emit" working --source UserPromptSubmit \
+  </dev/null >/dev/null 2>&1
+eq why-line1 "$(sed -n 1p "$REC.why")" 'UserPromptSubmit send'
+eq why-from "$(sed -n 2p "$REC.why")" 'global::peer @2'
+[ ! -e "$REC.sent" ] || fail "the turn start did not claim the mark"
+# A turn nobody sent says so.
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+  "$HERE/libexec/mux-agent-state-emit" idle --source Stop \
+  </dev/null >/dev/null 2>&1
+eq why-idle "$(sed -n 1p "$REC.why")" 'Stop -'
+
+# A mark is claimed by a turn START only: an idle does not consume it. The
+# queue is emptied first, or this idle's flush would leave a fresh mark.
+rm -f "$QD/2"
+: >"$TX/runshell"
+printf '%s\nglobal::peer @2\n' "$(date +%s)" >"$REC.sent"
+agent_rec "$REC" blocked %4 100 sess
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+  "$HERE/libexec/mux-agent-state-emit" idle --source Stop \
+  </dev/null >/dev/null 2>&1
+[ ! -s "$TX/runshell" ] || fail "an empty queue still started a flush"
+[ -f "$REC.sent" ] || fail "a turn END claimed the send mark"
+eq why-end-unclaimed "$(sed -n 1p "$REC.why")" 'Stop -'
+rm -f "$REC.sent"
+
+# A STALE mark is not this turn's.
+: >"$TX/submitted"
+printf '100\nglobal::old @1\n' >"$REC.sent"
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+  "$HERE/libexec/mux-agent-state-emit" working --source UserPromptSubmit \
+  </dev/null >/dev/null 2>&1
+eq why-stale "$(sed -n 1p "$REC.why")" 'UserPromptSubmit -'
+eq why-stale-from "$(sed -n 2p "$REC.why")" '-'
+
+# A HUMAN session holds the message: the gate is asked again at delivery.
+agent_rec "$REC" idle %4 100 sess
+_id=$(mux_dlv_enqueue global %4 - 'not now')
+: >"$TX/submitted"; setbox ''
+MODE=human "$HERE/libexec/mux-agent-flush" global %4
+eq human-held "$(cat "$TX/submitted")" ''
+[ -n "$(mux_dlv_oldest "$QD")" ] || fail "a human session dropped the message"
+# ... and a pane mid-turn again holds it too.
+agent_rec "$REC" working %4 100 sess
+"$HERE/libexec/mux-agent-flush" global %4
+eq working-held "$(cat "$TX/submitted")" ''
+
+pass

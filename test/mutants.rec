@@ -1841,24 +1841,24 @@ t mux-agent
 m blk-reason
 
 = agent-send-not-bracketed
-f libexec/mux-agent
+f lib/mux-deliver_lib
 t mux-agent
--   _tx paste-buffer -p -d -b "$_sbuf" -t "$_spane" 2>/dev/null || {
-+   _tx paste-buffer -d -b "$_sbuf" -t "$_spane" 2>/dev/null || {
+-   tmux -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null && return 0
++   tmux -L "$1" paste-buffer -d -b "$_dpb" -t "$2" 2>/dev/null && return 0
 m BRACKETED
 
 = agent-send-leaves-the-buffer
-f libexec/mux-agent
+f lib/mux-deliver_lib
 t mux-agent
--   _tx paste-buffer -p -d -b "$_sbuf" -t "$_spane" 2>/dev/null || {
-+   _tx paste-buffer -p -b "$_sbuf" -t "$_spane" 2>/dev/null || {
+-   tmux -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null && return 0
++   tmux -L "$1" paste-buffer -p -b "$_dpb" -t "$2" 2>/dev/null && return 0
 m staging buffer was not deleted
 
 = agent-send-unlogged
 f libexec/mux-agent
 t mux-agent
--     mux_log send "$_ssess (${_rp:-global}/${_swin:-?}) $_sclass \
-+     : "$_ssess \
+-       mux_log send "$_slog"
++       :
 m was not logged
 
 = agent-peers-unset-class-is-null
@@ -3249,9 +3249,9 @@ t mux-agent
 # FOR THE RELAX DIRECTION THE LOG IS THE GATE'S VALUE, which is why this is
 # guarded rather than treated as a nicety: the check itself is organisational,
 # so the record of a change having happened is the part that survives somebody
-# working around it. `_mux-partition-security.md` carries the open half of
-# this (the log is the agent's own file, so it can erase its own tracks).
--     mux_log agent "$_clsess $_mk $_was -> $_mv via class"
+# working around it. mux.log is the agent's own file, so a relaxation is also
+# copied to the system log (mux_audit), which the agent cannot rewrite.
+-     "$_cllog" agent "$_clsess $_mk $_was -> $_mv via class"
 +     :
 m the transition was not logged
 
@@ -3624,14 +3624,14 @@ m hum-wait-idle-rc
 = prune-eats-the-sidecars
 f libexec/mux-agent-state-render
 t mux-strip
--     case $f in *.beat|*.hum|*.ask) continue ;; esac
+-     case $f in *.beat|*.hum|*.ask|*.why|*.sent) continue ;; esac
 +     case $f in zzzz) continue ;; esac
 m live background work must draw
 
 = prune-orphans-the-sidecars
 f libexec/mux-agent-state-render
 t mux-strip
--     rm -f "$f" "$f.beat" "$f.hum" "$f.ask"
+-     rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent"
 +     rm -f "$f"
 m sidecar was left behind
 
@@ -5435,7 +5435,7 @@ m peers-class-from-mode
 = agent-send-from-signs-the-text
 f libexec/mux-agent
 t mux-agent
--     _stext="[from ${_rp:-global}::$_sfs $_sfw via mux agent send] $_stext"
+-     _stext="[from $_sfaddr via mux agent send] $_stext"
 +     :
 m from-text
 
@@ -5620,3 +5620,124 @@ t mux-agent
 -   if [ -z "$_cxown" ]; then
 +   if :; then
 m a pane on the work server was refused its own
+
+# --- delivery (mux-deliver_lib): a message never lands on a turn or a draft -
+= deliver-stashes-blind
+f lib/mux-deliver_lib
+t mux-agent-deliver
+# The stash key on an EMPTY box POPS the old stash into the message.
+-   if [ "$MUX_DLV_BOX" = text ]; then
++   if true; then
+m still holds text after C-s
+
+= deliver-merges-without-a-stash-key
+f lib/mux-deliver_lib
+t mux-agent-deliver
+-     if [ -z "$_dsk" ]; then
++     if false; then
+m nostash-why
+
+= deliver-box-ignores-continuation
+f lib/mux-deliver_lib
+t mux-agent-deliver
+-     st == 1 { body = body bare(l) }
++     st == 1 { }
+m box-continuation
+
+= deliver-box-counts-the-padding
+f lib/mux-deliver_lib
+t mux-agent-deliver
+-     function bare(s) { gsub("\302\240", "", s); gsub(/[ \t]/, "", s)
++     function bare(s) { gsub(/[ \t]/, "", s)
+m box-empty
+
+= send-types-into-a-working-turn
+f libexec/mux-agent
+t mux-agent
+-         [ "$_snow" -eq 1 ] || { _send_queue; return 0; } ;;
++         ;;
+m q-status
+
+= send-now-ignored
+f libexec/mux-agent
+t mux-agent
+-       --now)           _snow=1; shift ;;
++       --now)           shift ;;
+m send-ok
+
+= flush-ignores-a-human-session
+f libexec/mux-agent-flush
+t mux-agent-deliver
+- if [ "$_class" = human ]; then
++ if false; then
+m human-held
+
+= flush-sends-mid-turn
+f libexec/mux-agent-flush
+t mux-agent-deliver
+- [ "$_st" = idle ] || exit "$MUX_EC_OK"
++ :
+m working-held
+
+= emit-never-flushes
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+- if [ "$state" = idle ] && [ -r "$_lib/mux-deliver_lib" ]; then
++ if false; then
+m the idle started no flush
+
+= emit-claims-a-stale-send
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+-     if [ "$(($(date +%s) - _vt))" -le 15 ]; then _via=send
++     if [ "$(($(date +%s) - _vt))" -ge 0 ]; then _via=send
+m why-stale
+
+= emit-claims-on-a-turn-end
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+-   if [ "$state" = working ] && [ -f "$file.sent" ]; then
++   if [ -f "$file.sent" ]; then
+m a turn END claimed the send mark
+
+= interrupt-an-idle-agent
+f libexec/mux-agent
+t mux-agent
+-       working) ;;
++       *) ;;
+m int-idle-reason
+
+= interrupt-without-a-key
+f libexec/mux-agent
+t mux-agent
+-     [ -n "$_ikey" ] || _irefuse no-key "$_inok"
++     :
+m int-nokey
+
+= announce-drops-the-cause
+f lib/mux-agent-announce_lib
+t mux-announce
+-     if [ -n "${_gpane:-}" ] && [ -f "$_gd/${_gpane#%}.why" ]; then
++     if false; then
+m the cause was not carried
+
+= audit-ignores-none
+f lib/mux-log_lib
+t mux-audit
+-   [ "$_ma_c" != none ] || return 0
++   :
+m MUX_AUDIT=none still called logger
+
+= audit-wrong-priority
+f lib/mux-log_lib
+t mux-audit
+-   "$_ma_c" -t mux -p user.notice "$_ma_m" </dev/null >/dev/null 2>&1 || true
++   "$_ma_c" -t mux "$_ma_m" </dev/null >/dev/null 2>&1 || true
+m logger was not called as
+
+= agent-under-skips-the-pane-itself
+f lib/mux-agentfile_lib
+t mux-agent-deliver
+-   [ -z "$_auh" ] || { printf '%s' "$_auh"; return 0; }
++   :
+m agent-is-the-pane

@@ -168,6 +168,20 @@ _spart=global
   || fail "a partition outside the requested scope announced"
 _spart=
 
+# --- THE CAUSE RIDES ALONG -----------------------------------------------
+# The `.why` beside the pane's record (mux-agent-state-emit) says which event
+# made the transition and whether a mux send started the turn. Absent, every
+# field is null rather than missing, so a reader need not tell the two apart.
+_o=$(ann 'global working api' 'global idle api')
+case $_o in *'"event":null,"via":null,"from":null'*) ;;
+*) fail "no .why should answer null causes: [$_o]" ;; esac
+printf 'Stop send\nglobal::peer @2\n' \
+  >"$XDG_RUNTIME_DIR/mux/agent-state/global/1.why"
+_o=$(ann 'global working api' 'global idle api')
+case $_o in *'"event":"Stop","via":"send","from":"global::peer @2"'*) ;;
+*) fail "the cause was not carried from .why: [$_o]" ;; esac
+rm -f "$XDG_RUNTIME_DIR/mux/agent-state/global/1.why"
+
 # --- AND A RECORD WHOSE PANE HAS GONE STILL ANNOUNCES ---------------------
 # The transition is real and nothing can be asked about where it happened, so
 # it is announced: failing toward the human is the direction that cannot

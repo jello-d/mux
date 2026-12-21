@@ -282,6 +282,12 @@ chmod 700 "$XDG_RUNTIME_DIR"
 MUX_STATE=$T/state
 export MUX_STATE
 mkdir -p "$MUX_STATE"
+
+# THE AUDIT COPY GOES TO THE SYSTEM LOG (mux_audit), which no scratch
+# directory contains: a test exercising an override would write to the real
+# journal. Off here; test/mux-audit.t drives the default path with a stub.
+MUX_AUDIT=none
+export MUX_AUDIT
 _name=${_name:-$(basename -- "$0")}
 # MUX_T_SAID records that a verdict was reached, so a test with an EXIT trap
 # can tell "I already reported" from "I died silently". Under `set -e` any

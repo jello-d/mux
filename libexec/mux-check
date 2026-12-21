@@ -57,6 +57,18 @@ warn() { printf '  %s[WARN]%s %s\n'   "$_Y" "$_O" "$*"; }
 if command -v tmux >/dev/null 2>&1; then ok "tmux present"
 else bad "tmux not found (mux's one runtime dependency)"; fi
 
+# 1a. the AUDIT copy's command (mux_audit, `logger` unless MUX_AUDIT says
+# otherwise). A WARN: mux keeps working and keeps mux.log, it is only the
+# system-log copy of an override or a refused crossing that goes missing.
+_aud=${MUX_AUDIT:-logger}
+if [ "$_aud" = none ]; then
+  warn "audit copy off (MUX_AUDIT=none): overrides are in mux.log only"
+elif command -v "$_aud" >/dev/null 2>&1; then
+  ok "audit copy goes to the system log ($_aud)"
+else
+  warn "$_aud not found: overrides and refused crossings reach mux.log only"
+fi
+
 # 1b. mux ITSELF on PATH. share/mux.tmux carries no paths on purpose (it
 # reaches every helper as `mux <verb>`), so a mux that is not on PATH breaks
 # every key binding and every status-bar tick, while `mux check` run by its own

@@ -101,6 +101,8 @@ case "$*" in
 # rather than the row.
 # --from SIGNS with the sender's session and window id. FROMID answers it;
 # BEFORE the self arm, which this format would also match.
+# The agent in a pane is found by its PROCESS under the pane's pid.
+*display-message*'#{pane_pid}'*) printf '%s\n' "${PANEPID:-}" ;;
 *display-message*'#{session_name}'?'#{window_id}')
   printf '%s\n' "${FROMID:-}" ;;
 *display-message*session_name*)
@@ -112,6 +114,10 @@ case "$*" in
 *capture-pane*)
   printf 'CAPTURED %s\n' "$*" >>"$CAPLOG"
   printf 'line one\nhe said "hi" \\ there\n' ;;
+# `queue` names each queued pane's session and window, server-wide.
+*list-panes*-a*'#{pane_id}'?'#{session_name}'?'#{window_name}')
+  awk -F'\t' -v k="$_sock" '$5 == k { print $4 "\t" $1 "\t" $3 }' \
+    "${PANESFILE:-/dev/null}" ;;
 # TWO list-panes QUESTIONS NOW, SO TWO ARMS, which is this stub's own rule.
 # `-a` is SERVER-WIDE (peers asks the class of every pane); `-s` is
 # SESSION-SCOPED, and that is how the window resolver gets membership from
@@ -212,6 +218,7 @@ run() {   # <args...> -> stdout in $OUT, exit in $RC
     NEWWID="${NEWWID:-@3}" CLIENTSFILE="${CLIENTSFILE:-/dev/null}" \
     SESSFILE="${SESSFILE:-}" MODE="${MODE:-}" FROMID="${FROMID:-}" \
     TMUX_PANE="${TMUX_PANE:-}" MUX_SEND_POLICY_FILE="$T/etc/send-policy" \
+    PANEPID="${PANEPID:-}" \
     ${CALLER_TMUX:+TMUX="$CALLER_TMUX"} \
     "$HERE/bin/mux" agent "$@" 2>"$T/err") || RC=$?
 }
@@ -656,15 +663,17 @@ unseal_pol() { chmod 0755 "$T/etc" 2>/dev/null || true
   chmod 0644 "$T/etc/send-policy" 2>/dev/null || true; }
 t_trap 'chmod 0755 "$T/etc" 2>/dev/null || true'
 
-# `bravo` is WORKING, which needs no override: a turn that is running buffers
-# the text and picks it up when it ends. That is the natural "queue the next
-# instruction" case, and refusing it would make every caller poll for idle.
+# `bravo` is WORKING, which needs no override. --now types it in mid-turn,
+# which is the path the paste mechanics below are about; the default for a
+# working target is the queue, asserted after them.
 : >"$CAPLOG"
-run send bravo 'hello there'
+run send bravo 'hello there' --now
 eq send-rc "$RC" 0
 eq send-ok "$(jq 'd["status"]')" ok
 eq send-pane "$(jq 'd["pane"]')" %2
 eq send-bytes "$(jq 'd["bytes"]')" 11
+eq send-delivery "$(jq 'd["delivery"]')" submitted
+eq send-no-id "$(jq 'd["id"]')" None
 
 # BRACKETED PASTE, so the TUI sees pasted text rather than a stream of
 # keystrokes. Anything multi-line would otherwise submit its first line alone
@@ -751,7 +760,8 @@ eq agent-in-human-rc "$RC" 0
 # --- --from: mux signs the text with the SENDER's address -----------------
 : >"$CAPLOG"; : >"$CAPLOG.buf"
 _fid=$(printf 'alpha\t@9')
-FROMID=$_fid TMUX_PANE=%9 run send bravo 'hi' --from; unset FROMID TMUX_PANE
+FROMID=$_fid TMUX_PANE=%9 run send bravo 'hi' --from --now
+unset FROMID TMUX_PANE
 eq from-rc "$RC" 0
 eq from-text "$(cat "$CAPLOG.buf")" \
   '[from global::alpha @9 via mux agent send] hi'
@@ -765,6 +775,81 @@ eq from-nopane-nopaste "$(cat "$CAPLOG.buf")" ''
 FROMID= TMUX_PANE=%999 run send bravo 'hi' --from; unset FROMID TMUX_PANE
 eq from-badpane-rc "$RC" 1
 eq from-badpane-msg "$(jq '"not a pane" in d["message"]')" True
+
+# --- a WORKING target is QUEUED, not typed into -------------------------
+# A message landing mid-turn redirects work already under way, so by default
+# it waits for the turn's end (mux-agent-flush, started by the next idle).
+: >"$CAPLOG"; : >"$CAPLOG.buf"
+FROMID=$_fid TMUX_PANE=%9 run send bravo 'later please' --from
+unset FROMID TMUX_PANE
+eq q-rc "$RC" 0
+eq q-status "$(jq 'd["status"]')" queued
+eq q-delivery "$(jq 'd["delivery"]')" queued
+_qid=$(jq 'd["id"]')
+case $_qid in 2-[0-9]*) ;; *) fail "a queued send answered id [$_qid]" ;; esac
+grep -q 'paste-buffer' "$CAPLOG" \
+  && fail "a queued send typed into the pane: $(cat "$CAPLOG")"
+_qf=$XDG_RUNTIME_DIR/mux/send-queue/global/2/${_qid#2-}
+[ -f "$_qf" ] || fail "no queue entry at $_qf"
+eq q-file-from "$(sed -n '1s/^[0-9]* //p' "$_qf")" 'global::alpha @9'
+eq q-file-text "$(sed 1d "$_qf")" \
+  '[from global::alpha @9 via mux agent send] later please'
+run queue bravo
+eq ql-rc "$RC" 0
+eq ql-has "$(jq '[q["id"] for q in d["queued"]].count("'"$_qid"'")')" 1
+_qsel='[q for q in d["queued"] if q["id"]=="'"$_qid"'"][0]'
+eq ql-from "$(jq "$_qsel"'["from"]')" 'global::alpha @9'
+eq ql-session "$(jq 'd["queued"][0]["session"]')" bravo
+eq ql-pane "$(jq 'd["queued"][0]["pane"]')" %2
+run queue alpha
+eq ql-other "$(jq 'len(d["queued"])')" 0
+run queue --drop "$_qid"
+eq qd-rc "$RC" 0
+eq qd-dropped "$(jq 'd["dropped"]')" "$_qid"
+[ ! -e "$_qf" ] || fail "--drop left the entry: $_qf"
+run queue --drop 2-999
+eq qd-unknown-rc "$RC" 3
+run queue --drop junk
+eq qd-junk-rc "$RC" 2
+
+# --- interrupt: the agent's own key, for a running turn only -------------
+# No agent found under the pane: nothing declares the key, so refused.
+: >"$CAPLOG"
+run interrupt bravo
+eq int-nokey-rc "$RC" 1
+eq int-nokey-reason "$(jq 'd["reason"]')" no-key
+# An idle agent has no turn to stop.
+run interrupt ahead
+eq int-idle-rc "$RC" 1
+eq int-idle-reason "$(jq 'd["reason"]')" not-working
+# A human session refuses before anything else is asked.
+MODE=none run interrupt bravo; unset MODE
+eq int-human-reason "$(jq 'd["reason"]')" human
+run interrupt bravo 'extra'
+eq int-text-rc "$RC" 2
+run interrupt bravo --now
+eq int-flag-rc "$RC" 2
+# Never across a partition: the same structural gate as send.
+WATCHED=global run interrupt wsess --partition work; unset WATCHED
+eq int-cross-reason "$(jq 'd["reason"]')" cross-partition
+# A process the scan names `claude` under the pane: Escape is pressed.
+printf '#!/bin/sh\nwhile :; do sleep 1; done\n' >"$T/bin/claude"
+chmod +x "$T/bin/claude"
+( exec "$T/bin/claude" ) &
+_IAP=$!
+# ONE trap, so it carries the policy directory's cleanup set above too.
+t_trap "chmod 0755 '$T/etc' 2>/dev/null || true; kill $_IAP 2>/dev/null || true"
+: >"$CAPLOG"
+PANEPID=$$ run interrupt bravo; unset PANEPID
+kill "$_IAP" 2>/dev/null || true
+t_trap 'chmod 0755 "$T/etc" 2>/dev/null || true'
+eq int-rc "$RC" 0
+eq int-agent "$(jq 'd["agent"]')" claude
+eq int-keys "$(jq 'd["keys"]')" Escape
+grep -q 'send-keys -t %2 Escape' "$CAPLOG" \
+  || fail "interrupt did not press Escape in %2: $(cat "$CAPLOG")"
+grep -q 'interrupt\[.*bravo' "$T/log" \
+  || fail "the interrupt was not logged: $(cat "$T/log")"
 
 # --- an AGENT-CONTROLLED pane, with no policy -----------------------------
 # The class alone is not permission either. Both halves are required.
@@ -832,7 +917,10 @@ eq unk-granted-rc "$RC" 0
 # --- every send that lands is LOGGED --------------------------------------
 # A send is a mutation, and the one mux makes on another agent's behalf. It is
 # also the audit trail the layer above would otherwise have to build.
-grep -q 'send\[' "$T/log" 2>/dev/null \
+# THE PLAIN SEND'S OWN LINE: queue drops and overrides log under `send` too,
+# so a bare `send[` would be satisfied by them.
+grep -q 'send\[[0-9]*\] bravo (global/main) hybrid working 11 bytes submitted' \
+  "$T/log" 2>/dev/null \
   || fail "a send was not logged: [$(cat "$T/log" 2>/dev/null)]"
 grep -q 'odd' "$T/log" || fail "the log did not name the session"
 unseal_pol

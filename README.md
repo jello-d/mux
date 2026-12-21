@@ -806,6 +806,18 @@ mux agent send api 'run the integration suite'
 mux agent send api --window @7 'rerun the failing case'
 ```
 
+**A message never lands on top of a turn or a draft.** Sent to a `working`
+agent it is QUEUED (`"status":"queued"`, with an `id`) and typed in when that
+turn ends, one per turn; `--now` types it mid-turn, `mux agent queue` lists
+what is waiting and `--drop ID` takes one back. Sent while a human is halfway
+through typing, mux sets the draft aside with the agent's own stash key,
+sends the message alone, and the agent restores the draft. The keys and the
+shape of the input box are DATA in the agent's definition
+(`share/agents/claude.agent`), so mux core names no agent and another CLI
+teaches it by shipping lines. `mux agent interrupt` stops a working turn
+with the agent's own key. Each stream announcement says which event caused
+it and, when a mux send started the turn, who sent it.
+
 A supervised session has one window per worker, so `--window` names one, by
 the `window_id` `peers` reports or by the window's name. An **index is not
 accepted**: it is a recyclable slot, so acting on a remembered one types into
@@ -854,7 +866,10 @@ into either of the others is wrong in one direction or the other.
 The guard is organisational, not a sandbox, and says so: mux runs as the agent's
 own user, so any mark it reads is one the agent could rewrite. What it buys is
 that the dangerous thing stops being the easy thing, the default sits outside
-the agent's reach, and a bypass leaves mux's audit log.
+the agent's reach, and a bypass leaves mux's audit log. An override taken, a
+refused crossing, an interrupt or a pane relaxed toward agents is also copied
+to the system log (`logger -t mux`), which an agent running as you cannot
+rewrite.
 
 **mux ships the instructions.** `mux skill` prints the agent-facing document
 that

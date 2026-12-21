@@ -92,7 +92,7 @@ even contract 1
 undo-pane contract 1
 mode contract 1
 unknown-name contract 1
-agent contract 10
+agent contract 11
 window contract 1
 skill contract 2
 setup contract 1
@@ -102,6 +102,7 @@ update-env contract 1
 attach-only contract 1
 latch-fallback none
 agent-emit internal
+agent-flush internal
 agent-render internal
 landing internal
 click internal

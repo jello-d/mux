@@ -83,6 +83,14 @@ mux_agent_dir() {
   printf '%s' "$_ad"
 }
 
+# mux_agent_queue_root NS -> where that namespace's queued sends live
+# (mux-deliver_lib): beside the agent state, never inside it, since every
+# reader of the state directory parses each entry as a record.
+mux_agent_queue_root() {   # [<ns>]
+  _aqd=$(mux_agent_dir "${1:-}")
+  printf '%s/send-queue/%s' "${_aqd%/agent-state/*}" "${_aqd##*/}"
+}
+
 # Numeric urgency of a state, so the worst live agent in a session wins.
 mux_agent_rank() {
   case $1 in

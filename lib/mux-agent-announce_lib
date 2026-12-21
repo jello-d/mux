@@ -77,6 +77,11 @@ mux_announce_gate() {
 # did not end on that edge. Every turn that left background work would lose
 # its banner. The turn ends at working -> {idle,humming}; the later
 # humming -> idle is the JOB finishing, which is not news.
+# _ann_opt WORD -> WORD as a JSON string, or null for nothing or `-`.
+_ann_opt() {
+  case ${1:-} in ''|-) printf null ;; *) mux_json_str "$1" ;; esac
+}
+
 mux_announce_lines() {
   _aold=$1
   printf '%s\n' "$2" | while IFS=' ' read -r _ap _ast _asn; do
@@ -96,9 +101,19 @@ EOF
     [ "$_aprev" = working ] || continue
     mux_announce_gate "$_ap" "$_asn" || continue
     case $_ast in blocked) _akind=blocked ;; *) _akind=finished ;; esac
+    # THE CAUSE, from the pane's `.why` (mux-agent-state-emit): the event
+    # that made this transition, and who started the turn when a mux send
+    # did. The gate above found the pane; no pane, no cause (null).
+    _aev= _avia= _afrom=
+    if [ -n "${_gpane:-}" ] && [ -f "$_gd/${_gpane#%}.why" ]; then
+      { read -r _aev _avia; read -r _afrom; } 2>/dev/null \
+        <"$_gd/${_gpane#%}.why" || true
+    fi
     printf '{"status":"ok","announce":{"partition":%s,"session":%s,' \
       "$(mux_json_str "$_ap")" "$(mux_json_str "$_asn")"
-    printf '"kind":%s}}\n' "$(mux_json_str "$_akind")"
+    printf '"kind":%s,"event":%s,"via":%s,"from":%s}}\n' \
+      "$(mux_json_str "$_akind")" "$(_ann_opt "$_aev")" \
+      "$(_ann_opt "$_avia")" "$(_ann_opt "$_afrom")"
   done
 }
 

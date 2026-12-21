@@ -222,6 +222,7 @@ case ${1:-} in
   status-banner) shift; exec "$LIBEXEC/mux-status-banner" "$@" ;;
   agent-render)  shift; exec "$LIBEXEC/mux-agent-state-render" "$@" ;;
   agent-emit)    shift; exec "$LIBEXEC/mux-agent-state-emit" "$@" ;;
+  agent-flush)   shift; exec "$LIBEXEC/mux-agent-flush" "$@" ;;
   agent-summary) shift; exec "$LIBEXEC/mux-agent-state-summary" "$@" ;;
   agent-list) shift; exec "$LIBEXEC/mux-agent-state-list" "$@" ;;
   themes)        shift; exec "$LIBEXEC/mux-themes" "$@" ;;
@@ -959,7 +960,11 @@ _mode_set() {   # <session> <mode> -> set the live option, then the record
   mux_mode_record "$1" "$2" "$part" || {
     echo "mux: $1 is $2 now, but the record could not be written, so a" \
       "rebuilt $1 would not get it back" >&2; return 1; }
-  mux_log mode "$1 ($part) -> $2"
+  # AUDITED toward hybrid (mux_audit), the direction that grants agents a
+  # way in; toward the human is only logged.
+  if [ "$2" = hybrid ]; then mux_audit mode "$1 ($part) -> $2"
+  else mux_log mode "$1 ($part) -> $2"
+  fi
 }
 # _mode_live SESSION -> its mode: the live option (`human` when unset), or
 # for a session that is not running, the mode a rebuild would give it.
