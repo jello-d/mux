@@ -54,7 +54,7 @@ D=$T/state
 mkdir -p "$D"
 
 worst() {   # <state for pane 1> <state for pane 2> -> the winning state
-  rm -f "$D"/*
+  rm -f "${D:?}"/*
   agent_rec "$D/1" "$1" %1 100 sess
   agent_rec "$D/2" "$2" %2 200 sess
   # Word splitting is the POINT: the function returns "STATE EPOCH" as one
@@ -81,7 +81,7 @@ done
 # turn, so a winner carrying the loser's timestamp would make a fresh record
 # look hours old, or an old one look fresh. Asserted apart from the state,
 # because the state can be right while the epoch comes from the other pane.
-rm -f "$D"/*
+rm -f "${D:?}"/*
 agent_rec "$D/1" idle    %1 111 sess
 agent_rec "$D/2" blocked %2 222 sess
 # shellcheck disable=SC2046   # splitting "STATE EPOCH" is the assertion
@@ -92,7 +92,7 @@ set -- $(mux_agent_state "$D" sess)
 # --- a session with no tracked agent is not an error -----------------------
 # The picker draws every session, most of which have no agent at all, so this
 # is the common path rather than an edge case.
-rm -f "$D"/*
+rm -f "${D:?}"/*
 agent_rec "$D/1" blocked %1 100 other
 case "$(mux_agent_state "$D" sess)" in
   ' ') ;;
@@ -116,7 +116,7 @@ for _s in blocked working idle '' frobnicating; do
 done
 
 # --- the session enumerator: distinct, and whole names ---------------------
-rm -f "$D"/*
+rm -f "${D:?}"/*
 agent_rec "$D/1" blocked %1 100 'my project'
 agent_rec "$D/2" idle    %2 200 'my project'
 agent_rec "$D/3" idle    %3 300 zulu
@@ -186,11 +186,11 @@ never make: a session that looks busy is one you leave alone"
 # when a background job ends (the agent is idle and may wait for hours), so a
 # stored word would be stale with nothing to correct it, which is the mirror
 # of the bug this fixes.
-rm -f "$D"/*
+rm -f "${D:?}"/*
 agent_rec "$D/1" idle %1 100 sess
 [ "$(worst idle idle)" = idle ] || fail "precondition: a plain idle record"
 
-rm -f "$D"/*
+rm -f "${D:?}"/*
 agent_rec "$D/1" idle %1 100 sess
 sleep 30 & _job=$!
 printf '%s\n' "$_job" >"$D/1.hum"
@@ -220,7 +220,7 @@ humming, so the mark would never clear once written"
 
 # AND ONLY OVER idle. Over `working` it is noise and over `blocked` a human is
 # needed either way, so a sidecar must not change those at all.
-rm -f "$D"/*
+rm -f "${D:?}"/*
 agent_rec "$D/1" working %1 100 sess
 sleep 30 & _job2=$!
 printf '%s\n' "$_job2" >"$D/1.hum"
@@ -229,6 +229,6 @@ set -- $(mux_agent_state "$D" sess)
 [ "${1:-}" = working ] || fail "a sidecar promoted a WORKING record to
 humming, which would hide a turn in progress behind a weaker state"
 kill "$_job2" 2>/dev/null; wait "$_job2" 2>/dev/null || true
-rm -f "$D"/*
+rm -f "${D:?}"/*
 
 pass

@@ -41,10 +41,13 @@ creambox    fg=colour230,bg=#5f3a1a
 cubebox     fg=colour231,bg=colour24
 zerobox     fg=colour016,bg=colour109
 padbox      fg=colour231,bg=colour024
+dupbox      fg=colour231,fg=colour16,bg=colour24
 EOF
 eq greyscale  "$(hc greybox)"  "#d0d0d0 #303030"
 eq literal-bg "$(hc creambox)" "#ffffd7 #5f3a1a"
 eq cube       "$(hc cubebox)"  "#ffffff #005f87"
+# The FIRST of a repeated key wins, as it always has.
+eq duplicate-fg "$(hc dupbox)"  "#ffffff #005f87"
 # A LEADING ZERO IS NOT OCTAL HERE, and proving that takes care. `$((016))` IS
 # 14 in dash, sh and bash (measured, not assumed), while `[ 016 -ge 16 ]` is
 # true, so a padded colour sails past the range check and then does arithmetic

@@ -508,6 +508,20 @@ t mux-host-color
 +   :
 m refuses: got
 
+= hostcolor-fg-reads-bg
+f lib/mux-hosts_lib
+t mux-host-color
+-       (fg=*) [ -n "$_hf" ] || _hf=${_hkv#fg=} ;;
++       (bg=*) [ -n "$_hf" ] || _hf=${_hkv#bg=} ;;
+m greyscale: got
+
+= hostcolor-last-fg-wins
+f lib/mux-hosts_lib
+t mux-host-color
+-       (fg=*) [ -n "$_hf" ] || _hf=${_hkv#fg=} ;;
++       (fg=*) _hf=${_hkv#fg=} ;;
+m duplicate-fg
+
 = indicator-unknown-verb-installs
 f desktop-notifier/setup.sh
 t mux-desktop-notifier-setup

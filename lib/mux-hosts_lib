@@ -31,7 +31,7 @@ mux_host_style() {      # [host]
   _hostsf=$MUX_DIR/hosts
   if [ -r "$_hostsf" ]; then
     _hstyle=$(mux_conf_clean <"$_hostsf" \
-      | awk -v h="$_hsn" '$1==h{print $2; exit}')
+      | awk -v h="$_hsn" '$1==h && !f{print $2; f=1}')
   fi
   if [ -z "$_hstyle" ]; then
     _hn=$(printf '%s' "$_hsn" | cksum \
@@ -116,11 +116,22 @@ _mux_cube() {           # <0-5>
 # Nothing rather than half an answer: a caller drawing ink with no fill, or a
 # fill with no ink, produces something worse than not drawing at all.
 mux_host_hex() {        # [host]
+  # NO PIPE INTO A READER THAT QUITS EARLY. Where SIGPIPE is ignored (CI
+  # runners, systemd units) the writer outlives `exit` and prints "write
+  # error: Broken pipe" into the caller's output; CI caught `tr` doing it.
   _hs=$(mux_host_style "${1:-}")
-  _hf=$(printf '%s' "$_hs" | tr ',' '\n' \
-    | awk -F= '$1=="fg"{print $2; exit}')
-  _hb=$(printf '%s' "$_hs" | tr ',' '\n' \
-    | awk -F= '$1=="bg"{print $2; exit}')
+  _hf= _hb= _hifs=$IFS _hnoglob=0
+  case $- in (*f*) _hnoglob=1 ;; esac
+  set -f
+  IFS=,
+  for _hkv in $_hs; do
+    case $_hkv in
+      (fg=*) [ -n "$_hf" ] || _hf=${_hkv#fg=} ;;
+      (bg=*) [ -n "$_hb" ] || _hb=${_hkv#bg=} ;;
+    esac
+  done
+  IFS=$_hifs
+  [ "$_hnoglob" = 1 ] || set +f
   _hfh=$(_mux_hex "$_hf")
   _hbh=$(_mux_hex "$_hb")
   [ -n "$_hfh" ] && [ -n "$_hbh" ] || return 0
