@@ -96,11 +96,15 @@ esac
 # NAMING YOUR OWN PARTITION IS NOT A CROSSING, which is the case that must
 # still work: a fully-qualified address is what an orchestrator composes, and
 # refusing it because a partition was merely SPELLED would break the spelling
-# `peers` hands back. So the context is made to answer `work` here.
+# `peers` hands back. So the context is made to answer `work` here, and the
+# pane sits on the work server: the caller's own socket outranks the hook
+# (mux_ctx_crossing), so a fixture whose $TMUX said `global` while its hook
+# said `work` described a pane that cannot exist.
 printf 'label work\n' >"$T/conf/partitions/work.partition"
 printf 'context-command ctx\n' >"$T/conf/config"
 printf '#!/bin/sh\nprintf work\n' >"$T/conf/ctx"
 chmod +x "$T/conf/ctx"
+FAKE_TMUX=$T/work,1,0
 win 'work::proj:build'
 [ "$RC" = 0 ] || fail "naming one's OWN partition was refused as a crossing,
 which would break the fully-qualified spelling peers hands back: $OUT"
@@ -124,6 +128,7 @@ esac
 case "$(logged)" in
   *new-window*) fail "it opened the window anyway: $(logged)" ;;
 esac
+unset FAKE_TMUX
 rm -f "$T/conf/config" "$T/conf/ctx"
 
 # --- A PARTITION WITHOUT A SESSION IS REFUSED, WITH THE REMEDY ----------

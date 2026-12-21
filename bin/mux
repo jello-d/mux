@@ -301,8 +301,9 @@ _astate_lib=$MUX_LIB/mux-agent-state_lib
 if [ -r "$_astate_lib" ]; then . "$_astate_lib"; _have_astate=1; fi
 
 # The CONTEXT seam: mux core knows no particular notion of "context" (a
-# work/personal split, a namespace, a git host, ...). mux-context_lib asks an
-# optional $MUX_DIR/context hook and falls back to a single default context.
+# work/personal split, a namespace, a git host, ...). mux-context_lib runs the
+# optional `context-command` config key as `COMMAND PID` and falls back to the
+# `global` partition when none is set.
 # Core, so sourced unconditionally; a stub keeps every consumer working if the
 # lib is missing (default socket, side `default`, all layouts shared, no socks).
 _ctx_lib=$MUX_LIB/mux-context_lib

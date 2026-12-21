@@ -212,6 +212,7 @@ run() {   # <args...> -> stdout in $OUT, exit in $RC
     NEWWID="${NEWWID:-@3}" CLIENTSFILE="${CLIENTSFILE:-/dev/null}" \
     SESSFILE="${SESSFILE:-}" MODE="${MODE:-}" FROMID="${FROMID:-}" \
     TMUX_PANE="${TMUX_PANE:-}" MUX_SEND_POLICY_FILE="$T/etc/send-policy" \
+    ${CALLER_TMUX:+TMUX="$CALLER_TMUX"} \
     "$HERE/bin/mux" agent "$@" 2>"$T/err") || RC=$?
 }
 
@@ -1053,6 +1054,39 @@ run open wsess --partition work --name w
 eq "open-cross" "$(jq 'd["status"]')" refused
 eq "open-cross-reason" "$(jq 'd["reason"]')" cross-partition
 eq "open-cross-override" "$(jq 'd["override"]')" none
+
+# --- THE CALLER'S SIDE IS ITS OWN SOCKET, when it names a partition --------
+# The context command answers for the PROCESS; a pane's $TMUX says which
+# server it is actually on. They disagree for a pane on a non-default -L
+# server while the hook answers `global`, and believing the hook refused
+# that pane's own partition and opened the baseline to it.
+# CALLER_TMUX is restored, not unset, for the CAPLOG reason above.
+CALLER_TMUX=$T/sock/work,1,0
+run open wsess --partition work --name w
+case $(jq 'd.get("reason")') in
+  cross-partition) fail "a pane on the work server was refused its own
+partition: $OUT" ;;
+esac
+CLASS=agent run send bravo 'should not land'; unset CLASS
+eq "tmux-side-cross-rc" "$RC" 1
+eq "tmux-side-cross" "$(jq 'd["reason"]')" cross-partition
+# A SOCKET THAT IS NOT A PARTITION says nothing (plain tmux's `default`,
+# the demo's `mux.demo`): the hook decides, exactly as before.
+CALLER_TMUX=$T/sock/default,1,0
+CLASS=agent run send bravo 'still fine'; unset CLASS
+eq "tmux-not-a-partition-rc" "$RC" 0
+# AND THE SOCKET OUTRANKS A FAILED HOOK: failing closed is for when the
+# caller's side cannot be told, and here it can.
+cp "$MUX_DIR/config" "$T/config.keep" 2>/dev/null || : >"$T/config.keep"
+printf 'context-command ccfail\n' >"$MUX_DIR/config"
+CALLER_TMUX=$T/sock/global,1,0
+CLASS=agent run send bravo 'fine'; unset CLASS
+eq "tmux-side-beats-failed-hook-rc" "$RC" 0
+CALLER_TMUX=$T/sock/default,1,0
+CLASS=agent run send bravo 'should not land'; unset CLASS
+eq "tmux-unknown-and-hook-failed" "$(jq 'd["reason"]')" cross-partition
+cp "$T/config.keep" "$MUX_DIR/config"
+CALLER_TMUX=
 
 # --- `peers` reports per WINDOW ------------------------------------------
 # vicus's R4, and the half of R8 a session-level answer cannot give: a worker

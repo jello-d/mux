@@ -349,18 +349,41 @@ mux_ctx_mine() {
 # COSTS NOTHING ON A BOX WITH NO PARTITIONS, which is most of them: no hook
 # answers `baseline` with `global`, the target resolves to `global` too, and
 # the comparison passes.
+#
+# THE CALLER'S OWN SOCKET COMES FIRST, when it names a partition mux knows (a
+# valid name with a .partition file). The hook answers for the process; a
+# pane's $TMUX says which server it is on, and for a pane on a non-default -L
+# server while the hook said `global` the hook's answer refused the pane its
+# own partition. A socket that is NOT a known partition (plain tmux's
+# `default`, the demo's `mux.demo`) says nothing, and the hook decides as
+# before. Same-uid, $TMUX is forgeable, like the hook's config; across uids
+# (enclaves) it is not reachable at all.
 mux_ctx_crossing() {    # <target partition> <action phrase>
   MUX_CTX_CROSS=
-  mux_ctx_resolve 2>/dev/null || true
-  _cxown=${MUX_CTX_PARTITION:-global}
   _cxto=${1:-global}
-  if [ "${MUX_CTX_SRC:-baseline}" = failed ]; then
-    MUX_CTX_CROSS="the context command failed, so mux cannot tell which"
-    MUX_CTX_CROSS="$MUX_CTX_CROSS partition this call is being made from"
-    return 1
+  _cxown=
+  if [ -n "${TMUX:-}" ]; then
+    _cxsk=${TMUX%%,*}; _cxsk=${_cxsk##*/}
+    _cxpf=
+    if mux_ctx_valid "$_cxsk"; then
+      _cxpf=$(_mux_ctx_file partitions "$_cxsk" .partition)
+    fi
+    [ -z "$_cxpf" ] || _cxown=$_cxsk
+  fi
+  if [ -z "$_cxown" ]; then
+    mux_ctx_resolve 2>/dev/null || true
+    _cxown=${MUX_CTX_PARTITION:-global}
+    if [ "${MUX_CTX_SRC:-baseline}" = failed ]; then
+      MUX_CTX_CROSS="the context command failed, so mux cannot tell which"
+      MUX_CTX_CROSS="$MUX_CTX_CROSS partition this call is being made from"
+      return 1
+    fi
   fi
   [ "$_cxto" = "$_cxown" ] && return 0
-  MUX_CTX_CROSS="it is in partition $_cxto and this call is from"
+  # THE BOUNDARY, NOT THE SESSION: the check runs before any server is
+  # asked, so the target may not exist (a declared partition with no server
+  # yet). Saying "it is in" claimed a session nobody had looked for.
+  MUX_CTX_CROSS="that address is in partition $_cxto and this call is from"
   MUX_CTX_CROSS="$MUX_CTX_CROSS $_cxown; mux does not $2 a partition"
   MUX_CTX_CROSS="$MUX_CTX_CROSS boundary"
   return 1

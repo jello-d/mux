@@ -411,8 +411,9 @@ unlike the case above there is no flag and no policy line that opens it:
 
 ```json
 {"status":"refused","reason":"cross-partition","override":"none",
- "message":"wsess: it is in partition work and this call is from
-            personal; mux does not type across a partition boundary"}
+ "message":"wsess: that address is in partition work and this call
+            is from personal; mux does not type across a partition
+            boundary"}
 ```
 
 You will also see it when mux cannot tell which partition *you* are in. That

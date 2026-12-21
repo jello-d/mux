@@ -2628,8 +2628,8 @@ t mux-agent
 # broke", and treating the second as the baseline would let a box whose
 # boundary mechanism is broken type anywhere. `MUX_CTX_SRC` is the
 # discriminator, and this is the call `mux resume` already makes.
--   if [ "${MUX_CTX_SRC:-baseline}" = failed ]; then
-+   if false; then
+-     if [ "${MUX_CTX_SRC:-baseline}" = failed ]; then
++     if false; then
 m ctxfail-rc
 
 = send-compares-the-partition-backwards
@@ -5599,3 +5599,24 @@ t mux-rename
 -   $1 == o {
 +   index($1, o) == 1 {
 m the row rename hit the wrong row
+
+= crossing-ignores-own-socket
+f lib/mux-context_lib
+t mux-agent
+-     [ -z "$_cxpf" ] || _cxown=$_cxsk
++     :
+m a pane on the work server was refused its own
+
+= crossing-trusts-any-socket
+f lib/mux-context_lib
+t mux-agent
+-       _cxpf=$(_mux_ctx_file partitions "$_cxsk" .partition)
++       _cxpf=any
+m tmux-not-a-partition-rc
+
+= crossing-hook-overrides-socket
+f lib/mux-context_lib
+t mux-agent
+-   if [ -z "$_cxown" ]; then
++   if :; then
+m a pane on the work server was refused its own
