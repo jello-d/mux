@@ -103,7 +103,11 @@ mux_dlv_box() {   # <sock> <pane> <agent>
   _dbe=$(mux_agent_def "$3" input-end)
   _dbc=$(tmux -L "$1" capture-pane -p -e -t "$2" 2>/dev/null) \
     || { printf unknown; return 0; }
-  printf '%s\n' "$_dbc" | awk -v m="$_dbm" -v e="$_dbe" "$_MUX_DLV_BOX_AWK"
+  # BYTES, NOT CHARACTERS (LC_ALL=C): the walk steps one cell at a time and
+  # the markers are multibyte. Measured on macOS awk in a UTF-8 locale: it
+  # split a character mid-way and died on the invalid string.
+  printf '%s\n' "$_dbc" \
+    | LC_ALL=C awk -v m="$_dbm" -v e="$_dbe" "$_MUX_DLV_BOX_AWK"
 }
 
 # mux_dlv_keys SOCK PANE KEYS -> press KEYS (tmux key names, as words).
