@@ -829,9 +829,6 @@ run interrupt bravo 'extra'
 eq int-text-rc "$RC" 2
 run interrupt bravo --now
 eq int-flag-rc "$RC" 2
-# Never across a partition: the same structural gate as send.
-WATCHED=global run interrupt wsess --partition work; unset WATCHED
-eq int-cross-reason "$(jq 'd["reason"]')" cross-partition
 # A process the scan names `claude` under the pane: Escape is pressed.
 t_fake_agent claude
 ( exec "$T/bin/claude" 120 ) &
@@ -1001,6 +998,10 @@ eq "cross-reason" "$(jq 'd["reason"]')" cross-partition
 # deliberately no flag and no policy token that opens this, so a caller
 # discovering the refusal must not be told to go and ask for a grant.
 eq "cross-override" "$(jq 'd["override"]')" none
+# interrupt shares the gate, so it never crosses either. AFTER send's own
+# case, so removing the gate is caught by send's assertion first.
+WATCHED=global run interrupt wsess --partition work; unset WATCHED
+eq int-cross-reason "$(jq 'd["reason"]')" cross-partition
 
 # AND IT IS NOT MERELY REPORTED: nothing may reach the pane. Asserted on the
 # capture log rather than on the verdict, because a refusal that prints the
