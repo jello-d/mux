@@ -24,7 +24,8 @@ mkdir -p "$T/bin" "$T/conf/partitions" "$T/proj"
 # happen: the point of most cases here.
 LIVE=$T/live
 KILLED=$T/killed
-export LIVE KILLED
+CLIENTS=$T/clients
+export LIVE KILLED CLIENTS
 : >"$KILLED"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
@@ -43,6 +44,16 @@ case "$*" in
 *list-sessions*)
   [ -s "$LIVE" ] || exit 1
   cat "$LIVE" ;;
+*list-clients*)
+  _n=$*; _n=${_n#*=}; _n=${_n%% *}
+  awk -v n="$_n" '$2 == n { print $1 }' "$CLIENTS" 2>/dev/null ;;
+*switch-client*)
+  _c=$*; _c=${_c#*-c }; _c=${_c%% *}
+  _n=$*; _n=${_n##*=}
+  printf 'switch %s %s\n' "$_c" "$_n" >>"$KILLED"
+  awk -v c="$_c" -v n="$_n" '$1 == c { $2 = n } { print }' \
+    "$CLIENTS" >"$CLIENTS.t"
+  mv -f "$CLIENTS.t" "$CLIENTS" ;;
 *window_index*) printf '0\n' ;;
 *pane_id*)      printf '%%1\n' ;;
 esac
@@ -63,6 +74,7 @@ killed() { cat "$KILLED"; }
 reset()  {
   printf 'alpha\nbravo\ncharlie\n' >"$LIVE"
   : >"$KILLED"
+  : >"$CLIENTS"
   mkdir -p "$T/cache"
   printf 'alpha\t%s\nbravo\t%s\ncharlie\t%s\n' "$T/proj" "$T/proj" \
     "$T/proj" >"$T/state/sessions.global"
@@ -164,5 +176,42 @@ case $_o in
   *) fail "unhelpful refusal for an unknown name: $_o" ;;
 esac
 [ -z "$(killed)" ] || fail "an unknown name still killed something"
+
+# --- a client on the killed session MOVES before the kill ---------------
+# Left to tmux, detach-on-destroy drops the client and the human's whole mux
+# window ends. It goes to the session on the right, in tmux's order (the
+# strip's), and the switch must come BEFORE the kill: after it, the client
+# is already gone.
+reset
+printf '/dev/pts/7 bravo\n/dev/pts/8 alpha\n' >"$CLIENTS"
+_o=$(mux "" kill bravo) || fail "kill bravo with a client failed: $_o"
+[ "$(killed)" = "switch /dev/pts/7 charlie
+kill-session bravo" ] || fail "the client on bravo did not move right to
+charlie before the kill: [$(killed)]"
+[ "$(recorded)" = "alpha charlie " ] \
+  || fail "kill with a client did not forget bravo: [$(recorded)]"
+
+# The rightmost session has nothing on its right: go left instead.
+reset
+printf '/dev/pts/7 charlie\n' >"$CLIENTS"
+_o=$(mux "" kill charlie) || fail "kill charlie with a client failed: $_o"
+[ "$(killed)" = "switch /dev/pts/7 bravo
+kill-session charlie" ] || fail "the client on the rightmost session did
+not move left: [$(killed)]"
+
+# No other session: nowhere to go, so no switch, and the kill still happens.
+reset
+printf 'alpha\n' >"$LIVE"
+printf '/dev/pts/7 alpha\n' >"$CLIENTS"
+_o=$(mux "" kill alpha) || fail "killing the last session failed: $_o"
+[ "$(killed)" = "kill-session alpha" ] \
+  || fail "the last session's kill switched or skipped: [$(killed)]"
+
+# A session nobody is on: nothing moves (the other client stays put).
+reset
+printf '/dev/pts/8 alpha\n' >"$CLIENTS"
+_o=$(mux "" kill bravo) || fail "kill bravo without a client failed: $_o"
+[ "$(killed)" = "kill-session bravo" ] \
+  || fail "a kill moved a client that was not on the session: [$(killed)]"
 
 pass

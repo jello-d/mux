@@ -1161,8 +1161,30 @@ if [ "$cmd" = kill ] && [ "$all" -eq 1 ]; then cmd_kill_all; fi
 # same sentence either way. Requiring the session to be LIVE would make a
 # recorded one whose root has moved unforgettable, and `mux resume` would call
 # it unbuildable on every run with no way out but editing state by hand.
+#
+# A CLIENT ON THE DOOMED SESSION MOVES FIRST, to the session on its right in
+# tmux's order (the strip's), else the one on its left. Left to tmux, the
+# default detach-on-destroy drops the whole client, which reads as mux ending.
+# With no other session there is nowhere to go, and the client detaches.
+_kill_move_clients() {
+  _to=$(tm list-sessions -F '#{session_name}' 2>/dev/null \
+    | awk -v n="$name" '$0 == n { f = 1; next }
+        f && !r { r = $0 } !f { l = $0 }
+        END { if (r != "") print r; else if (l != "") print l }') || _to=
+  [ -n "$_to" ] || return 0
+  for _c in $(tm list-clients -t "=$name" -F '#{client_name}' 2>/dev/null)
+  do
+    tm switch-client -c "$_c" -t "=$_to" 2>/dev/null || :
+  done
+  return 0
+}
+
 cmd_kill() {
   if tm has-session -t "=$name" 2>/dev/null; then
+    _kill_move_clients
+    # A kill run from inside the session takes its own pane with it: ignore
+    # the hangup so the set still forgets the name.
+    trap '' HUP
     tm kill-session -t "=$name"
     mux_sess_drop "$name" "$part"
     echo "mux: killed $name"

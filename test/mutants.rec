@@ -103,6 +103,27 @@ t mux-kill
 +       *) ;;
 m expected an abort
 
+= kill-leaves-the-client-to-detach
+f bin/mux
+t mux-kill
+-     _kill_move_clients
++     :
+m did not move right to
+
+= kill-moves-left-before-right
+f bin/mux
+t mux-kill
+-         END { if (r != "") print r; else if (l != "") print l }') || _to=
++         END { if (l != "") print l; else if (r != "") print r }') || _to=
+m did not move right to
+
+= kill-rightmost-has-nowhere-to-go
+f bin/mux
+t mux-kill
+-         END { if (r != "") print r; else if (l != "") print l }') || _to=
++         END { if (r != "") print r }') || _to=
+m the client on the rightmost session did
+
 = rename-forgets-the-set
 f bin/mux
 t mux-rename

@@ -485,6 +485,12 @@ but it stops
 .B mux resume
 reporting it as unbuildable on every run. A name that is neither live nor
 recorded is an error.
+.IP
+A client showing the session is moved first, to the next session to its
+right in the status strip, or the one to its left when it was the last; it
+detaches only when no other session remains. Killing the session you are
+in therefore lands you on a neighbour instead of ending your terminal's
+mux.
 .SS Diagnostics and maintenance
 .TP
 .B mux why " [" \fINAME\fR ]
