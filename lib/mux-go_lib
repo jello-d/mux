@@ -48,6 +48,8 @@
 #     mux-class_lib      mux_class_valid
 #     mux-data_lib       mux_data_find
 #     mux-mode_lib       mux_mode_for
+#     mux-orch_lib       mux_orch_has  mux_orch_clear
+#     mux-log_lib        mux_log
 #     mux-profiles_lib   mux_expand_tilde  mux_fold_tilde  mux_prof_directives
 #                        mux_prof_file  mux_prof_find  mux_prof_get
 #                        mux_prof_has
@@ -467,6 +469,35 @@ _go_validate() {
   return 0
 }
 
+# AN ORCHESTRATED SESSION NEVER STARTS AN AGENT OF ITS OWN (mux-orch_lib):
+# its builds run as --no-agent, and say so. `--agent` is the human's way
+# back, so it is refused off a terminal, and it clears the mark (and the
+# bar's mark on a live session) before anything is built or attached.
+# shellcheck disable=SC2154  # caller inputs; see the header's table
+_go_orchestrated() {
+  mux_orch_has "$name" "$part" || return 0
+  if [ "$agentforce" -eq 1 ]; then
+    [ -t 0 ] || {
+      echo "mux: --agent un-orchestrates $name, a human act: run it at a" \
+        "terminal" >&2
+      exit "$MUX_EC_FAIL"; }
+    mux_orch_clear "$name" "$part" || {
+      echo "mux: could not clear the orchestrated mark on $name" >&2
+      exit "$MUX_EC_FAIL"; }
+    tm set-option -u -t "=$name:" @mux-orch 2>/dev/null || true
+    mux_log go "$name ($part) no longer orchestrated" || true
+    echo "mux: $name is no longer orchestrated" >&2
+    return 0
+  fi
+  if [ "$bare" -eq 0 ] && ! tm has-session -t "=$name" 2>/dev/null; then
+    echo "mux: $name is orchestrated (created by mux agent ensure), so" \
+      "it starts no agent; \`mux go --agent $name\` at a terminal" \
+      "starts one" >&2
+  fi
+  bare=1
+  return 0
+}
+
 # shellcheck disable=SC2154  # caller inputs; see the header's table
 _go_settle() {
   # An explicit `theme` overrides the per-mode default (cosmetic; mux-style
@@ -558,6 +589,9 @@ _go_build() {
           # in it can be sent to under a mode it was not given.
           _gmode=$(mux_mode_for "$name" "$part")
           tm set-option -t "=$name:" @mux-mode "$_gmode"
+          # AND THE BAR'S MARK for an orchestrated session (status-left).
+          ! mux_orch_has "$name" "$part" \
+            || tm set-option -t "=$name:" @mux-orch 1
           win=$(tm display-message -p -t "$name:" \
             '#{window_index}')
           firstwin=$win
@@ -714,6 +748,7 @@ _go_finish() {
 # That bug shipped in mux-args_lib for about a minute today and twice before
 # that, so the rule is mechanical now: a phase that answers nothing says so.
 mux_go() {
+  _go_orchestrated
   _go_attach_live
   _go_attach_only
   _go_pick_profile

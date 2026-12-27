@@ -232,4 +232,13 @@ mux_in rename zulu >/dev/null
 [ "$(recorded)" = "zulu " ] \
   || fail "the in-session form skipped the recorded set: [$(recorded)]"
 
+# --- an ORCHESTRATED mark follows too (mux-orch_lib), or the renamed session
+# would start the human's agent on its next build ---------------------------
+reset
+printf 'alpha\n' >"$T/state/orchestrated.global"
+mux rename alpha zulu >/dev/null || fail "rename of a marked session failed"
+[ "$(cat "$T/state/orchestrated.global")" = zulu ] || fail "the orchestrated
+mark did not follow the rename: [$(cat "$T/state/orchestrated.global")]"
+rm -f "$T/state/orchestrated.global"
+
 pass

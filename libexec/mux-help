@@ -424,6 +424,8 @@ usage: mux [OPTION] [VERB] [NAME] [PROFILE]  (OPTION may follow VERB too)
   migrate-profiles           convert pre-rename *.layout files (--apply)
   scan                       rebuild the project discovery map (--list)
   --no-agent                 go/new without the agent (its pane is a shell)
+  --agent                    go: start the agent in an orchestrated session
+                             (one `mux agent ensure` made) and clear the mark
   --attach                   go: attach a live session whose root differs
   --attach-only              go: attach if live, else refuse (never create)
   --all                      kill/show: act on every session

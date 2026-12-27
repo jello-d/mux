@@ -493,6 +493,9 @@ _winw=
 # window-status-current-format instead, which is why one unpinned SLOT is
 # held rather than its exact width.
 MUX_BAR_WINDOW_SLOT=16
+# The session's mark before the left name (share/mux.tmux): one glyph and a
+# space, the same in every branch.
+MUX_BAR_MODE_W=2
 # Never squeeze the strip below this, however wide the rest wants to be: the
 # window layout still shows the current session and the scroll counts.
 MUX_BAR_STRIP_MIN=24
@@ -582,7 +585,8 @@ if [ -n "$_cw" ] && [ -z "${MUX_STRIP_WIDTH:-}" ]; then
   case $_lw in ''|*[!0-9]*) _lw=0 ;; esac
   _pw=$(_pinned_width)
   _pf=${_pw% *}; _pt=${_pw#* }
-  _held=$((_lw + _snpad + 1 + _pf + MUX_BAR_WINDOW_SLOT + 2 + 1))
+  _held=$((_lw + MUX_BAR_MODE_W + _snpad + 1 + _pf + MUX_BAR_WINDOW_SLOT \
+    + 2 + 1))
   # TIGHT MODE IS DECIDED BY THE NARROWEST ATTACHED CLIENT, not this one.
   # Its cuts are tmux options and every client draws them, so per-client
   # decisions fought: measured, a 60- and a 140-column client toggled the
@@ -599,7 +603,8 @@ EOF
     _winw=$MUX_BAR_TIGHT_WIN
     [ "$_snw" -le "$MUX_BAR_TIGHT_NAME" ] || _snw=$MUX_BAR_TIGHT_NAME
     _snpad=$_snw; [ "${_snmx:-0}" -le "$_snw" ] || _snpad=$((_snw + 1))
-    _held=$((_lw + _snpad + 1 + _pt + MUX_BAR_TIGHT_SLOT + 2 + 1))
+    _held=$((_lw + MUX_BAR_MODE_W + _snpad + 1 + _pt + MUX_BAR_TIGHT_SLOT \
+      + 2 + 1))
     _chipcut=$MUX_BAR_TIGHT_CHIP
   fi
   _fit=$((_cw - _held))

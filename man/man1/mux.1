@@ -60,6 +60,28 @@ command: a plain shell in the agent pane.
 .RB ( \-\-bare
 is kept as an alias.)
 .TP
+.B mux go \-\-agent " ..."
+Start the agent in an ORCHESTRATED session, one
+.B mux agent ensure
+created. Such a session starts no agent on any build
+.RB ( "mux go" ,
+by name or by path, and
+.BR "mux resume" ),
+says so, and is marked with a filled diamond on the bar: its agent pane
+would run as you, off the orchestrator's record, and
+.B \-\-continue
+would resume the newest conversation in its directory, which may be a
+worker's.
+.B \-\-agent
+clears the mark, so it needs a terminal: an agent cannot un-orchestrate a
+session. The mark lives in
+.IR $MUX_STATE/orchestrated.<partition> ,
+follows
+.BR "mux rename" ,
+and
+.B mux why
+shows it.
+.TP
 .B mux ls
 List sessions in the current context, each tagged with its agent-state glyph.
 .TP
@@ -1300,6 +1322,15 @@ cut to the shortest prefix that keeps every session's name distinct, never
 under 8 characters, and padded to one width, with a trailing \(lq\&...\(rq when
 cut. The strip still shows full names.
 .TP
+.B the session's mark
+one cell before the left name: a filled diamond for an orchestrated session
+(see
+.BR "mux go \-\-agent" ),
+a hollow diamond for a
+.B hybrid
+one, blank for
+.BR human .
+.TP
 .B pinned windows
 are drawn first, outside the scrolling window list, and never scroll off.
 A window is pinned when it has the window option
@@ -2467,8 +2498,12 @@ and the one field worth having: a session just made is empty, one already
 there holds somebody's work. Idempotent, never attaches (there is no terminal
 on this surface, which is why it is named for the postcondition), and it
 delegates the build to
-.B mux go \-\-no\-attach
-rather than carrying a second copy of the resolution.
+.B mux go \-\-no\-agent \-\-no\-attach
+rather than carrying a second copy of the resolution. A session it CREATES
+starts no agent and is recorded as orchestrated, so no later build starts
+one either (see
+.BR "mux go \-\-agent" );
+a session that was already there is left as it is.
 It takes a session NAME and refuses a PATH, because mux derives a name from a
 directory by folding it, so the name answered would not be the one asked for.
 A name mux cannot resolve is refused with
@@ -2845,7 +2880,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 11" ,
+.BR "agent contract 12" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP

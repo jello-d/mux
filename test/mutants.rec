@@ -4975,8 +4975,8 @@ m hum-send-rc
 = ensure-delegates-an-attaching-build
 f libexec/mux-agent
 t mux-agent
--       _enerr=$("$_enbin" go --no-attach "$_entgt" 2>&1 >/dev/null) || _enrc=$?
-+       _enerr=$("$_enbin" go "$_entgt" 2>&1 >/dev/null) || _enrc=$?
+-       _enerr=$("$_enbin" go --no-agent --no-attach "$_entgt" \
++       _enerr=$("$_enbin" go --no-agent "$_entgt" \
 m ens-make-argv
 
 = ensure-rebuilds-a-session-that-is-already-there
@@ -6080,3 +6080,97 @@ t mux-check
 -     index|recent) ok "window-order $_word" ;;
 +     *) ok "window-order $_word" ;;
 m a misspelt
+
+= go-ignores-the-orchestrated-mark
+f lib/mux-go_lib
+t mux-orch
+# An orchestrated session that builds its agent runs the human's Claude off
+# the orchestrator's record, and --continue may resume a worker's thread.
+-   mux_orch_has "$name" "$part" || return 0
++   return 0
+m an orchestrated session started the
+
+= go-orchestrated-still-starts-the-agent
+f lib/mux-go_lib
+t mux-orch
+-   bare=1
++   :
+m an orchestrated session started the
+
+= go-agent-needs-no-terminal
+f lib/mux-go_lib
+t mux-orch
+# Un-orchestrating is the human's act; an agent must not be able to do it.
+-     [ -t 0 ] || {
++     true || {
+m --agent off a terminal must refuse
+
+= go-agent-keeps-the-mark
+f lib/mux-go_lib
+t mux-orch
+-     mux_orch_clear "$name" "$part" || {
++     true || {
+m --agent at a terminal kept the mark
+
+= go-orchestrated-unmarked-on-the-bar
+f lib/mux-go_lib
+t mux-orch
+-           ! mux_orch_has "$name" "$part" \
++           true \
+m the bar's orchestrated mark was not set
+
+= args-agent-and-no-agent
+f lib/mux-args_lib
+t mux-orch
+-       go) [ "$agentforce" -eq 0 ] || [ "$bare" -eq 0 ] || {
++       go) true || {
+m --agent --no-agent must be a usage error
+
+= ensure-leaves-no-orchestrated-mark
+f libexec/mux-agent
+t mux-agent
+-     mux_orch_mark "$_entgt" "${_rp:-global}" \
++     true \
+m ens-make-orch
+
+= orch-matches-a-substring
+f lib/mux-orch_lib
+t mux-orch
+-   grep -qxF -- "$1" "$_ohf" 2>/dev/null
++   grep -qF -- "$1" "$_ohf" 2>/dev/null
+m a name matched as a substring
+
+= orch-marks-twice
+f lib/mux-orch_lib
+t mux-orch
+-   { [ ! -f "$_omf" ] || grep -vxF -- "$1" "$_omf" || :
++   { [ ! -f "$_omf" ] || cat "$_omf" || :
+m marking twice wrote two lines
+
+= orch-rename-keeps-the-old-name
+f lib/mux-orch_lib
+t mux-orch
+-   mux_orch_clear "$1" "${3:-}" || return 1
++   :
+m a rename left the old name marked
+
+= rename-drops-the-orchestrated-mark
+f bin/mux
+t mux-rename
+-   mux_orch_rename "$_old" "$_new" "$part" || true
++   :
+m mark did not follow the rename
+
+= why-hides-the-orchestrated-mark
+f lib/mux-why_lib
+t mux-orch
+-   if mux_orch_has "$wh" "$MUX_CTX_PARTITION"; then
++   if false; then
+m mux why did not show the orchestrated mark
+
+= strip-holds-no-room-for-the-mark
+f libexec/mux-agent-state-render
+t mux-orch
+- MUX_BAR_MODE_W=2
++ MUX_BAR_MODE_W=0
+m columns in every branch

@@ -163,6 +163,12 @@ set -g status-left-length 100
 # name): the left side is the same size in every session, so nothing on the
 # bar moves as you switch. Unset, both draw the full name.
 set -g status-left '#(mux style #S #{pane_pid})#[bold]'
+# THE SESSION'S MARK, one fixed two-column cell before the name so the left
+# side keeps its width: ◆ orchestrated (made by `mux agent ensure`, starts no
+# agent of its own), ◇ hybrid (agents may send), blank human. Orchestrated
+# wins; prefix H still says the mode. `mux agent-render` holds the two
+# columns as MUX_BAR_MODE_W.
+set -ga status-left '#{?@mux-orch,◆ ,#{?#{==:#{@mux-mode},hybrid},◇ ,  }}'
 set -ga status-left '#{p/#{@mux-sname-pad}:#{=/#{@mux-sname-w}/…:session_name}}'
 set -ga status-left '#[default] '
 # A small orange marker on the left while a pane is zoomed (empty otherwise;

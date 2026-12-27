@@ -18,6 +18,7 @@
 #
 #     mux-conf_lib       mux_conf_clean
 #     mux-exit_lib       MUX_EC_* (the exit codes)
+#     mux-orch_lib       mux_orch_has
 #     mux-profiles_lib   mux_expand_tilde mux_fold_tilde mux_prof_by_root
 #                        mux_prof_find mux_prof_get mux_prof_has
 #     mux-resolve_lib    mux_resolve_hash_theme mux_resolve_is_path
@@ -267,6 +268,11 @@ mux_why() {
   _why_field theme "$w_dth" "$w_dsrc" alt
   _why_field layout "${MUX_CFG_layout:-default}" "the context's default"
   _why_field agent "${MUX_CFG_agent:-claude}" "the context's default"
+  # An orchestrated name starts no agent whatever the line above says.
+  if mux_orch_has "$wh" "$MUX_CTX_PARTITION"; then
+    printf '%-9s %-26s %s\n' launch 'no agent' \
+      "orchestrated (mux agent ensure); mux go --agent clears it"
+  fi
   _why_note_refusal
   _why_note_collision
   # A name nothing knows is not a successful answer, whatever the prose

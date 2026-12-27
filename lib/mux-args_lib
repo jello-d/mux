@@ -113,6 +113,12 @@ mux_args_check() {   # <the caller's remaining $#>
         echo "mux: --no-agent is only for go/new" >&2; usage; } ;;
   esac
   case $cmd in
+      go) [ "$agentforce" -eq 0 ] || [ "$bare" -eq 0 ] || {
+        echo "mux: --agent and --no-agent contradict" >&2; usage; } ;;
+      *) [ "$agentforce" -eq 0 ] || {
+        echo "mux: --agent is only for go" >&2; usage; } ;;
+  esac
+  case $cmd in
       go) ;;
       *) [ "$attach" -eq 0 ] || {
         echo "mux: --attach is only for go" >&2; usage; } ;;

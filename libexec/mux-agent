@@ -1141,12 +1141,20 @@ $_enbin, so there is nothing to build with (incomplete install)"
     # on stdout and the front end writes prose for a human. No temp file:
     # an anonymous one leaks indistinguishably, which this package has paid
     # for twice.
+    #
+    # WITH NO AGENT, ALWAYS. The layout's agent pane would run the human's
+    # agent (`claude --continue || claude`) in the project root, outside
+    # anything the caller records, and `--continue` resumes the newest
+    # conversation there, which may be one of the caller's workers. A
+    # machine-created session holds what the caller opens in it and nothing
+    # else; the record written below keeps every later build the same.
     _enrc=0
     if [ -n "$_enprof" ]; then
-      _enerr=$("$_enbin" go --no-attach "$_entgt" "$_enprof" \
+      _enerr=$("$_enbin" go --no-agent --no-attach "$_entgt" "$_enprof" \
         2>&1 >/dev/null) || _enrc=$?
     else
-      _enerr=$("$_enbin" go --no-attach "$_entgt" 2>&1 >/dev/null) || _enrc=$?
+      _enerr=$("$_enbin" go --no-agent --no-attach "$_entgt" \
+        2>&1 >/dev/null) || _enrc=$?
     fi
     case $_enrc in
       (0) _encreated=true ;;
@@ -1162,6 +1170,17 @@ $_enbin, so there is nothing to build with (incomplete install)"
     _enpc="$_entgt was built without error and is still not there, so"
     _enpc="$_enpc something else removed it or the build did nothing"
     _tx has-session -t "=$_entgt" 2>/dev/null || _out refused 1 "$_enpc"
+
+    # ORCHESTRATED FROM HERE ON (mux-orch_lib): `mux go`, `mux resume` and a
+    # build by path all start no agent in it, and the bar marks it. After
+    # the build, never before: a failed build must not leave a mark that
+    # would silently deny the human an agent in a session they later make.
+    . "$_lib/mux-paths_lib"
+    . "$_lib/mux-orch_lib"
+    mux_orch_mark "$_entgt" "${_rp:-global}" \
+      || _out refused 1 "built $_entgt but could not record it as \
+orchestrated, so a later build would start an agent in it"
+    _tx set-option -t "=$_entgt:" @mux-orch 1 2>/dev/null || :
 
     # LOGGED ONLY WHEN IT CREATED, which is what makes the volume argument
     # that keeps `mux go` silent not apply: a found session writes nothing,

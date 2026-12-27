@@ -328,6 +328,12 @@ first when you are not sure the session is there, then open your window in it.
 It is idempotent, so calling it when the session already exists is free and
 answers `created:false`.
 
+A session you CREATE this way starts no agent of its own: its layout's agent
+pane is a plain shell, now and on every later build, and the human's bar
+marks it `◆`. It holds only the windows you open in it. (Before agent
+contract 12, `ensure` started the human's agent in it; check `mux
+capabilities` if that matters to you.)
+
 - `created` IS THE ONLY INTERESTING FIELD, and it is why the verb reports it:
   a session you just made is empty, and one that was already there has
   somebody's work in it. If you are about to seed it, this is how you know

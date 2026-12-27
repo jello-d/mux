@@ -1813,14 +1813,24 @@ eq ens-make-session "$(jq 'd["session"]')" newsess
 # front end stops parsing options at the first one, which is documented and
 # which this verb would otherwise hit (measured: `go worker --no-attach`
 # reads the flag as a PROFILE and refuses).
-eq ens-make-argv "$(cat "$GOLOG")" "go --no-attach newsess"
+#
+# AND `--no-agent`: the layout's agent pane would run the human's agent in
+# the project root, off the caller's record, and `--continue` there resumes
+# the newest conversation, which may be a worker's.
+eq ens-make-argv "$(cat "$GOLOG")" "go --no-agent --no-attach newsess"
+# ORCHESTRATED FROM HERE ON: the record every later build honours.
+grep -qxF newsess "$MUX_STATE/orchestrated.global" 2>/dev/null \
+  || fail "ens-make-orch: a session ensure created was not recorded as
+orchestrated, so a later \`mux go newsess\` would start the human's agent
+in it: $(cat "$MUX_STATE/orchestrated.global" 2>/dev/null)"
 
 # A PROFILE REACHES THE BUILD as the second positional, which is the shape
 # `mux go [NAME] [PROFILE]` takes.
 : >"$GOLOG"
 GOMADE=profsess enrun profsess --profile code; unset GOMADE
 eq ens-prof-rc "$RC" 0
-eq ens-prof-argv "$(cat "$GOLOG")" "go --no-attach profsess code"
+eq ens-prof-argv "$(cat "$GOLOG")" \
+  "go --no-agent --no-attach profsess code"
 
 # A NAME MUX CANNOT RESOLVE IS REFUSED, NOT INVENTED, and the front end's own
 # explanation is passed through rather than replaced: it names what it looked
@@ -1846,6 +1856,13 @@ case $(jq 'd["message"]') in
 (*"still not there"*) ;;
 (*) fail "ens-phantom: it did not name the broken postcondition: $OUT" ;;
 esac
+# A BUILD THAT MADE NOTHING LEAVES NO MARK, or a session the human makes
+# later under that name would silently start no agent.
+grep -qxF -e phantom -e ghost "$MUX_STATE/orchestrated.global" 2>/dev/null \
+  && fail "ens-orch-failed: a failed build was recorded as orchestrated"
+# AND A SESSION THAT WAS ALREADY THERE IS NOT CLAIMED: it is the human's.
+grep -qxF alpha "$MUX_STATE/orchestrated.global" 2>/dev/null \
+  && fail "ens-orch-found: ensure claimed a session it did not create"
 
 # A PATH IS REFUSED, because mux folds a directory into a session name, so
 # the name answered would not be the one asked about: a handle this surface

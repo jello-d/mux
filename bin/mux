@@ -286,7 +286,7 @@ fi
 # ksh), so it cannot locate a sibling to source. mux-resolve_lib comes LAST
 # because it calls into mux-data_lib, mux-scan_lib and mux-sessions_lib.
 for _l in mux-paths_lib mux-data_lib mux-profiles_lib mux-scan_lib \
-    mux-sessions_lib mux-class_lib mux-mode_lib mux-log_lib \
+    mux-sessions_lib mux-class_lib mux-mode_lib mux-orch_lib mux-log_lib \
     mux-resolve_lib; do
   [ -r "$MUX_LIB/$_l" ] || {
     echo "mux: $MUX_LIB/$_l missing (incomplete install)" >&2
@@ -349,6 +349,7 @@ usage() { exec "$LIBEXEC/mux-help" --usage "${1:-$MUX_EC_USAGE}"; }
 #
 # No verb at all -> the session picker: pick=1, then flow as an attach (cmd=go).
 bare=0
+agentforce=0
 attach=0
 attachonly=0
 noattach=0
@@ -363,6 +364,9 @@ while [ "$#" -gt 0 ]; do
   case $1 in
       # --bare said nothing about what it did. --no-agent does.
       --no-agent|--bare|-b) bare=1; shift ;;
+      # Start the agent in an ORCHESTRATED session, and clear the mark
+      # (mux-orch_lib). A human act: refused off a terminal in mux_go.
+      --agent)      agentforce=1; shift ;;
       --attach|-a)  attach=1; shift ;;
       --attach-only) attachonly=1; shift ;;
       --no-attach)  noattach=1; shift ;;
@@ -930,6 +934,7 @@ cmd_rename() {
     mux_sess_add "$_new" "$_oroot" "$part"
   fi
   mux_mode_rename "$_old" "$_new" "$part"
+  mux_orch_rename "$_old" "$_new" "$part" || true
   echo "mux: renamed session $_old -> $_new"
   _rename_profile "$_old" "$_new"
   exit "$MUX_EC_OK"

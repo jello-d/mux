@@ -1,0 +1,72 @@
+#!/bin/sh
+# mux-orch_lib: which sessions are ORCHESTRATED, i.e. were created by a
+# machine (`mux agent ensure`) and must never start an agent of their own.
+#
+# WHY THIS EXISTS. A session built from a layout runs its agent pane, which
+# for claude is `claude --continue || claude` in the project root. Started
+# for a machine caller, that agent runs as the human, outside whatever the
+# caller records, and `--continue` resumes the NEWEST conversation in that
+# directory, which may be a worker's. So `ensure` builds with no agent, and
+# the record below makes every LATER build of that name do the same: `mux go
+# NAME`, `mux go PATH` (it folds to the same name) and `mux resume`.
+#
+# A SEPARATE FACT FROM THE SESSION MODE (mux-mode_lib). The mode answers who
+# may SEND into a session; this answers who STARTS its agent. An orchestrator
+# may want either mode, so the two are not one value.
+#
+# WRITTEN ONLY BY `ensure`, and only when it CREATED the session: a session
+# the human already had is theirs. CLEARED only by `mux go --agent NAME` at a
+# terminal, so an agent cannot un-orchestrate a session. It follows `mux
+# rename`. `mux why NAME` shows it, and a build that honours it says so.
+#
+#     $MUX_STATE/orchestrated.<partition>   one session name per line
+#
+# THE CALLER SOURCES THE DEPENDENCIES (a lib cannot source a lib):
+#
+#     mux-paths_lib      mux_state_path  mux_state_path_ro
+
+mux_orch_file() {       # [partition] [ro]
+  _ofk=${1:-${MUX_CTX_PARTITION:-global}}
+  if [ -n "${2:-}" ]; then
+    mux_state_path_ro "orchestrated.$_ofk"
+  else
+    mux_state_path "orchestrated.$_ofk"
+  fi
+}
+
+# mux_orch_has NAME [partition]: 0 when NAME is orchestrated.
+mux_orch_has() {
+  _ohf=$(mux_orch_file "${2:-}" ro)
+  [ -f "$_ohf" ] || return 1
+  grep -qxF -- "$1" "$_ohf" 2>/dev/null
+}
+
+# _mux_orch_write FILE: stdin replaces FILE atomically.
+_mux_orch_write() {
+  mkdir -p "$(dirname "$1")" 2>/dev/null || return 1
+  _owt=$1.tmp.$$
+  cat 2>/dev/null >"$_owt" || { rm -f "$_owt"; return 1; }
+  mv -f "$_owt" "$1" 2>/dev/null || { rm -f "$_owt"; return 1; }
+}
+
+# mux_orch_mark NAME [partition]
+mux_orch_mark() {
+  _omf=$(mux_orch_file "${2:-}")
+  { [ ! -f "$_omf" ] || grep -vxF -- "$1" "$_omf" || :
+    printf '%s\n' "$1"; } 2>/dev/null | _mux_orch_write "$_omf"
+}
+
+# mux_orch_clear NAME [partition]
+mux_orch_clear() {
+  _ocf=$(mux_orch_file "${2:-}")
+  [ -f "$_ocf" ] || return 0
+  { grep -vxF -- "$1" "$_ocf" || :; } 2>/dev/null | _mux_orch_write "$_ocf"
+}
+
+# mux_orch_rename OLD NEW [partition]: the record follows a rename, or the
+# renamed session would start an agent on its next build.
+mux_orch_rename() {
+  mux_orch_has "$1" "${3:-}" || return 0
+  mux_orch_clear "$1" "${3:-}" || return 1
+  mux_orch_mark "$2" "${3:-}"
+}
