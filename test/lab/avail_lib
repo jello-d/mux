@@ -68,6 +68,66 @@ lab_wayfire() {
   else return 1; fi
 }
 
+# --- NEVER THE REAL DISPLAY ------------------------------------------------
+# A compositor that reaches a /dev/dri/card* node (the PRIMARY node, the one
+# that drives a panel) can upset the live desk even when it is refused DRM
+# master: run from a severance enclave, which shares the host's GPU and holds
+# `video`, every lab run flickered the host's panel at teardown (xe "Timed
+# out waiting for PSR Idle"). The rig therefore:
+#
+#   pins every wlroots compositor's renderer to a RENDER node
+#   (WLR_RENDER_DRM_DEVICE), which cannot modeset anything;
+#   nests anything without a headless backend (Hyprland) on a headless
+#   parent, and refuses to start it unless that parent's socket is the one
+#   it is handed;
+#   and checks every compositor it starts, and its children, for an open
+#   card node, killing it and failing loudly if one is found.
+#
+# The check sees what is open AFTER start, not a node opened and closed in
+# between or at exit, so it is the alarm and the render-node pin is the
+# prevention. See shared-notes _traps-wayland.md.
+
+# lab_render_node -> the first render node this user can open, or nothing.
+lab_render_node() {
+  for _rn in /dev/dri/renderD*; do
+    [ -r "$_rn" ] && [ -w "$_rn" ] && { printf '%s' "$_rn"; return 0; }
+  done
+  return 1
+}
+
+# lab_no_card PID NAME -> 0 when neither PID nor any descendant holds a
+# /dev/dri/card* node. Otherwise kill the whole tree, name the holder, and
+# answer 1: a lab that kept running would be touching the real display.
+lab_no_card() {   # <pid> <name>
+  _nct=$(ps -A -o pid= -o ppid= 2>/dev/null) || _nct=
+  _ncall=$1 _ncgen=$1 _ncd=0
+  while [ -n "$_ncgen" ] && [ "$_ncd" -lt 6 ]; do
+    _ncnext=
+    for _ncp in $_ncgen; do
+      _ncnext="$_ncnext $(printf '%s\n' "$_nct" \
+        | awk -v p="$_ncp" '$2 == p { print $1 }' | tr '\n' ' ')"
+    done
+    _ncgen=$_ncnext; _ncall="$_ncall $_ncnext"; _ncd=$((_ncd + 1))
+  done
+  _nchit=
+  for _ncp in $_ncall; do
+    for _ncf in /proc/"$_ncp"/fd/*; do
+      # LAB_CARD_GLOB exists for test/mux-lab-guard.t alone, which cannot
+      # open a real card node to prove the alarm fires: that is the harm.
+      # shellcheck disable=SC2254   # a pattern, matched as one on purpose
+      case $(readlink "$_ncf" 2>/dev/null) in
+        (${LAB_CARD_GLOB:-/dev/dri/card*}) _nchit="$_nchit $_ncp" ; break ;;
+      esac
+    done
+  done
+  [ -n "$_nchit" ] || return 0
+  # shellcheck disable=SC2086   # a list of pids, split on purpose
+  kill $_ncall 2>/dev/null || :
+  echo "lab: REFUSED: $2 opened a /dev/dri/card* node (pid$_nchit), which" \
+    "can disturb the real display; it was killed" >&2
+  return 1
+}
+
 # A HEADLESS WAYFIRE, for an environment that needs a DISPLAY rather than
 # wayfire itself. Answers the socket path on stdout; the display name is the
 # socket's own filename, which is the only form that cannot be raced by
@@ -78,9 +138,11 @@ lab_wayfire_up() {   # <dir>
   printf '[core]\nplugins = ipc ipc-rules\nclose_top_view = none\n' \
     >"$1/host.ini"
   printf '[output:HEADLESS-1]\nmode = 1280x800@60\n' >>"$1/host.ini"
+  _rn=$(lab_render_node) || { echo "lab: no usable /dev/dri render node, and" \
+    "a compositor without one would reach for the card node" >&2; return 1; }
   env -u WAYLAND_DISPLAY -u WAYFIRE_SOCKET -u DISPLAY \
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
-    XDG_RUNTIME_DIR="$1/rt" \
+    WLR_RENDER_DRM_DEVICE="$_rn" XDG_RUNTIME_DIR="$1/rt" \
     "$(lab_wayfire)" -c "$1/host.ini" >"$1/host.log" 2>&1 &
   echo "$!" >"$1/host.pid"
   _i=0
@@ -90,6 +152,7 @@ lab_wayfire_up() {   # <dir>
     _i=$((_i + 1)); sleep 0.05
   done
   [ -n "${_hs:-}" ] || return 1
+  lab_no_card "$(cat "$1/host.pid")" 'the host wayfire' || return 1
   printf '%s' "$_hs"
 }
 

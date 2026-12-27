@@ -112,9 +112,13 @@ EOF
   # THE LIVE SESSION IS UNSET, not overridden: this box runs wayfire, so an
   # inherited WAYFIRE_SOCKET is how a scratch thing reaches a real one. This
   # repo has paid for that three times in hand probes.
+  # A RENDER NODE, never the card node: see avail_lib's NEVER THE REAL
+  # DISPLAY.
+  _rn=$(lab_render_node) || { echo "$_me: no usable /dev/dri render node" >&2
+    return 1; }
   env -u WAYLAND_DISPLAY -u WAYFIRE_SOCKET -u DISPLAY \
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
-    XDG_RUNTIME_DIR="$_rt" \
+    WLR_RENDER_DRM_DEVICE="$_rn" XDG_RUNTIME_DIR="$_rt" \
     "$(_wayfire)" -c "$_dir/wayfire.ini" >"$_log" 2>&1 &
   echo "$!" >"$_dir/wayfire.pid"
   # POLLED, NOT SLEPT: a fixed sleep hides an ordering fact and costs the
@@ -127,6 +131,7 @@ EOF
   _sock=$(ls "$_rt"/wayfire-*.socket 2>/dev/null | head -1) || :
   [ -n "${_sock:-}" ] || { echo "$_me: no IPC socket after 6s" >&2
     sed 's/^/  /' "$_log" >&2; return 1; }
+  lab_no_card "$(cat "$_dir/wayfire.pid")" wayfire || return 1
   # AND THE SOCKET IS NOT ENOUGH: it exists before the methods are
   # registered, so the readiness question is whether it ANSWERS.
   _i=0

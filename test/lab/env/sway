@@ -80,9 +80,13 @@ output HEADLESS-1 background #000000 solid_color
 default_border none
 focus_follows_mouse no
 EOF
+  # A RENDER NODE, never the card node: see avail_lib's NEVER THE REAL
+  # DISPLAY.
+  _rn=$(lab_render_node) || { echo "$_me: no usable /dev/dri render node" >&2
+    return 1; }
   env -u WAYLAND_DISPLAY -u WAYFIRE_SOCKET -u DISPLAY \
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
-    SWAYSOCK="$_sock" \
+    WLR_RENDER_DRM_DEVICE="$_rn" SWAYSOCK="$_sock" \
     sway -c "$_dir/sway.conf" >"$_log" 2>&1 &
   echo "$!" >"$_dir/sway.pid"
   # POLLED, NOT SLEPT, the lesson mux-undo-pane paid for: a fixed sleep hides
@@ -94,6 +98,7 @@ EOF
   done
   [ -S "$_sock" ] || { echo "$_me: no IPC socket after 4s" >&2
     sed 's/^/  /' "$_log" >&2; return 1; }
+  lab_no_card "$(cat "$_dir/sway.pid")" sway || return 1
   # THE DISPLAY NAME IS ASKED OF SWAY'S OWN CHILD, which is authoritative
   # and is the only form that cannot be raced. The first version picked the
   # NEWEST socket out of $XDG_RUNTIME_DIR, which is a guess: any other

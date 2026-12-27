@@ -172,6 +172,18 @@ published a socket" >&2
       sed 's/^/  /' "$_dir/host.log" >&2; return 1; }
     _host=$_dir/rt/$(basename -- "$_hs" | sed 's/^wayfire-//; s/-\.socket$//')
   fi
+  # REFUSED UNLESS THE PARENT IS REAL AND OURS. Hyprland has no headless
+  # backend to select: with no usable WAYLAND_DISPLAY, aquamarine falls back
+  # to DRM and opens the real GPU, which is how a lab run flickered a host's
+  # panel from inside an enclave. So the socket must exist, and unless one
+  # was named for us it must be the one this rig just started. A named one
+  # may never be a live session's (anything under /run/).
+  [ -S "$_host" ] || { echo "$_me: REFUSED: no parent socket at $_host, and
+Hyprland would fall back to the real GPU" >&2; return 1; }
+  case $_host in
+    (/run/*) echo "$_me: REFUSED: $_host is a live session's display" >&2
+      return 1 ;;
+  esac
   # WAYFIRE_SOCKET and DISPLAY still go: this box runs wayfire, and an
   # inherited handle is how a scratch thing reaches a real one.
   env -u WAYFIRE_SOCKET -u DISPLAY \
@@ -210,6 +222,7 @@ instance (hyprctl -j instances stayed empty)" >&2
   _hy version >/dev/null 2>&1 || { echo "$_me: hyprctl cannot reach the
 instance it just started" >&2
     sed 's/^/  /' "$_dir/hypr.log" >&2; return 1; }
+  lab_no_card "$(cat "$_dir/hypr.pid")" Hyprland || return 1
   # AND AN OUTPUT IS CREATED, which is the step the whole environment turns
   # on: nested, aquamarine's Wayland backend makes none, so Hyprland sits on
   # `monitor FALLBACK` advertising no `wl_output` and every client refuses

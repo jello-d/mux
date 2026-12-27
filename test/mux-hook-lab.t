@@ -1,30 +1,32 @@
 #!/bin/sh
 # test/mux-hook-lab.t - run test/lab against whatever this box can bring up.
 #
-# WHY THE SUITE RUNS IT AT ALL. The lab is the only thing that can verify a
-# focus hook against a real compositor or a toast hook against a real
-# notification daemon, and a lab nobody runs is decoration: that is this
-# package's oldest rule, the one `mux check` exists for, pointed at the
-# harness. Left purely explicit it would rot, and the first anybody would
-# know is the next time somebody tried to use it.
+# OPT-IN: IT RUNS ONLY WITH MUX_LAB=1, and skips loudly otherwise. The lab
+# starts REAL compositors (headless sway and wayfire, Hyprland nested in a
+# headless wayfire, Xvfb) on whatever box the suite runs on, and on a box
+# whose GPU drives a live desk that is not harmless: run from a severance
+# enclave, which shares the host's GPU, every suite run flickered the host's
+# panel (xe "Timed out waiting for PSR Idle"). A test suite must not be able
+# to do that by default, so the lab is something you ask for:
 #
-# AND IT SKIPS LOUDLY ON A BOX WITH NOTHING, which is most boxes: both CI
-# runners have no compositor, so this is a no-op there. The skip names what
-# was missing rather than going quiet, because "a flake that fails is
-# annoying and one that SKIPS is invisible" has cost this suite real time.
+#     MUX_LAB=1 sh test/run        or        sh test/lab/lab run
 #
-# THE COST IS ABOUT 9 SECONDS PER ENVIRONMENT, measured, which is why it runs
-# the whole matrix rather than a subset: the suite is parallel and already
-# carries tests that drive a real tmux. The expensive, explicit thing is
-# still `sh test/lab/lab run`, which prints every assertion; this asserts
-# only the verdict.
-#
+# It also skips loudly on a box with no compositor, which is both CI runners.
+# The skip says which case it is, because a skip that does not say why is
+# invisible. With MUX_LAB=1 the cost is about 9 seconds per environment.
+
 # ITS SCRATCH ROOT IS INSIDE $T, so two concurrent suite runs cannot share a
 # compositor socket. The one piece that is GLOBAL is the X11 display number,
 # and env/x11 refuses loudly rather than searching for a free one.
 set -eu
 _name=mux-hook-lab
 . "$(dirname "$0")/harness_lib"
+
+if [ "${MUX_LAB:-}" != 1 ]; then
+  printf 'skip %s (opt-in: MUX_LAB=1 runs real compositors on this box)\n' \
+    "$_name"
+  exit 0
+fi
 
 LAB=$HERE/test/lab
 [ -x "$LAB/lab" ] || fail "test/lab/lab is missing or not executable, so the
