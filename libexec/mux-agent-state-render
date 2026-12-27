@@ -143,7 +143,8 @@ dir=$(mux_agent_dir)
 # guessing from `window-status-format`'s default would not be.
 _panes=$(tmux list-panes -a -F "$(printf '%s\t' '#{pane_id}' \
   '#{@mux-agent}' '#{@mux-attention}' '#{window_index}' '#{@mux-pin}' \
-  '#{T:window-status-format}')#{session_name}" 2>/dev/null || true)
+  '#{T:window-status-format}' '#{window_name}')#{session_name}" \
+  2>/dev/null || true)
 # EMPTY MUST STAY EMPTY. `printf '%s\n' ""` emits a NEWLINE, which `tr` turns
 # into a space, which makes `live` non-empty, and the prune below is guarded
 # on exactly that emptiness, because an empty pane list means the QUERY FAILED
@@ -157,7 +158,7 @@ live=" "
 # `api-2`, which is the bug this codebase has shipped four times.
 _agented="
 $(printf '%s\n' "$_panes" \
-  | awk -F'\t' '$2 != "" && $3 != "agent" { print $7 }')
+  | awk -F'\t' '$2 != "" && $3 != "agent" { print $8 }')
 "
 # THE PANES THIS STRIP MUST NOT SPEAK FOR: attention declared to the agent
 # side. Space-padded by the consumer, one id per line here.
@@ -397,21 +398,25 @@ _snw_pad=$(printf '%s\n' "$_SLIST" | awk -v floor="$MUX_BAR_NAME_MIN" '
     if (w < floor) w = floor
     if (w > mx) w = mx
     pad = (mx > w) ? w + 1 : w
-    print w "/" pad
+    print w "/" pad "/" mx
   }') || _snw_pad=
 # A failed measure costs the name cut, never the strip: under set -e a bare
 # failing substitution here would blank the whole bar.
 case $_snw_pad in
-  [0-9]*/[0-9]*) ;;
+  [0-9]*/[0-9]*/[0-9]*) ;;
   *) _snw_pad= ;;
 esac
+_snmx=${_snw_pad##*/}
+_snw_pad=${_snw_pad%/*}
 _snw=${_snw_pad%/*}
 _snpad=${_snw_pad#*/}
 [ -n "$_snpad" ] || _snpad=0
-if [ -n "$_snw_pad" ] && [ -n "${4+x}" ] && [ "${4:-}" != "$_snw_pad" ]; then
-  tmux set-option -g @mux-sname-w "$_snw" \; \
-    set-option -g @mux-sname-pad "$_snpad" 2>/dev/null || true
-fi
+# $4 is `W/PAD/WINW` as the bar holds them now; WINW is @mux-win-w, set only
+# in tight mode (below).
+_winw_cur=${4:-}
+_winw_cur=${_winw_cur##*/}
+case $_winw_cur in ''|*[!0-9]*) _winw_cur= ;; esac
+_winw=
 
 # The tab widths the bar holds for windows. A tab is what tmux draws for
 # it, measured from #{T:window-status-format} with its #[...] style runs
@@ -422,24 +427,59 @@ MUX_BAR_WINDOW_SLOT=16
 # Never squeeze the strip below this, however wide the rest wants to be: the
 # window layout still shows the current session and the scroll counts.
 MUX_BAR_STRIP_MIN=24
+# TIGHT MODE, for very long names on a small terminal: when even the reserve
+# leaves the strip less than MUX_BAR_STRIP_MIN, window tabs are cut to
+# MUX_BAR_TIGHT_WIN characters (@mux-win-w), the left name to at most
+# MUX_BAR_TIGHT_NAME (distinctness is given up), and the unpinned slot
+# shrinks. Not a tier anyone sees on a normal bar; it exists so a degenerate
+# one still shows something of every part.
+MUX_BAR_TIGHT_WIN=10
+MUX_BAR_TIGHT_NAME=6
+MUX_BAR_TIGHT_SLOT=12
+# And the strip's own chips are cut to this many characters, or a current
+# session with a long name is wider than the strip's minimum and the strip
+# can show nothing but a fold count.
+MUX_BAR_TIGHT_CHIP=10
+_chipcut=0
 
-# _pinned_width -> the widest total of pinned tabs in any session.
+# _dn NAME -> _dnm, the name as a chip draws it, and _dlen, its width in
+# columns. Cut only in tight mode. The width is kept separately because
+# ${#var} counts BYTES in dash and the ellipsis is three of them.
+_dn() {
+  _dnm=$1; _dlen=${#1}
+  [ "$_chipcut" -gt 0 ] && [ "$_dlen" -gt "$_chipcut" ] || return 0
+  while [ "${#_dnm}" -gt "$_chipcut" ]; do _dnm=${_dnm%?}; done
+  _dnm="$_dnm…"; _dlen=$((_chipcut + 1))
+}
+
+# _pinned_width -> "FULL TIGHT": the widest total of pinned tabs in any
+# session, measured with full window names and as tight mode draws them
+# (a name over MUX_BAR_TIGHT_WIN cut to it plus `…`). The tab text from
+# tmux already carries tight mode's cut while it is on, so the FULL width is
+# rebuilt from the raw name: the decision must not depend on the mode it
+# decides, or cutting the names would make everything fit and end the mode.
 _pinned_width() {
-  printf '%s\n' "$_panes" | awk -F'\t' '
-    NF < 7 { next }
-    { k = $7 SUBSEP $4
+  printf '%s\n' "$_panes" | awk -F'\t' -v cut="$MUX_BAR_TIGHT_WIN" \
+    -v on="${_winw_cur:-}" '
+    NF < 8 { next }
+    { k = $8 SUBSEP $4
       if (k in seen) next
       seen[k] = 1
       t = $6; gsub(/#\[[^]]*\]/, "", t)
-      w = length(t) + 1
-      if ($5 != "") { pin[$7] += w; haspin[$7] = 1 }
-      if (!($7 in lo) || $4 + 0 < lo[$7]) { lo[$7] = $4 + 0; zero[$7] = w }
-      sess[$7] = 1 }
-    END { m = 0
+      w = length(t) + 1; L = length($7)
+      if (on != "" && L > on + 0) w = w - (on + 1) + L
+      tw = w; if (L > cut + 0) tw = w - L + cut + 1
+      if ($5 != "") { pf[$8] += w; pt[$8] += tw; haspin[$8] = 1 }
+      if (!($8 in lo) || $4 + 0 < lo[$8]) {
+        lo[$8] = $4 + 0; zf[$8] = w; zt[$8] = tw }
+      sess[$8] = 1 }
+    END { mf = 0; mt = 0
       for (x in sess) {
-        v = (x in haspin) ? pin[x] : zero[x]
-        if (v > m) m = v }
-      print m + 0 }'
+        f = (x in haspin) ? pf[x] : zf[x]
+        u = (x in haspin) ? pt[x] : zt[x]
+        if (f > mf) mf = f
+        if (u > mt) mt = u }
+      print mf + 0, mt + 0 }'
 }
 
 # Width budget: columns status-right may fill (status-right-length), less the
@@ -471,10 +511,47 @@ case $_cw in ''|*[!0-9]*) _cw= ;; esac
 if [ -n "$_cw" ] && [ -z "${MUX_STRIP_WIDTH:-}" ]; then
   _lw=${5:-0}
   case $_lw in ''|*[!0-9]*) _lw=0 ;; esac
-  _held=$((_lw + _snpad + 1 + $(_pinned_width) + MUX_BAR_WINDOW_SLOT + 2 + 1))
+  _pw=$(_pinned_width)
+  _pf=${_pw% *}; _pt=${_pw#* }
+  _held=$((_lw + _snpad + 1 + _pf + MUX_BAR_WINDOW_SLOT + 2 + 1))
+  # TIGHT MODE IS DECIDED BY THE NARROWEST ATTACHED CLIENT, not this one.
+  # Its cuts are tmux options and every client draws them, so per-client
+  # decisions fought: measured, a 60- and a 140-column client toggled the
+  # options each redraw, and the toggling changed this job's command line
+  # so tmux never kept its output long enough to draw the strip at all.
+  _cmin=$_cw
+  while read -r _w; do
+    case $_w in ''|*[!0-9]*) continue ;; esac
+    [ "$_w" -ge "$_cmin" ] || _cmin=$_w
+  done <<EOF
+$(tmux list-clients -F '#{client_width}' 2>/dev/null || true)
+EOF
+  if [ $((_cmin - _held)) -lt "$MUX_BAR_STRIP_MIN" ]; then
+    _winw=$MUX_BAR_TIGHT_WIN
+    [ "$_snw" -le "$MUX_BAR_TIGHT_NAME" ] || _snw=$MUX_BAR_TIGHT_NAME
+    _snpad=$_snw; [ "${_snmx:-0}" -le "$_snw" ] || _snpad=$((_snw + 1))
+    _held=$((_lw + _snpad + 1 + _pt + MUX_BAR_TIGHT_SLOT + 2 + 1))
+    _chipcut=$MUX_BAR_TIGHT_CHIP
+  fi
   _fit=$((_cw - _held))
   [ "$_fit" -ge "$MUX_BAR_STRIP_MIN" ] || _fit=$MUX_BAR_STRIP_MIN
   [ "$_fit" -ge "$budget" ] || budget=$_fit
+fi
+
+# Write the name cut and the tab cut, ONLY when they differ from what the bar
+# holds ($4), so a steady bar costs no tmux call. An unset @mux-win-w draws
+# full tab names, which is what leaving tight mode means.
+if [ -n "$_snw_pad" ] && [ -n "${4+x}" ] \
+  && [ "${4:-}" != "$_snw/$_snpad/$_winw" ]; then
+  if [ -n "$_winw" ]; then
+    tmux set-option -g @mux-sname-w "$_snw" \; \
+      set-option -g @mux-sname-pad "$_snpad" \; \
+      set-option -g @mux-win-w "$_winw" 2>/dev/null || true
+  else
+    tmux set-option -g @mux-sname-w "$_snw" \; \
+      set-option -g @mux-sname-pad "$_snpad" \; \
+      set-option -gu @mux-win-w 2>/dev/null || true
+  fi
 fi
 
 # Reserve the view indicator: the separator plus the glyph, no padding. Taken
@@ -567,9 +644,10 @@ _emit_session() {
     sty="fg=$CUR_FG,bg=$CUR_BG,bold,underscore,us=$acc"
   fi
   _sep
-  BS="$BS#[range=user|s:$_so]#[default]#[$sty]$_p$_mk $_nm$_af$_bp"
+  _dn "$_nm"
+  BS="$BS#[range=user|s:$_so]#[default]#[$sty]$_p$_mk $_dnm$_af$_bp"
   BS="$BS#[default]#[norange]"
-  _bw=$((${#_nm} + 5)); [ "$_sa" -eq 1 ] && _bw=$((_bw + 4))
+  _bw=$((_dlen + 5)); [ "$_sa" -eq 1 ] && _bw=$((_bw + 4))
   BW=$((BW + _bw))
 }
 
@@ -647,21 +725,21 @@ EOF
   _avail=$((budget - 12))          # reserve for two edge counters + seps
   _lo=$_ci _hi=$_ci
   eval "_l=\${$_ci}"; _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
-  _w=$((${#_nm} + 5))
+  _dn "$_nm"; _w=$((_dlen + 5))
   _stall=0 _side=r                 # grow alternately until neither fits
   while [ "$_stall" -lt 2 ]; do
     _moved=0
     if [ "$_side" = r ] && [ "$_hi" -lt "$_tot" ]; then
       eval "_l=\${$((_hi + 1))}"
       _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
-      _nw=$((${#_nm} + 5))
+      _dn "$_nm"; _nw=$((_dlen + 5))
       if [ $((_w + _nw + 1)) -le "$_avail" ]; then
         _hi=$((_hi + 1)); _w=$((_w + _nw + 1)); _moved=1
       fi
     elif [ "$_side" = l ] && [ "$_lo" -gt 1 ]; then
       eval "_l=\${$((_lo - 1))}"
       _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
-      _nw=$((${#_nm} + 5))
+      _dn "$_nm"; _nw=$((_dlen + 5))
       if [ $((_w + _nw + 1)) -le "$_avail" ]; then
         _lo=$((_lo - 1)); _w=$((_w + _nw + 1)); _moved=1
       fi

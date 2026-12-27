@@ -168,4 +168,49 @@ _n=$(printf '%s' "$(opt 'status-format[0]')" \
   || fail "the stash was overwritten with a bannered value:
 $(opt @mux-sf0-default)"
 
+# --- the WINDOW LIST is split: pinned first, the rest scroll --------------
+# Surgery on the stashed default, located by brace depth. The fixture has the
+# default's shape: a list region, its markers, and one #{W:NOTCUR,CUR} loop.
+: >"$OPTS"
+_def='L#[list=on align=left]#[list=left-marker]<#[list=right-marker]>'
+_def="$_def"'#[list=on]#{W:A#{x,y},B list=focus #[norange list=on default]}T'
+printf 'status-format[0]\t%s\n' "$_def" >"$OPTS"
+banner >/dev/null
+_sf=$(opt 'status-format[0]')
+case $_sf in
+  *'#[list=left-marker]◂#[list=right-marker]▸'*) ;;
+  *) fail "the window scroll markers are not triangles: [$_sf]" ;;
+esac
+_pin='#{||:#{@mux-pin},#{&&:#{window_start_flag},#{==:#{W:#{@mux-pin}},}}}'
+_want="L#[nolist align=#{status-justify}]#{W:#{?$_pin,A#{x,y},},"
+_want="$_want#{?$_pin,B #[norange default],}}#[list=on align=left]"
+case $_sf in
+  "$_want"*) ;;
+  *) fail "the pinned region is wrong (it must sit OUTSIDE the list and
+drop list=focus): [$_sf]" ;;
+esac
+_want="#[list=on]#{W:#{?$_pin,,A#{x,y}},"
+_want="$_want#{?$_pin,,B list=focus #[norange list=on default]}}T"
+case $_sf in
+  *"$_want"*) ;;
+  *) fail "the scrolling region does not hold the unpinned windows: [$_sf]" ;;
+esac
+
+# A CUSTOMISED format, with no default-shaped loop, is left exactly as it was.
+: >"$OPTS"
+printf 'status-format[0]\t%s\n' 'MINE #{W:x}' >"$OPTS"
+banner >/dev/null
+case $(opt 'status-format[0]') in
+  'MINE #{W:x}#[align=centre]'*) ;;
+  *) fail "a custom status-format was rewritten: [$(opt 'status-format[0]')]" ;;
+esac
+
+# --- tab names go through @mux-win-w, and only once -----------------------
+: >"$OPTS"
+printf 'status-format[0]\tX\nwindow-status-format\t#I:#W#F\n' >"$OPTS"
+banner >/dev/null; banner >/dev/null
+[ "$(opt window-status-format)" = '#I:#{=/#{@mux-win-w}/…:window_name}#F' ] \
+  || fail "the tab name is not cut through @mux-win-w exactly once: \
+[$(opt window-status-format)]"
+
 pass

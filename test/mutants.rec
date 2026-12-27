@@ -3074,8 +3074,8 @@ t mux-strip
 # session draws the UNWIRED plug forever: the loudest glyph on the strip,
 # announcing the one agent the human was told to ignore. Neither assertion
 # kills this alone, which is the two-guards pattern again.
--   | awk -F'\t' '$2 != "" && $3 != "agent" { print $7 }')
-+   | awk -F'\t' '$2 != "" { print $7 }')
+-   | awk -F'\t' '$2 != "" && $3 != "agent" { print $8 }')
++   | awk -F'\t' '$2 != "" { print $8 }')
 m drawing the UNWIRED plug
 
 = next-blocked-offers-a-worker-to-the-human
@@ -5775,8 +5775,8 @@ m box-empty
 = strip-range-carries-the-name
 f libexec/mux-agent-state-render
 t mux-strip
--   BS="$BS#[range=user|s:$_so]#[default]#[$sty]$_p$_mk $_nm$_af$_bp"
-+   BS="$BS#[range=user|s:$_nm]#[default]#[$sty]$_p$_mk $_nm$_af$_bp"
+-   BS="$BS#[range=user|s:$_so]#[default]#[$sty]$_p$_mk $_dnm$_af$_bp"
++   BS="$BS#[range=user|s:$_nm]#[default]#[$sty]$_p$_mk $_dnm$_af$_bp"
 m not ranged by its id
 
 = click-id-taken-as-a-name
@@ -5803,8 +5803,8 @@ m did not scroll eight sessions
 = strip-holds-no-room-for-pins
 f libexec/mux-agent-state-render
 t mux-strip
--       if ($5 != "") { pin[$7] += w; haspin[$7] = 1 }
-+       if ($5 != "") { haspin[$7] = 1 }
+-       if ($5 != "") { pf[$8] += w; pt[$8] += tw; haspin[$8] = 1 }
++       if ($5 != "") { haspin[$8] = 1 }
 m did not narrow the strip
 
 = strip-ignores-the-left-width
@@ -5831,8 +5831,8 @@ m does not hold the ellipsis
 = name-cut-written-every-redraw
 f libexec/mux-agent-state-render
 t mux-strip
-- if [ -n "$_snw_pad" ] && [ -n "${4+x}" ] && [ "${4:-}" != "$_snw_pad" ]; then
-+ if [ -n "$_snw_pad" ] && [ -n "${4+x}" ]; then
+-   && [ "${4:-}" != "$_snw/$_snpad/$_winw" ]; then
++   ; then
 m unchanged name cut was written again
 
 = style-left-width-forgets-the-banner
@@ -5848,3 +5848,66 @@ t mux-style
 -   _lw=$((_lw + ${#_host} + 3))
 +   :
 m columns were drawn
+
+= tight-mode-never-entered
+f libexec/mux-agent-state-render
+t mux-strip
+-   if [ $((_cmin - _held)) -lt "$MUX_BAR_STRIP_MIN" ]; then
++   if false; then
+m did not go tight
+
+= tight-mode-left-behind
+f libexec/mux-agent-state-render
+t mux-strip
+-       set-option -gu @mux-win-w 2>/dev/null || true
++       set-option -g @mux-sname-w "$_snw" 2>/dev/null || true
+m left tight mode's tab cut in place
+
+= tight-mode-decided-on-its-own-cut
+f libexec/mux-agent-state-render
+t mux-strip
+-       if (on != "" && L > on + 0) w = w - (on + 1) + L
++       w = w
+m tight mode flapped
+
+= window-markers-stay-angles
+f libexec/mux-status-banner
+t mux-click
+-     "#[list=left-marker]◂#[list=right-marker]▸" substr(head, m + length(mk))
++     "#[list=left-marker]<#[list=right-marker]>" substr(head, m + length(mk))
+m not triangles
+
+= pinned-region-keeps-list-focus
+f libexec/mux-status-banner
+t mux-click
+-   gsub(/list=focus /, "", bp)
++   bp = bp
+m pinned region is wrong
+
+= pinned-rule-ignores-the-pin
+f libexec/mux-status-banner
+t mux-click
+- pin='#{||:#{@mux-pin},#{&&:#{window_start_flag},#{==:#{W:#{@mux-pin}},}}}'
++ pin='#{window_start_flag}'
+m pinned region is wrong
+
+= tab-name-never-cut
+f libexec/mux-status-banner
+t mux-click
+-           f = substr(f, 1, i - 1) r substr(f, i + 2)
++           break
+m not cut through @mux-win-w
+
+= tight-mode-decided-per-client
+f libexec/mux-agent-state-render
+t mux-strip
+-     [ "$_w" -ge "$_cmin" ] || _cmin=$_w
++     :
+m ignored the 70-column client
+
+= tight-mode-leaves-chips-whole
+f libexec/mux-agent-state-render
+t mux-strip
+-     _chipcut=$MUX_BAR_TIGHT_CHIP
++     :
+m did not cut the strip's chip names

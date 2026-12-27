@@ -1270,6 +1270,37 @@ The explorer (\c
 .B click " (status)"
 Click a session chip in the strip to jump straight to it, or the view
 indicator at the right end to cycle how view tension is resolved.
+.SH THE STATUS BAR
+The bar holds three things that compete for one line: the session name on
+the left, the window list, and the session strip on the right. mux sizes
+them so the bar is the same width layout in EVERY session, and nothing moves
+as you switch.
+.TP
+.B the left name
+cut to the shortest prefix that keeps every session's name distinct, never
+under 8 characters, and padded to one width, with a trailing \(lq\&...\(rq when
+cut. The strip still shows full names.
+.TP
+.B pinned windows
+are drawn first, outside the scrolling window list, and never scroll off.
+A window is pinned when it has the window option
+.BR @mux\-pin ,
+or when it is a session's first window and nothing in that session is
+pinned. The remaining windows scroll, behind small left and right triangle
+markers.
+.TP
+.B the strip
+takes what is left of the client's width after the left side, the widest set
+of pinned windows in ANY session, and one slot for an unpinned current
+window. When its sessions do not fit, it keeps their order and scrolls
+around the current one, with a count of hidden sessions beside a small
+triangle at each edge; an edge turns red when a hidden session is blocked.
+.TP
+.B tight mode
+switches on only when even that reserve does not fit the NARROWEST attached
+client (very long names on a small terminal): window tabs, the left name and
+the strip's chips are all cut short, and distinctness is given up. It ends by
+itself when the narrow client leaves.
 .SH CONTEXTS AND PARTITIONS
 mux core knows nothing about any particular notion of "context" (a
 work/personal split, a namespace, a git host). It asks an OPTIONAL command for

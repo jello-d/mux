@@ -188,7 +188,8 @@ set -g status-right-length 160
 # The width, the name cut and the left side's width ride as arguments, so the
 # strip can size itself to this client with no extra tmux call.
 set -g status-right '#(mux agent-render #S #{client_name} #{client_width}'
-set -ga status-right ' #{@mux-sname-w}/#{@mux-sname-pad} #{@mux-left-w})'
+set -ga status-right ' #{@mux-sname-w}/#{@mux-sname-pad}/#{@mux-win-w}'
+set -ga status-right ' #{@mux-left-w})'
 
 # tmux rescales panes proportionally on resize, so a mux bottom pane does not
 # keep the height its layout asked for. Re-apply it whenever the geometry can

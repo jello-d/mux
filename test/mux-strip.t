@@ -95,9 +95,9 @@ no_has() { case "$1" in *"$2"*) fail "$3: unwanted [$2] in [$(vis "$1")]" ;;
 #
 # Fields: pane id, @mux-agent, @mux-attention, window index, @mux-pin, tab
 # text, session: the session LAST because a name may contain a space.
-{ printf '%%1\t\t\t0\t\t0:w\talpha\n'
-  printf '%%2\t\t\t0\t\t0:w\tdelta\n'
-  printf '%%3\t1\t\t0\t\t0:w\tcharlie\n'; } >"$PANES"
+{ printf '%%1\t\t\t0\t\t0:w\tw\talpha\n'
+  printf '%%2\t\t\t0\t\t0:w\tw\tdelta\n'
+  printf '%%3\t1\t\t0\t\t0:w\tw\tcharlie\n'; } >"$PANES"
 _o=$(vis "$(render delta 400)")
 has "$_o" "$MUX_GLYPH_UNWIRED charlie" "charlie has an agent pane and no
 record, so it must draw the unwired glyph rather than reading like a plain
@@ -136,7 +136,8 @@ printf '%%1\n%%2\n%%3\n' >"$PANES"
 # records would leave a worker-only session drawing the UNWIRED plug forever,
 # which is the loudest glyph on the strip announcing the one agent the human
 # was told to ignore.
-printf '%%1\t\t\t0\t\t0:w\talpha\n%%7\t1\tagent\t0\t\t0:w\tbravo\n' >"$PANES"
+{ printf '%%1\t\t\t0\t\t0:w\tw\talpha\n'
+  printf '%%7\t1\tagent\t0\t\t0:w\tw\tbravo\n'; } >"$PANES"
 agent_rec "$T/run/mux/agent-state/global/p7" blocked %7 100 bravo x
 _o=$(vis "$(render alpha 400)")
 no_has "$_o" "$MUX_GLYPH_BLOCKED bravo" "a worker blocked on its supervisor
@@ -150,7 +151,7 @@ read as agentless, which is what it is from the human's side"
 
 # AND THE CONTROL: the same record with no attention declared DOES paint the
 # chip, so the silence above is the marker's doing and not a broken fixture.
-printf '%%1\t\t\t0\t\t0:w\talpha\n%%7\t1\t\t0\t\t0:w\tbravo\n' >"$PANES"
+printf '%%1\t\t\t0\t\t0:w\tw\talpha\n%%7\t1\t\t0\t\t0:w\tw\tbravo\n' >"$PANES"
 _o=$(vis "$(render alpha 400)")
 has "$_o" "$MUX_GLYPH_BLOCKED bravo" "control: an undeclared blocked agent
 must still reach the human, or the assertions above prove only that the
@@ -537,11 +538,12 @@ has "$(vis "$_o")" 'vicus-titan-arch' "the chip no longer draws the full name"
 # the window list no room. With the client width passed ($3), the strip takes
 # what is left after the left side and the pinned windows, and scrolls (the
 # edge counts) when that is not enough.
-SETLOG=$T/setlog; export SETLOG
+SETLOG=$T/setlog; CLIENTW=$T/clientw; export SETLOG CLIENTW
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
 case "$*" in
 *set-option*)    printf '%s\n' "$*" >>"$SETLOG" ;;
+*'-F #{client_width}') cat "$CLIENTW" 2>/dev/null ;;
 *session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
 *list-sessions*) cat "$SESSIONS" ;;
 *list-panes*)    cat "$PANES" ;;
@@ -570,15 +572,15 @@ printf 'alpha\nbravo\ncharlie\ndelta\necho\nfoxtrot\ngolf\nhotel\n' \
 _n=20
 for _s in alpha bravo charlie delta echo foxtrot golf hotel; do
   _n=$((_n + 1))
-  printf '%%%s\t1\t\t0\t\t0:main*\t%s\n' "$_n" "$_s" >>"$PANES"
+  printf '%%%s\t1\t\t0\t\t0:main*\tmain\t%s\n' "$_n" "$_s" >>"$PANES"
   st "%$_n" idle "$_s"
 done
-_wide=$(rw delta 400 8/8 0)
+_wide=$(rw delta 400 8/8/ 0)
 case $(vis "$_wide") in
   *'◂'*|*'▸'*) fail "a 400-column client scrolled the strip: [$(vis \
 "$_wide")]" ;;
 esac
-_narrow=$(rw delta 100 8/8 0)
+_narrow=$(rw delta 100 8/8/ 0)
 case $(vis "$_narrow") in
   *'◂'*|*'▸'*) ;;
   *) fail "a 100-column client did not scroll eight sessions: [$(vis \
@@ -587,17 +589,18 @@ esac
 [ "$(cols "$_narrow")" -le 70 ] \
   || fail "the strip took $(cols "$_narrow") of 100 columns"
 # The LEFT side's width ($5) is held too: a wider banner leaves less.
-_lw=$(cols "$(rw delta 140 8/8 0)")
-_lw30=$(cols "$(rw delta 140 8/8 30)")
+_lw=$(cols "$(rw delta 140 8/8/ 0)")
+_lw30=$(cols "$(rw delta 140 8/8/ 30)")
 [ "$_lw30" -lt "$_lw" ] \
   || fail "a 30-column left side did not narrow the strip ($_lw30 vs $_lw)"
 
 # --- a PINNED window is held room for, across every session ----------------
 # Widest pinned set in ANY session, so the strip is one width wherever you
 # are: give one other session a long pinned window and this one narrows too.
-_before=$(cols "$(rw delta 140 8/8 0)")
-printf '%%99\t\t\t1\t1\t1:a-very-long-log-window-name\tgolf\n' >>"$PANES"
-_after=$(cols "$(rw delta 140 8/8 0)")
+_before=$(cols "$(rw delta 140 8/8/ 0)")
+printf '%%99\t\t\t1\t1\t1:a-very-long-log-window-name\t%s\tgolf\n' \
+  a-very-long-log-window-name >>"$PANES"
+_after=$(cols "$(rw delta 140 8/8/ 0)")
 [ "$_after" -lt "$_before" ] \
   || fail "a long pinned window elsewhere did not narrow the strip \
 ($_after vs $_before)"
@@ -607,25 +610,92 @@ _after=$(cols "$(rw delta 140 8/8 0)")
 # more when any name is cut, for the ellipsis), and ONLY when it changes.
 printf 'vicus-titan-arch\nvicus-titan-analysis\nmux\n' >"$SESSIONS"
 : >"$SETLOG"
-rw mux 400 / 0 >/dev/null
+rw mux 400 // 0 >/dev/null
 grep -q '@mux-sname-w 14' "$SETLOG" \
   || fail "the name cut is not the shortest distinct prefix: [$(cat \
 "$SETLOG")]"
 grep -q '@mux-sname-pad 15' "$SETLOG" \
   || fail "the name pad does not hold the ellipsis: [$(cat "$SETLOG")]"
 : >"$SETLOG"
-rw mux 400 14/15 0 >/dev/null
+rw mux 400 14/15/ 0 >/dev/null
 [ ! -s "$SETLOG" ] \
   || fail "an unchanged name cut was written again: [$(cat "$SETLOG")]"
 # A lone short name is not cut below the floor, and nothing is padded for
 # an ellipsis that is never drawn.
 printf 'mux\nalpha\n' >"$SESSIONS"
 : >"$SETLOG"
-rw mux 400 / 0 >/dev/null
+rw mux 400 // 0 >/dev/null
 grep -q '@mux-sname-w 5' "$SETLOG" \
   || fail "short names were cut below their own length: [$(cat \
 "$SETLOG")]"
 grep -q '@mux-sname-pad 5' "$SETLOG" \
   || fail "uncut names were padded for an ellipsis: [$(cat "$SETLOG")]"
+
+# --- TIGHT MODE: very long names on a small terminal ---------------------
+# Only when even the reserve leaves the strip under its minimum: tabs are cut
+# (@mux-win-w), the left name is cut below distinctness, and both are
+# undone when the client is wide again. The decision is taken on FULL widths,
+# so the cut it causes cannot end it: no flapping between redraws.
+printf 'a-long-session-one\na-long-session-two\n' >"$SESSIONS"
+_lw=a-supervisor-main-window-name
+{ printf '%%31\t\t\t0\t\t0:%s*\t%s\ta-long-session-one\n' "$_lw" "$_lw"
+  printf '%%32\t\t\t0\t\t0:%s*\t%s\ta-long-session-two\n' "$_lw" "$_lw"; } \
+  >"$PANES"
+rm -f "$T"/run/mux/agent-state/global/*
+: >"$SETLOG"
+rw a-long-session-one 70 // 0 >/dev/null
+grep -q '@mux-win-w 10' "$SETLOG" \
+  || fail "a 70-column client with long names did not go tight: [$(cat \
+"$SETLOG")]"
+grep -q '@mux-sname-w 6' "$SETLOG" \
+  || fail "tight mode did not cut the left name: [$(cat "$SETLOG")]"
+# Wide again: the tab cut is UNSET (full names), not left behind.
+: >"$SETLOG"
+rw a-long-session-one 400 6/7/10 0 >/dev/null
+grep -q -- '-gu @mux-win-w' "$SETLOG" \
+  || fail "a wide client left tight mode's tab cut in place: [$(cat \
+"$SETLOG")]"
+# Already tight, with tmux drawing the CUT tab text: still tight, so no write.
+# 80 columns is the width that tells: the FULL tabs leave the strip under its
+# minimum, the CUT ones would not, so a decision taken on what tmux draws
+# would leave tight mode and re-enter it on the next redraw.
+_cut='a-supervi…'
+{ printf '%%31\t\t\t0\t\t0:%s*\t%s\ta-long-session-one\n' "$_cut" "$_lw"
+  printf '%%32\t\t\t0\t\t0:%s*\t%s\ta-long-session-two\n' "$_cut" "$_lw"; } \
+  >"$PANES"
+: >"$SETLOG"
+rw a-long-session-one 80 6/7/10 0 >/dev/null
+[ ! -s "$SETLOG" ] \
+  || fail "tight mode flapped: its own cut made it leave: [$(cat \
+"$SETLOG")]"
+
+# The NARROWEST client decides, because the cuts are tmux options every
+# client draws: a wide client beside a narrow one must agree with it, or the
+# two toggle the options on every redraw.
+printf 'a-long-session-one\na-long-session-two\n' >"$SESSIONS"
+{ printf '%%31\t\t\t0\t\t0:%s*\t%s\ta-long-session-one\n' "$_lw" "$_lw"
+  printf '%%32\t\t\t0\t\t0:%s*\t%s\ta-long-session-two\n' "$_lw" "$_lw"; } \
+  >"$PANES"
+printf '400\n70\n' >"$CLIENTW"
+: >"$SETLOG"
+rw a-long-session-one 400 // 0 >/dev/null
+grep -q '@mux-win-w 10' "$SETLOG" \
+  || fail "a 400-column client ignored the 70-column client beside it: \
+[$(cat "$SETLOG")]"
+rm -f "$CLIENTW"
+
+# In tight mode the strip's own chips are cut too: a current session whose
+# name is wider than the strip's minimum would otherwise leave nothing but a
+# fold count. The full name must not appear, the cut one must.
+printf '70\n' >"$CLIENTW"
+_o=$(vis "$(rw a-long-session-one 70 // 0)")
+case $_o in
+  *'a-long-ses…'*) ;;
+  *) fail "tight mode did not cut the strip's chip names: [$_o]" ;;
+esac
+case $_o in
+  *a-long-session-one*) fail "tight mode drew a full chip name: [$_o]" ;;
+esac
+rm -f "$CLIENTW"
 
 pass

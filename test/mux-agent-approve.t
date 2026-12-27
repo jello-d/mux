@@ -98,7 +98,7 @@ cat >"$T/bin/tmux" <<'STUB'
 case "$*" in
 *session_id*)    printf '$0 sess\n' ;;
 *list-sessions*) printf 'sess\n' ;;
-*list-panes*)    printf '%%1\t1\t\t0\t\t0:w\tsess\n' ;;
+*list-panes*)    printf '%%1\t1\t\t0\t\t0:w\tw\tsess\n' ;;
 *list-clients*)  printf '/dev/pts/0 161x64 sess 1\n' ;;
 *client_width*)  printf '161x64 161x63 latest on\n' ;;
 esac

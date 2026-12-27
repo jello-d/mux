@@ -23,6 +23,53 @@ fi
 
 # The two banners. Commas inside the styles are escaped #, so the #{?...} parser
 # does not read them as its own true/false separator.
+# THE WINDOW LIST IS SPLIT IN TWO, pinned then scrolling. A PINNED window is
+# always drawn, first, outside tmux's scrolling list, so the window that
+# matters (a supervisor's main, a log) never scrolls off a crowded bar; the
+# rest scroll inside the list, behind tmux's own markers, which are made the
+# same small triangles as the agent strip. Pinned means `@mux-pin` set, or the
+# FIRST window (window_start_flag) of a session where nothing is pinned
+# (`#{W:#{@mux-pin}}` concatenates every pin, so empty means none).
+#
+# Done as SURGERY on the stashed default rather than a format of mux's own,
+# so a user's customised status-format survives: the one loop is located by
+# brace depth and rewritten only when it has the default's shape. Anything
+# else is left exactly as it was. The scroll markers cannot carry a count:
+# tmux decides which windows fit at draw time.
+pin='#{||:#{@mux-pin},#{&&:#{window_start_flag},#{==:#{W:#{@mux-pin}},}}}'
+def=$(DEF=$def PIN=$pin awk 'BEGIN {
+  d = ENVIRON["DEF"]; p = ENVIRON["PIN"]
+  lead = "#[list=on]#{W:"
+  i = index(d, lead)
+  if (!i) { printf "%s", d; exit }
+  head = substr(d, 1, i - 1); rest = substr(d, i + length(lead))
+  depth = 1; cut = 0; end = 0
+  for (k = 1; k <= length(rest); k++) {
+    c = substr(rest, k, 1)
+    if (c == "{") depth++
+    else if (c == "}") { depth--; if (depth == 0) { end = k; break } }
+    else if (c == "," && depth == 1 && !cut) cut = k
+  }
+  if (!end || !cut) { printf "%s", d; exit }
+  a = substr(rest, 1, cut - 1); b = substr(rest, cut + 1, end - cut - 1)
+  tail = substr(rest, end + 1)
+  # The current window in the PINNED region is outside the list, so it must
+  # neither ask the list to keep it in view nor re-open the list after it.
+  bp = b
+  gsub(/list=focus /, "", bp)
+  gsub(/norange list=on default/, "norange default", bp)
+  mk = "#[list=left-marker]<#[list=right-marker]>"
+  m = index(head, mk)
+  if (m) head = substr(head, 1, m - 1) \
+    "#[list=left-marker]◂#[list=right-marker]▸" substr(head, m + length(mk))
+  lo = index(head, "#[list=on align=")
+  if (!lo) { printf "%s", d; exit }
+  pre = substr(head, 1, lo - 1); lst = substr(head, lo)
+  printf "%s#[nolist align=#{status-justify}]#{W:#{?%s,%s,},#{?%s,%s,}}", \
+    pre, p, a, p, bp
+  printf "%s#[list=on]#{W:#{?%s,,%s},#{?%s,,%s}}%s", lst, p, a, p, b, tail
+}')
+
 pfx='#[fg=colour231#,bg=colour61#,bold]'
 pfx="$pfx  ⌨ PREFIX ENABLED ⌨  #[default]"
 zoom='#[fg=colour16#,bg=colour214#,bold] ⛶ ZOOM · '
@@ -32,3 +79,21 @@ zoom="$zoom""C-Space z to restore #[default]"
 banner="#[align=centre]#{?client_prefix,$pfx,#{?window_zoomed_flag,$zoom,}}"
 
 tmux set -g "status-format[0]" "$def$banner"
+
+# THE TAB'S NAME IS CUT ONLY IN TIGHT MODE. `mux agent-render` sets
+# @mux-win-w when even the bar's reserve cannot fit the client (very long
+# names on a small terminal) and unsets it otherwise; unset, this draws the
+# full name. `#W` is replaced where it appears, so a customised format keeps
+# everything else, and a second run finds no `#W` left to replace.
+for _o in window-status-format window-status-current-format; do
+  _f=$(tmux show -gqv "$_o")
+  case $_f in
+    (*'#W'*)
+      _f=$(F=$_f awk 'BEGIN { f = ENVIRON["F"]
+        r = "#{=/#{@mux-win-w}/…:window_name}"
+        while ((i = index(f, "#W")) > 0)
+          f = substr(f, 1, i - 1) r substr(f, i + 2)
+        printf "%s", f }')
+      tmux set -g "$_o" "$_f" ;;
+  esac
+done
