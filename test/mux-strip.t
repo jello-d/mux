@@ -181,7 +181,7 @@ has "$_o" "$MUX_GLYPH_BLOCKED" "summary: dropped the needs-you count"
 # arithmetic, and a sample would sail straight past a hole between two tiers.
 #
 # Tier discrimination is ORDERED and uses marks that cannot occur otherwise:
-# `·2·` is the fold, `‹`/`›` the window edges, `99h` the age field.
+# `·2·` is the fold, `◂`/`▸` the window edges, `99h` the age field.
 # Testing for a bare "d" as the age marker matched the "d" in "delta", which is
 # how this first passed while proving nothing.
 _saw_age=0 _saw_noage=0 _saw_fold=0 _saw_edge=0 _saw_sum=0
@@ -194,7 +194,7 @@ _check() {
   esac
   case $_r in
     *"·2·"*)   _saw_fold=1 ;;
-    *"‹"*|*"›"*) _saw_edge=1 ;;
+    *"◂"*|*"▸"*) _saw_edge=1 ;;
     *99h*)                 _saw_age=1 ;;
     *alpha*)               _saw_noage=1 ;;
     *)                     _saw_sum=1 ;;
@@ -575,12 +575,12 @@ for _s in alpha bravo charlie delta echo foxtrot golf hotel; do
 done
 _wide=$(rw delta 400 8/8 0)
 case $(vis "$_wide") in
-  *'‹'*|*'›'*) fail "a 400-column client scrolled the strip: [$(vis \
+  *'◂'*|*'▸'*) fail "a 400-column client scrolled the strip: [$(vis \
 "$_wide")]" ;;
 esac
 _narrow=$(rw delta 100 8/8 0)
 case $(vis "$_narrow") in
-  *'‹'*|*'›'*) ;;
+  *'◂'*|*'▸'*) ;;
   *) fail "a 100-column client did not scroll eight sessions: [$(vis \
 "$_narrow")]" ;;
 esac

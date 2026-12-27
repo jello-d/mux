@@ -24,7 +24,7 @@
 # GRACEFUL REDUCTION: the strip is measured against status-right-length and,
 # when the full chips overflow, degrades in tiers rather than letting tmux
 # truncate it blind: drop the age field, then fold runs of agentless sessions
-# into a ·N· cluster, then window around the current session with ‹N / N› edge
+# into a ·N· cluster, then window around the current session with ◂N / N▸ edge
 # counts, then a bare "needs-you count · total". The order is ALWAYS tmux's (so
 # ( / ) still reads left-to-right); reduction only compresses low-signal
 # sessions. Invariant: a blocked (needs-you) session is never silently dropped;
@@ -583,9 +583,9 @@ _emit_cluster() {
 
 # _emit_edge SIDE COUNT BLOCKED -> a window-edge counter for COUNT sessions off
 # that side; if BLOCKED it wears the caution glyph, so a needs-you off-window
-# is NEVER silently lost. SIDE 'l' points left (‹), 'r' points right (›).
+# is NEVER silently lost. SIDE 'l' points left (◂), 'r' points right (▸).
 _emit_edge() {
-  [ "$1" = l ] && _tx="‹$2" || _tx="$2›"
+  [ "$1" = l ] && _tx="◂$2" || _tx="$2▸"
   _sep
   if [ "$3" -eq 1 ]; then
     [ "$1" = l ] && _tx="$MUX_GLYPH_BLOCKED$_tx" \
