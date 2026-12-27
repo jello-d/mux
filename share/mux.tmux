@@ -158,7 +158,13 @@ set -g set-titles-string '#{@mux-prefix}#S:#W⠀⠀⠀⠀[#{host_short}]'
 # needed. It also (re)applies the theme and title prefix as side effects every
 # status-interval and on the hooks below. Length allows for banner + host + #S.
 set -g status-left-length 100
-set -g status-left '#(mux style #S #{pane_pid})#[bold]#S#[default] '
+# The name is CUT to the shortest prefix that keeps every session distinct and
+# PADDED to one width, both computed by `mux agent-render` (it sees every
+# name): the left side is the same size in every session, so nothing on the
+# bar moves as you switch. Unset, both draw the full name.
+set -g status-left '#(mux style #S #{pane_pid})#[bold]'
+set -ga status-left '#{p/#{@mux-sname-pad}:#{=/#{@mux-sname-w}/…:session_name}}'
+set -ga status-left '#[default] '
 # A small orange marker on the left while a pane is zoomed (empty otherwise;
 # commas inside the #{?...} escaped as #,). The LOUD mode banners (a bright
 # centred "PREFIX ENABLED" while the prefix is held, and the zoom EXIT hint), 
@@ -179,7 +185,10 @@ run-shell "mux status-banner"
 set -g status-interval 2
 set -g status-right-length 160
 # Trailing space: a one-column margin so the strip does not butt the right edge.
-set -g status-right '#(mux agent-render #S #{client_name})'
+# The width, the name cut and the left side's width ride as arguments, so the
+# strip can size itself to this client with no extra tmux call.
+set -g status-right '#(mux agent-render #S #{client_name} #{client_width}'
+set -ga status-right ' #{@mux-sname-w}/#{@mux-sname-pad} #{@mux-left-w})'
 
 # tmux rescales panes proportionally on resize, so a mux bottom pane does not
 # keep the height its layout asked for. Re-apply it whenever the geometry can

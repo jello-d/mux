@@ -136,9 +136,14 @@ dir=$(mux_agent_dir)
 # checkpoint paints its whole session blocked, and `next-blocked` walks the
 # human to an agent that does not need them. The marker costs nothing: the
 # round trip was already being made.
-_panes=$(tmux list-panes -a \
-  -F '#{pane_id}	#{@mux-agent}	#{@mux-attention}	#{session_name}' \
-  2>/dev/null || true)
+#
+# THE WINDOW FIELDS RIDE ALONG TOO (index, `@mux-pin`, and the tab text tmux
+# would draw), for the width budget below: the bar holds room for each
+# session's PINNED windows, and measuring the real tab text is exact where
+# guessing from `window-status-format`'s default would not be.
+_panes=$(tmux list-panes -a -F "$(printf '%s\t' '#{pane_id}' \
+  '#{@mux-agent}' '#{@mux-attention}' '#{window_index}' '#{@mux-pin}' \
+  '#{T:window-status-format}')#{session_name}" 2>/dev/null || true)
 # EMPTY MUST STAY EMPTY. `printf '%s\n' ""` emits a NEWLINE, which `tr` turns
 # into a space, which makes `live` non-empty, and the prune below is guarded
 # on exactly that emptiness, because an empty pane list means the QUERY FAILED
@@ -152,7 +157,7 @@ live=" "
 # `api-2`, which is the bug this codebase has shipped four times.
 _agented="
 $(printf '%s\n' "$_panes" \
-  | awk -F'\t' '$2 != "" && $3 != "agent" { print $4 }')
+  | awk -F'\t' '$2 != "" && $3 != "agent" { print $7 }')
 "
 # THE PANES THIS STRIP MUST NOT SPEAK FOR: attention declared to the agent
 # side. Space-padded by the consumer, one id per line here.
@@ -357,6 +362,86 @@ $_SLIST
 EOF
 [ "$nsess" -gt 0 ] || exit "$MUX_EC_OK"
 
+# THE NAME ON THE LEFT IS THE SHORTEST PREFIX THAT KEEPS EVERY NAME
+# DISTINCT, never fewer than MUX_BAR_NAME_MIN characters: `vicus-titan-arch`
+# beside `vicus-titan-analysis` reads `vicus-titan-ar…`, so one long name
+# cannot eat the bar. The strip still draws full names (it scrolls). Every
+# name is cut to the same width and padded to the same width, so the left
+# side is one size in every session:
+#
+#   @mux-sname-w    characters kept (the truncation)
+#   @mux-sname-pad  columns drawn, one more when any name is cut, for the `…`
+#
+# status-left draws #{p/#{@mux-sname-pad}:#{=/#{@mux-sname-w}/…:session_name}}
+# (measured: with both unset it draws the full name, unpadded). Written here,
+# the one place that walks every name each redraw, and ONLY when they change:
+# $4 is their current `W/PAD`, passed by the status-right format, so the common
+# case costs no tmux call at all.
+MUX_BAR_NAME_MIN=8
+_snw_pad=$(printf '%s\n' "$_SLIST" | awk -v floor="$MUX_BAR_NAME_MIN" '
+  { sub(/^[^ ]* /, ""); if ($0 != "") n[++c] = $0 }
+  END {
+    w = 0; mx = 0
+    for (i = 1; i <= c; i++) {
+      l = length(n[i]); if (l > mx) mx = l
+      p = 0
+      for (j = 1; j <= c; j++) {
+        if (i == j) continue
+        k = 0
+        while (k < l && substr(n[i], k + 1, 1) == substr(n[j], k + 1, 1)) k++
+        if (k > p) p = k
+      }
+      u = p + 1; if (u > l) u = l
+      if (u > w) w = u
+    }
+    if (w < floor) w = floor
+    if (w > mx) w = mx
+    pad = (mx > w) ? w + 1 : w
+    print w "/" pad
+  }') || _snw_pad=
+# A failed measure costs the name cut, never the strip: under set -e a bare
+# failing substitution here would blank the whole bar.
+case $_snw_pad in
+  [0-9]*/[0-9]*) ;;
+  *) _snw_pad= ;;
+esac
+_snw=${_snw_pad%/*}
+_snpad=${_snw_pad#*/}
+[ -n "$_snpad" ] || _snpad=0
+if [ -n "$_snw_pad" ] && [ -n "${4+x}" ] && [ "${4:-}" != "$_snw_pad" ]; then
+  tmux set-option -g @mux-sname-w "$_snw" \; \
+    set-option -g @mux-sname-pad "$_snpad" 2>/dev/null || true
+fi
+
+# The tab widths the bar holds for windows. A tab is what tmux draws for
+# it, measured from #{T:window-status-format} with its #[...] style runs
+# removed, plus one column of separator. The current window draws with
+# window-status-current-format instead, which is why one unpinned SLOT is
+# held rather than its exact width.
+MUX_BAR_WINDOW_SLOT=16
+# Never squeeze the strip below this, however wide the rest wants to be: the
+# window layout still shows the current session and the scroll counts.
+MUX_BAR_STRIP_MIN=24
+
+# _pinned_width -> the widest total of pinned tabs in any session.
+_pinned_width() {
+  printf '%s\n' "$_panes" | awk -F'\t' '
+    NF < 7 { next }
+    { k = $7 SUBSEP $4
+      if (k in seen) next
+      seen[k] = 1
+      t = $6; gsub(/#\[[^]]*\]/, "", t)
+      w = length(t) + 1
+      if ($5 != "") { pin[$7] += w; haspin[$7] = 1 }
+      if (!($7 in lo) || $4 + 0 < lo[$7]) { lo[$7] = $4 + 0; zero[$7] = w }
+      sess[$7] = 1 }
+    END { m = 0
+      for (x in sess) {
+        v = (x in haspin) ? pin[x] : zero[x]
+        if (v > m) m = v }
+      print m + 0 }'
+}
+
 # Width budget: columns status-right may fill (status-right-length), less the
 # one-space margin in its format string. MUX_STRIP_WIDTH overrides (tests).
 budget=${MUX_STRIP_WIDTH:-}
@@ -364,6 +449,33 @@ budget=${MUX_STRIP_WIDTH:-}
   2>/dev/null || true)
 [ -n "$budget" ] || budget=160
 budget=$((budget - 1))
+
+# THE CLIENT'S OWN WIDTH, passed as $3 (#{client_width}), caps it further:
+# status-right-length alone let eight sessions fill a 161-column bar and
+# squeeze the window list to nothing. What the strip may take is the client
+# width less what the bar holds for everything else, and that is the SAME in
+# every session, so the strip neither moves nor resizes as you switch:
+#
+#   left    mux-style's banner and host chip ($5, #{@mux-left-w}), then the
+#           session name as status-left draws it (see @mux-sname-pad)
+#   windows the widest set of PINNED tabs in any session (a window with
+#           @mux-pin, or its FIRST window where none has it), one slot for an
+#           unpinned current window, and tmux's two scroll markers
+#
+# Widest across ALL sessions, not this one: sized per session the strip
+# would breathe like an accordion as you switch, moving every chip out from
+# under the mouse. Only PINNED windows count, so a session with many workers
+# cannot starve the strip; the rest scroll.
+_cw=${3:-}
+case $_cw in ''|*[!0-9]*) _cw= ;; esac
+if [ -n "$_cw" ] && [ -z "${MUX_STRIP_WIDTH:-}" ]; then
+  _lw=${5:-0}
+  case $_lw in ''|*[!0-9]*) _lw=0 ;; esac
+  _held=$((_lw + _snpad + 1 + $(_pinned_width) + MUX_BAR_WINDOW_SLOT + 2 + 1))
+  _fit=$((_cw - _held))
+  [ "$_fit" -ge "$MUX_BAR_STRIP_MIN" ] || _fit=$MUX_BAR_STRIP_MIN
+  [ "$_fit" -ge "$budget" ] || budget=$_fit
+fi
 
 # Reserve the view indicator: the separator plus the glyph, no padding. Taken
 # off the top so every

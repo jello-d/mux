@@ -3074,8 +3074,8 @@ t mux-strip
 # session draws the UNWIRED plug forever: the loudest glyph on the strip,
 # announcing the one agent the human was told to ignore. Neither assertion
 # kills this alone, which is the two-guards pattern again.
--   | awk -F'\t' '$2 != "" && $3 != "agent" { print $4 }')
-+   | awk -F'\t' '$2 != "" { print $4 }')
+-   | awk -F'\t' '$2 != "" && $3 != "agent" { print $7 }')
++   | awk -F'\t' '$2 != "" { print $7 }')
 m drawing the UNWIRED plug
 
 = next-blocked-offers-a-worker-to-the-human
@@ -5792,3 +5792,59 @@ t mux-click
 -   mux_log click "switch to $_tgt failed: ${_err:-no reason given}"
 +   :
 m was not logged
+
+= strip-ignores-the-client-width
+f libexec/mux-agent-state-render
+t mux-strip
+-   [ "$_fit" -ge "$budget" ] || budget=$_fit
++   :
+m did not scroll eight sessions
+
+= strip-holds-no-room-for-pins
+f libexec/mux-agent-state-render
+t mux-strip
+-       if ($5 != "") { pin[$7] += w; haspin[$7] = 1 }
++       if ($5 != "") { haspin[$7] = 1 }
+m did not narrow the strip
+
+= strip-ignores-the-left-width
+f libexec/mux-agent-state-render
+t mux-strip
+-   _lw=${5:-0}
++   _lw=0
+m left side did not narrow
+
+= name-cut-ignores-the-others
+f libexec/mux-agent-state-render
+t mux-strip
+-         if (k > p) p = k
++         if (k > p) p = 0
+m not the shortest distinct prefix
+
+= name-pad-forgets-the-ellipsis
+f libexec/mux-agent-state-render
+t mux-strip
+-     pad = (mx > w) ? w + 1 : w
++     pad = w
+m does not hold the ellipsis
+
+= name-cut-written-every-redraw
+f libexec/mux-agent-state-render
+t mux-strip
+- if [ -n "$_snw_pad" ] && [ -n "${4+x}" ] && [ "${4:-}" != "$_snw_pad" ]; then
++ if [ -n "$_snw_pad" ] && [ -n "${4+x}" ]; then
+m unchanged name cut was written again
+
+= style-left-width-forgets-the-banner
+f libexec/mux-style
+t mux-style
+-     _lw=$((_lw + ${#MUX_CFG_label} + 4))
++     :
+m columns were drawn
+
+= style-left-width-forgets-the-chip
+f libexec/mux-style
+t mux-style
+-   _lw=$((_lw + ${#_host} + 3))
++   :
+m columns were drawn

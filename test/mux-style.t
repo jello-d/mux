@@ -49,6 +49,8 @@ case "$*" in
 "show-options -qv -t "*)
   _o=$*; _o=${_o##* }
   awk -F'\t' -v k="$_o" '$1==k{print $2; exit}' "$OPTS" 2>/dev/null ;;
+"set-option -g @mux-left-w "*)
+  printf 'leftw %s\n' "${4:-}" >>"$SETLOG" ;;
 "set-option -t "*)
   # set-option -t SESSION NAME VALUE
   shift 3; _n=$1; shift; _v=$*
@@ -234,5 +236,25 @@ case $_o in
   *) fail "the chip vanished when no context was configured: [$_o]" ;;
 esac
 [ -n "$(opt status-style)" ] || fail "no theme applied without a context"
+
+# --- the width it PRINTS is recorded as @mux-left-w ------------------------
+# The strip is a separate job and cannot see this output, so it holds room
+# for whatever this records. The number must be the width actually drawn:
+# measured here from the output itself with its style runs removed.
+# The config was removed by the case above, so the hook is put back: the
+# banner is the half whose width is easy to forget.
+printf 'context-command cc\n' >"$T/conf/config"
+printf 'label WORK\n' >"$T/conf/contexts/work.context"
+reset
+_o=$(CTX_TOKEN=work style s 4242)
+case $_o in
+  *'[[WORK]]'*) ;;
+  *) fail "precondition: no banner, so its width is untested: [$_o]" ;;
+esac
+_drawn=$(printf '%s' "$_o" | sed 's/#\[[^]]*\]//g' | awk '{ print length($0) }')
+_rec=$(sed -n 's/^leftw //p' "$SETLOG" | tail -1)
+[ -n "$_rec" ] || fail "@mux-left-w was never written: [$(cat "$SETLOG")]"
+[ "$_rec" = "$_drawn" ] \
+  || fail "@mux-left-w says $_rec, but $_drawn columns were drawn: [$_o]"
 
 pass

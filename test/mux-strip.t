@@ -93,10 +93,11 @@ no_has() { case "$1" in *"$2"*) fail "$3: unwanted [$2] in [$(vis "$1")]" ;;
 # naming the agent long after it exits, so neither can tell a running agent
 # from a finished one (measured).
 #
-# Fields: pane id, @mux-agent, session: the session LAST because a name may
-# contain a space.
-printf '%%1\t\t\talpha\n%%2\t\t\tdelta\n%%3\t1\t\tcharlie\n' \
-  >"$PANES"
+# Fields: pane id, @mux-agent, @mux-attention, window index, @mux-pin, tab
+# text, session: the session LAST because a name may contain a space.
+{ printf '%%1\t\t\t0\t\t0:w\talpha\n'
+  printf '%%2\t\t\t0\t\t0:w\tdelta\n'
+  printf '%%3\t1\t\t0\t\t0:w\tcharlie\n'; } >"$PANES"
 _o=$(vis "$(render delta 400)")
 has "$_o" "$MUX_GLYPH_UNWIRED charlie" "charlie has an agent pane and no
 record, so it must draw the unwired glyph rather than reading like a plain
@@ -135,7 +136,7 @@ printf '%%1\n%%2\n%%3\n' >"$PANES"
 # records would leave a worker-only session drawing the UNWIRED plug forever,
 # which is the loudest glyph on the strip announcing the one agent the human
 # was told to ignore.
-printf '%%1\t\t\talpha\n%%7\t1\tagent\tbravo\n' >"$PANES"
+printf '%%1\t\t\t0\t\t0:w\talpha\n%%7\t1\tagent\t0\t\t0:w\tbravo\n' >"$PANES"
 agent_rec "$T/run/mux/agent-state/global/p7" blocked %7 100 bravo x
 _o=$(vis "$(render alpha 400)")
 no_has "$_o" "$MUX_GLYPH_BLOCKED bravo" "a worker blocked on its supervisor
@@ -149,7 +150,7 @@ read as agentless, which is what it is from the human's side"
 
 # AND THE CONTROL: the same record with no attention declared DOES paint the
 # chip, so the silence above is the marker's doing and not a broken fixture.
-printf '%%1\t\t\talpha\n%%7\t1\t\tbravo\n' >"$PANES"
+printf '%%1\t\t\t0\t\t0:w\talpha\n%%7\t1\t\t0\t\t0:w\tbravo\n' >"$PANES"
 _o=$(vis "$(render alpha 400)")
 has "$_o" "$MUX_GLYPH_BLOCKED bravo" "control: an undeclared blocked agent
 must still reach the human, or the assertions above prove only that the
@@ -530,5 +531,101 @@ case $_o in
 truncates past 15 bytes: [$_o]" ;;
 esac
 has "$(vis "$_o")" 'vicus-titan-arch' "the chip no longer draws the full name"
+
+# --- the strip is sized to the CLIENT, less what the bar holds ---------------
+# status-right-length alone let eight sessions fill a 161-column bar and left
+# the window list no room. With the client width passed ($3), the strip takes
+# what is left after the left side and the pinned windows, and scrolls (the
+# edge counts) when that is not enough.
+SETLOG=$T/setlog; export SETLOG
+cat >"$T/bin/tmux" <<'EOF'
+#!/bin/sh
+case "$*" in
+*set-option*)    printf '%s\n' "$*" >>"$SETLOG" ;;
+*session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
+*list-sessions*) cat "$SESSIONS" ;;
+*list-panes*)    cat "$PANES" ;;
+*show-options*)  printf '\n' ;;
+*list-clients*)  printf '/dev/pts/0 161x64 alpha 1\n' ;;
+*client_width*)  printf '161x64 161x63 latest on alpha\n' ;;
+esac
+exit 0
+EOF
+chmod +x "$T/bin/tmux"
+# rw CURRENT CLIENTWIDTH NAMECUT LEFTWIDTH: render as the status line does,
+# with no MUX_STRIP_WIDTH, so the client width is what decides.
+rw() {
+  env -u TMUX -u TMUX_PANE -u MUX_STRIP_WIDTH XDG_RUNTIME_DIR="$T/run" \
+    TMPDIR="$T/tmpprobe" PATH="$T/bin:$PATH" \
+    "$HERE/libexec/mux-agent-state-render" "$1" testclient "$2" "$3" "$4" \
+    2>/dev/null
+}
+cols() { vis "$1" | awk '{ print length($0) }'; }
+rm -f "$T"/run/mux/agent-state/global/*
+printf 'alpha\nbravo\ncharlie\ndelta\necho\nfoxtrot\ngolf\nhotel\n' \
+  >"$SESSIONS"
+: >"$PANES"
+# Each holds an idle agent, so the collapse step (which folds AGENTLESS
+# sessions) cannot make room, and only scrolling can.
+_n=20
+for _s in alpha bravo charlie delta echo foxtrot golf hotel; do
+  _n=$((_n + 1))
+  printf '%%%s\t1\t\t0\t\t0:main*\t%s\n' "$_n" "$_s" >>"$PANES"
+  st "%$_n" idle "$_s"
+done
+_wide=$(rw delta 400 8/8 0)
+case $(vis "$_wide") in
+  *'‹'*|*'›'*) fail "a 400-column client scrolled the strip: [$(vis \
+"$_wide")]" ;;
+esac
+_narrow=$(rw delta 100 8/8 0)
+case $(vis "$_narrow") in
+  *'‹'*|*'›'*) ;;
+  *) fail "a 100-column client did not scroll eight sessions: [$(vis \
+"$_narrow")]" ;;
+esac
+[ "$(cols "$_narrow")" -le 70 ] \
+  || fail "the strip took $(cols "$_narrow") of 100 columns"
+# The LEFT side's width ($5) is held too: a wider banner leaves less.
+_lw=$(cols "$(rw delta 140 8/8 0)")
+_lw30=$(cols "$(rw delta 140 8/8 30)")
+[ "$_lw30" -lt "$_lw" ] \
+  || fail "a 30-column left side did not narrow the strip ($_lw30 vs $_lw)"
+
+# --- a PINNED window is held room for, across every session ----------------
+# Widest pinned set in ANY session, so the strip is one width wherever you
+# are: give one other session a long pinned window and this one narrows too.
+_before=$(cols "$(rw delta 140 8/8 0)")
+printf '%%99\t\t\t1\t1\t1:a-very-long-log-window-name\tgolf\n' >>"$PANES"
+_after=$(cols "$(rw delta 140 8/8 0)")
+[ "$_after" -lt "$_before" ] \
+  || fail "a long pinned window elsewhere did not narrow the strip \
+($_after vs $_before)"
+
+# --- the LEFT NAME is the shortest prefix that keeps names distinct --------
+# Written as @mux-sname-w (characters kept) and @mux-sname-pad (columns, one
+# more when any name is cut, for the ellipsis), and ONLY when it changes.
+printf 'vicus-titan-arch\nvicus-titan-analysis\nmux\n' >"$SESSIONS"
+: >"$SETLOG"
+rw mux 400 / 0 >/dev/null
+grep -q '@mux-sname-w 14' "$SETLOG" \
+  || fail "the name cut is not the shortest distinct prefix: [$(cat \
+"$SETLOG")]"
+grep -q '@mux-sname-pad 15' "$SETLOG" \
+  || fail "the name pad does not hold the ellipsis: [$(cat "$SETLOG")]"
+: >"$SETLOG"
+rw mux 400 14/15 0 >/dev/null
+[ ! -s "$SETLOG" ] \
+  || fail "an unchanged name cut was written again: [$(cat "$SETLOG")]"
+# A lone short name is not cut below the floor, and nothing is padded for
+# an ellipsis that is never drawn.
+printf 'mux\nalpha\n' >"$SESSIONS"
+: >"$SETLOG"
+rw mux 400 / 0 >/dev/null
+grep -q '@mux-sname-w 5' "$SETLOG" \
+  || fail "short names were cut below their own length: [$(cat \
+"$SETLOG")]"
+grep -q '@mux-sname-pad 5' "$SETLOG" \
+  || fail "uncut names were padded for an ellipsis: [$(cat "$SETLOG")]"
 
 pass
