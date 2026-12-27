@@ -85,7 +85,7 @@ _edit_parse() {
     _v=${_line#"$_k"}
     _v=${_v#"${_v%%[![:space:]]*}"}
     case $_k in
-      root|theme|agent|notify|layout|context) ;;
+      root|theme|agent|notify|window-order|layout|context) ;;
       *) _bad="unknown key '$_k'"; break ;;
     esac
     [ -n "$_v" ] || { _bad="'$_k' has no value"; break; }

@@ -155,6 +155,9 @@ _want() {   # <key> -> the default the SOURCE uses, or the empty string
     latch-restore) printf 'mux-sane' ;;
     session-mode)
       sed -n 's/^MUX_MODE_DEFAULT=\([a-z]*\)$/\1/p' "$HERE/lib/mux-mode_lib" ;;
+    window-order)
+      sed -n 's/^MUX_WINDOW_ORDER_DEFAULT=\([a-z]*\)$/\1/p' \
+        "$HERE/libexec/mux-status-banner" ;;
     env-timeout)
       grep -oE 'MUX_ENV_TIMEOUT_DEFAULT=[0-9]+' "$HERE/lib/mux-env_lib" \
         | cut -d= -f2 ;;
@@ -189,7 +192,8 @@ mv -f "$T/alive.1" "$T/alive"
 
 for _k in latch-transport latch-auth latch-classify latch-probe \
     latch-restore latch-backoff-rung latch-et-port env-timeout \
-    desktop-notifier-transport desktop-notifier-ignore session-mode; do
+    desktop-notifier-transport desktop-notifier-ignore session-mode \
+    window-order; do
   _w=$(_want "$_k"); _g=$(_decl "$_k")
   [ -n "$_w" ] || fail "the test could not scrape a default for $_k out of the
 source, so the assertion below would pass vacuously. The reader here has to

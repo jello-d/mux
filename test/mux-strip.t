@@ -95,9 +95,9 @@ no_has() { case "$1" in *"$2"*) fail "$3: unwanted [$2] in [$(vis "$1")]" ;;
 #
 # Fields: pane id, @mux-agent, @mux-attention, window index, @mux-pin, tab
 # text, session: the session LAST because a name may contain a space.
-{ printf '%%1\t\t\t0\t\t0:w\tw\talpha\n'
-  printf '%%2\t\t\t0\t\t0:w\tw\tdelta\n'
-  printf '%%3\t1\t\t0\t\t0:w\tw\tcharlie\n'; } >"$PANES"
+{ printf '%%1\t\t\t0\t\t0:w\tw\t@9\t\talpha\n'
+  printf '%%2\t\t\t0\t\t0:w\tw\t@9\t\tdelta\n'
+  printf '%%3\t1\t\t0\t\t0:w\tw\t@9\t\tcharlie\n'; } >"$PANES"
 _o=$(vis "$(render delta 400)")
 has "$_o" "$MUX_GLYPH_UNWIRED charlie" "charlie has an agent pane and no
 record, so it must draw the unwired glyph rather than reading like a plain
@@ -136,8 +136,8 @@ printf '%%1\n%%2\n%%3\n' >"$PANES"
 # records would leave a worker-only session drawing the UNWIRED plug forever,
 # which is the loudest glyph on the strip announcing the one agent the human
 # was told to ignore.
-{ printf '%%1\t\t\t0\t\t0:w\tw\talpha\n'
-  printf '%%7\t1\tagent\t0\t\t0:w\tw\tbravo\n'; } >"$PANES"
+{ printf '%%1\t\t\t0\t\t0:w\tw\t@9\t\talpha\n'
+  printf '%%7\t1\tagent\t0\t\t0:w\tw\t@9\t\tbravo\n'; } >"$PANES"
 agent_rec "$T/run/mux/agent-state/global/p7" blocked %7 100 bravo x
 _o=$(vis "$(render alpha 400)")
 no_has "$_o" "$MUX_GLYPH_BLOCKED bravo" "a worker blocked on its supervisor
@@ -538,10 +538,12 @@ has "$(vis "$_o")" 'vicus-titan-arch' "the chip no longer draws the full name"
 # the window list no room. With the client width passed ($3), the strip takes
 # what is left after the left side and the pinned windows, and scrolls (the
 # edge counts) when that is not enough.
-SETLOG=$T/setlog; CLIENTW=$T/clientw; export SETLOG CLIENTW
+SETLOG=$T/setlog; CLIENTW=$T/clientw; RANKLOG=$T/ranklog
+export SETLOG CLIENTW RANKLOG
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
 case "$*" in
+*set-option*@mux-rank*) printf '%s\n' "$*" >>"$RANKLOG" ;;
 *set-option*)    printf '%s\n' "$*" >>"$SETLOG" ;;
 *'-F #{client_width}') cat "$CLIENTW" 2>/dev/null ;;
 *session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
@@ -572,7 +574,7 @@ printf 'alpha\nbravo\ncharlie\ndelta\necho\nfoxtrot\ngolf\nhotel\n' \
 _n=20
 for _s in alpha bravo charlie delta echo foxtrot golf hotel; do
   _n=$((_n + 1))
-  printf '%%%s\t1\t\t0\t\t0:main*\tmain\t%s\n' "$_n" "$_s" >>"$PANES"
+  printf '%%%s\t1\t\t0\t\t0:main*\tmain\t@9\t\t%s\n' "$_n" "$_s" >>"$PANES"
   st "%$_n" idle "$_s"
 done
 _wide=$(rw delta 400 8/8/ 0)
@@ -598,7 +600,7 @@ _lw30=$(cols "$(rw delta 140 8/8/ 30)")
 # Widest pinned set in ANY session, so the strip is one width wherever you
 # are: give one other session a long pinned window and this one narrows too.
 _before=$(cols "$(rw delta 140 8/8/ 0)")
-printf '%%99\t\t\t1\t1\t1:a-very-long-log-window-name\t%s\tgolf\n' \
+printf '%%99\t\t\t1\t1\t1:a-very-long-log-window-name\t%s\t@9\t\tgolf\n' \
   a-very-long-log-window-name >>"$PANES"
 _after=$(cols "$(rw delta 140 8/8/ 0)")
 [ "$_after" -lt "$_before" ] \
@@ -638,8 +640,9 @@ grep -q '@mux-sname-pad 5' "$SETLOG" \
 # so the cut it causes cannot end it: no flapping between redraws.
 printf 'a-long-session-one\na-long-session-two\n' >"$SESSIONS"
 _lw=a-supervisor-main-window-name
-{ printf '%%31\t\t\t0\t\t0:%s*\t%s\ta-long-session-one\n' "$_lw" "$_lw"
-  printf '%%32\t\t\t0\t\t0:%s*\t%s\ta-long-session-two\n' "$_lw" "$_lw"; } \
+{ printf '%%31\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-one\n' "$_lw" "$_lw"
+  printf '%%32\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-two\n' \
+    "$_lw" "$_lw"; } \
   >"$PANES"
 rm -f "$T"/run/mux/agent-state/global/*
 : >"$SETLOG"
@@ -660,8 +663,9 @@ grep -q -- '-gu @mux-win-w' "$SETLOG" \
 # minimum, the CUT ones would not, so a decision taken on what tmux draws
 # would leave tight mode and re-enter it on the next redraw.
 _cut='a-supervi…'
-{ printf '%%31\t\t\t0\t\t0:%s*\t%s\ta-long-session-one\n' "$_cut" "$_lw"
-  printf '%%32\t\t\t0\t\t0:%s*\t%s\ta-long-session-two\n' "$_cut" "$_lw"; } \
+{ printf '%%31\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-one\n' "$_cut" "$_lw"
+  printf '%%32\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-two\n' \
+    "$_cut" "$_lw"; } \
   >"$PANES"
 : >"$SETLOG"
 rw a-long-session-one 80 6/7/10 0 >/dev/null
@@ -673,8 +677,9 @@ rw a-long-session-one 80 6/7/10 0 >/dev/null
 # client draws: a wide client beside a narrow one must agree with it, or the
 # two toggle the options on every redraw.
 printf 'a-long-session-one\na-long-session-two\n' >"$SESSIONS"
-{ printf '%%31\t\t\t0\t\t0:%s*\t%s\ta-long-session-one\n' "$_lw" "$_lw"
-  printf '%%32\t\t\t0\t\t0:%s*\t%s\ta-long-session-two\n' "$_lw" "$_lw"; } \
+{ printf '%%31\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-one\n' "$_lw" "$_lw"
+  printf '%%32\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-two\n' \
+    "$_lw" "$_lw"; } \
   >"$PANES"
 printf '400\n70\n' >"$CLIENTW"
 : >"$SETLOG"
@@ -697,5 +702,57 @@ case $_o in
   *a-long-session-one*) fail "tight mode drew a full chip name: [$_o]" ;;
 esac
 rm -f "$CLIENTW"
+
+# --- THE WINDOW ORDER: `@mux-rank` from each window's last state change ----
+# Window 0 is pinned by default (nothing in `rank` is pinned), so it takes no
+# rank. Window 3 is BLOCKED and older than the rest: first anyway, since the
+# window list cannot flag a blocked window it scrolled away. Then by epoch,
+# newest first. Window 5's worker is blocked but owes its attention to its
+# supervisor, so it ranks by epoch and is not promoted. Window 4 has no agent
+# record and its stale rank is cleared.
+_ad=$T/run/mux/agent-state/global
+rm -f "$_ad"/*
+printf 'rank\n' >"$SESSIONS"
+{ printf '%%40\t1\t\t0\t\t0:main\tmain\t@40\t\trank\n'
+  printf '%%41\t1\t\t1\t\t1:a\ta\t@41\t\trank\n'
+  printf '%%42\t1\t\t2\t\t2:b\tb\t@42\t\trank\n'
+  printf '%%43\t1\t\t3\t\t3:c\tc\t@43\t\trank\n'
+  printf '%%44\t\t\t4\t\t4:sh\tsh\t@44\t2\trank\n'
+  printf '%%45\t1\tagent\t5\t\t5:w\tw\t@45\t\trank\n'; } >"$PANES"
+agent_rec "$_ad/40" working %40 900 rank
+agent_rec "$_ad/41" idle %41 100 rank
+agent_rec "$_ad/42" working %42 300 rank
+agent_rec "$_ad/43" blocked %43 50 rank
+agent_rec "$_ad/45" blocked %45 200 rank
+: >"$RANKLOG"
+rw rank 200 8/8/ 0 >/dev/null
+for _want in '@43 @mux-rank 1' '@42 @mux-rank 2' '@45 @mux-rank 3' \
+    '@41 @mux-rank 4' '-wu -t @44 @mux-rank'; do
+  grep -q -- "$_want" "$RANKLOG" || fail "window order: no [$_want] in
+blocked-first, then newest transition first: [$(cat "$RANKLOG")]"
+done
+grep -q -- '@40 @mux-rank [0-9]' "$RANKLOG" \
+  && fail "the pinned first window was ranked: \
+[$(cat "$RANKLOG")]"
+# A STEADY BAR WRITES NOTHING: every rank already in place, no tmux call.
+sed -e 's/@41\t\t/@41\t4\t/' -e 's/@42\t\t/@42\t2\t/' \
+  -e 's/@43\t\t/@43\t1\t/' -e 's/@45\t\t/@45\t3\t/' \
+  -e 's/@44\t2\t/@44\t\t/' "$PANES" >"$PANES.n"
+mv -f "$PANES.n" "$PANES"
+: >"$RANKLOG"
+rw rank 200 8/8/ 0 >/dev/null
+[ ! -s "$RANKLOG" ] || fail "unchanged ranks were written again: [$(cat \
+"$RANKLOG")]"
+# AN EXPLICIT PIN takes the place of the first window: window 2 pinned, so
+# window 0 ranks and window 2 loses its rank.
+sed 's/^\(%42\t1\t\t2\t\)\t/\11\t/' "$PANES" >"$PANES.n"
+mv -f "$PANES.n" "$PANES"
+: >"$RANKLOG"
+rw rank 200 8/8/ 0 >/dev/null
+grep -q -- '-wu -t @42 @mux-rank' "$RANKLOG" \
+  && grep -q -- '@40 @mux-rank 2' "$RANKLOG" \
+  || fail "an explicit pin did not free the first window to rank: [$(cat \
+"$RANKLOG")]"
+rm -f "$_ad"/*
 
 pass

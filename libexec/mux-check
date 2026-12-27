@@ -298,6 +298,13 @@ EOF
       warn "session-mode '$_smode' is not human or hybrid: read as human"
     fi
   fi
+  # AND window-order, for the same reason: a bad value is read as index.
+  _word=$(mux_ctx_conf window-order 2>/dev/null || true)
+  case $_word in
+    '') ;;
+    index|recent) ok "window-order $_word" ;;
+    *) warn "window-order '$_word' is not index or recent: read as index" ;;
+  esac
 else warn "no config overlay at $MUX_DIR (using shipped defaults)"; fi
 
 # 4. discovery. A configured root that has since moved means `mux go <name>`

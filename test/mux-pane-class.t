@@ -206,4 +206,25 @@ r "'pin' takes no argument" 'window main
 pane
 pin yes'
 
+# --- `window-order` is a PROFILE directive: the session's own bar order ----
+printf 'window main\npane\n' >"$T/conf/layouts/t.layout"
+printf 'layout  t\nwindow-order recent\n' >"$T/conf/profiles.d/proj.profile"
+: >"$TMUXLOG"
+_o=$( cd "$T/proj" && env -u MUX_SHARE -u TMUX MUX_DIR="$T/conf" \
+  MUX_CACHE="$T/cache" "$HERE/bin/mux" go --no-agent --no-attach 2>&1) \
+  || fail "a profile with window-order failed: [$_o]"
+grep -q 'set-option -t =proj: @mux-window-order recent' "$TMUXLOG" \
+  || fail "window-order did not reach the session: $(grep 'window-order' \
+"$TMUXLOG" || echo '(no call at all)')"
+printf 'layout  t\nwindow-order newest\n' >"$T/conf/profiles.d/proj.profile"
+_o=$( cd "$T/proj" && env -u MUX_SHARE -u TMUX MUX_DIR="$T/conf" \
+  MUX_CACHE="$T/cache" "$HERE/bin/mux" go --no-agent --no-attach 2>&1) \
+  && fail "window-order newest was accepted"
+case $_o in *"wants index|recent"*) ;;
+  *) fail "a bad window-order was refused without saying why: [$_o]" ;; esac
+# AND IT IS REFUSED IN A LAYOUT, like every identity directive.
+r "'window-order' belongs in a profile" 'window main
+pane
+window-order recent'
+
 pass

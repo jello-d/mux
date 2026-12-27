@@ -114,6 +114,21 @@
 #session-mode   human
 
 
+# --- THE STATUS BAR --------------------------------------------------------
+#
+# window-order index|recent
+#
+# How each session's unpinned windows are ordered on the bar. `index` is
+# tmux's own order; `recent` puts windows whose agent is blocked first, then
+# the rest by their agent's most recent state change (never by selection or
+# output), and windows with no agent last. A profile's `window-order` wins
+# for its session. Read at `mux reload`. An invalid value is index (`mux
+# check` reports it).
+#
+# Default: index
+#window-order   index
+
+
 # --- LATCH -----------------------------------------------------------------
 # Five seams, each also settable as MUX_LATCH_<NAME> in the environment,
 # which wins over this file. mux owns the state machine; the transport is

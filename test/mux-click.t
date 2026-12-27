@@ -189,12 +189,58 @@ case $_sf in
   *) fail "the pinned region is wrong (it must sit OUTSIDE the list and
 drop list=focus): [$_sf]" ;;
 esac
-_want="#[list=on]#{W:#{?$_pin,,A#{x,y}},"
-_want="$_want#{?$_pin,,B list=focus #[norange list=on default]}}T"
+_ix="#{W:#{?$_pin,,A#{x,y}},"
+_ix="$_ix#{?$_pin,,B list=focus #[norange list=on default]}}"
 case $_sf in
-  *"$_want"*) ;;
-  *) fail "the scrolling region does not hold the unpinned windows: [$_sf]" ;;
+  *"#[list=on]#{?#{==:#{@mux-window-order},recent},"*",$_ix}T"*) ;;
+  *) fail "the scrolling region does not hold the unpinned windows, in
+index order unless the session's order is recent: [$_sf]" ;;
 esac
+
+# --- the ORDER: `recent` draws by @mux-rank, evaluated by a REAL tmux -----
+# One pass per rank, then every window ranked past them or not at all, in
+# index order. Pinned windows (here the first, as nothing is pinned) stay out
+# of the scrolling region whatever their rank.
+_def='L#[list=on align=left]#[list=left-marker]<#[list=right-marker]>'
+_def="$_def"'#[list=on]#{W:#{window_index}.,#{window_index}* list=focus '
+_def="$_def"'#[norange list=on default]}T'
+printf 'status-format[0]\t%s\n' "$_def" >"$OPTS"
+banner >/dev/null
+_sf=$(opt 'status-format[0]')
+_so=$(tmux_fresh_socket muxord)
+_rt() { tmux -L "$_so" -f /dev/null "$@"; }
+_rt new-session -d -s o -x 200 -y 10 'sleep 60'
+for _i in 1 2 3 4 5 6 7 8 9 10; do _rt new-window -d -t o: 'sleep 60'; done
+# Ranks: window 4 first, 9 second, 2 at the last pass rank (8), 6 past it
+# (12, so index order with the unranked), 0 ranked but pinned.
+_rt set -w -t o:4 @mux-rank 1 \; set -w -t o:9 @mux-rank 2 \; \
+  set -w -t o:2 @mux-rank 8 \; set -w -t o:6 @mux-rank 12 \; \
+  set -w -t o:0 @mux-rank 3
+_draw() {   # ORDER -> the scrolling region's window indices, as drawn
+  _rt set -t o @mux-window-order "$1"
+  _rt display -p -t o: "$_sf" | sed 's/#\[[^]]*\]//g; s/^.*▸//; s/[*T]//g'
+}
+_got=$(_draw recent)
+_got_ix=$(_draw index)
+tmux_drop_socket "$_so"
+[ "$_got" = '4.9.2.1.3.5.6.7.8.10.' ] || fail "recent order drew [$_got],
+want rank 1, 2 and 8 first, then the rest in index order, pin excluded"
+[ "$_got_ix" = '1.2.3.4.5.6.7.8.9.10.' ] \
+  || fail "index order drew [$_got_ix]"
+
+# --- the global order comes from the config, a bad value is the default ---
+: >"$OPTS"
+printf 'status-format[0]\tX\n' >"$OPTS"
+mkdir -p "$T/conf"
+printf 'window-order recent\n' >"$T/conf/config"
+MUX_DIR=$T/conf banner >/dev/null; unset MUX_DIR
+[ "$(opt @mux-window-order)" = recent ] \
+  || fail "config window-order recent did not reach the global option: \
+[$(opt @mux-window-order)]"
+printf 'window-order sideways\n' >"$T/conf/config"
+MUX_DIR=$T/conf banner >/dev/null; unset MUX_DIR
+[ "$(opt @mux-window-order)" = index ] \
+  || fail "a bad window-order was passed on: [$(opt @mux-window-order)]"
 
 # A CUSTOMISED format, with no default-shaped loop, is left exactly as it was.
 : >"$OPTS"

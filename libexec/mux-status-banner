@@ -36,9 +36,25 @@ fi
 # brace depth and rewritten only when it has the default's shape. Anything
 # else is left exactly as it was. The scroll markers cannot carry a count:
 # tmux decides which windows fit at draw time.
+#
+# THE SCROLLING PART HAS TWO ORDERS, chosen by `@mux-window-order` (a session
+# option where a profile set one, else the global written below):
+#
+#   index   tmux's own order
+#   recent  by `@mux-rank`, which `mux agent-render` writes from each agent
+#           pane's last STATE TRANSITION (blocked windows first). Never
+#           selection, never output: tmux's own `W/t` sort follows output,
+#           so a background spinner would reshuffle the list every redraw.
+#
+# A format cannot sort by an option, so `recent` is MUX_BAR_RANKS passes, one
+# per rank, then one pass for every window ranked past them or not at all
+# (shells, logs), in index order. The render ranks without a cap, so this is
+# the only place the number lives.
+MUX_BAR_RANKS=8
+MUX_WINDOW_ORDER_DEFAULT=index
 pin='#{||:#{@mux-pin},#{&&:#{window_start_flag},#{==:#{W:#{@mux-pin}},}}}'
-def=$(DEF=$def PIN=$pin awk 'BEGIN {
-  d = ENVIRON["DEF"]; p = ENVIRON["PIN"]
+def=$(DEF=$def PIN=$pin K=$MUX_BAR_RANKS awk 'BEGIN {
+  d = ENVIRON["DEF"]; p = ENVIRON["PIN"]; K = ENVIRON["K"] + 0
   lead = "#[list=on]#{W:"
   i = index(d, lead)
   if (!i) { printf "%s", d; exit }
@@ -67,8 +83,36 @@ def=$(DEF=$def PIN=$pin awk 'BEGIN {
   pre = substr(head, 1, lo - 1); lst = substr(head, lo)
   printf "%s#[nolist align=#{status-justify}]#{W:#{?%s,%s,},#{?%s,%s,}}", \
     pre, p, a, p, bp
-  printf "%s#[list=on]#{W:#{?%s,,%s},#{?%s,,%s}}%s", lst, p, a, p, b, tail
+  ix = sprintf("#{W:#{?%s,,%s},#{?%s,,%s}}", p, a, p, b)
+  rc = ""
+  for (r = 1; r <= K; r++) {
+    q = "#{==:#{@mux-rank}," r "}"
+    rc = rc sprintf("#{W:#{?%s,,#{?%s,%s,}},#{?%s,,#{?%s,%s,}}}", \
+      p, q, a, p, q, b)
+  }
+  q = "#{||:#{==:#{@mux-rank},},#{e|>:#{@mux-rank}," K "}}"
+  rc = rc sprintf("#{W:#{?%s,,#{?%s,%s,}},#{?%s,,#{?%s,%s,}}}", \
+    p, q, a, p, q, b)
+  printf "%s#[list=on]#{?#{==:#{@mux-window-order},recent},%s,%s}%s", \
+    lst, rc, ix, tail
 }')
+
+# The global order, from the config. An invalid value is the default (`mux
+# check` names it), so a typo costs the order, never the bar.
+_lib=$(dirname "$0")/../lib
+_order=
+if [ -r "$_lib/mux-conf_lib" ] && [ -r "$_lib/mux-context_lib" ]; then
+  # shellcheck source=/dev/null
+  . "$_lib/mux-conf_lib"
+  # shellcheck source=/dev/null
+  . "$_lib/mux-context_lib"
+  _order=$(mux_ctx_conf window-order 2>/dev/null || true)
+fi
+case $_order in
+  index|recent) ;;
+  *) _order=$MUX_WINDOW_ORDER_DEFAULT ;;
+esac
+tmux set -g @mux-window-order "$_order"
 
 pfx='#[fg=colour231#,bg=colour61#,bold]'
 pfx="$pfx  ⌨ PREFIX ENABLED ⌨  #[default]"

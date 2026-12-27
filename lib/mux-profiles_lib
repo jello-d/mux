@@ -10,8 +10,9 @@
 #
 # Column one is the session NAME, and it is the key: a repo that moves keeps its
 # row. The rest are the SAME keys a breakout profile uses (root, theme, agent,
-# notify, layout), so a row and a $MUX_DIR/profiles.d/<name>.profile say the
-# same things and promotion between them is mechanical.
+# notify, window-order, layout), so a row and a
+# $MUX_DIR/profiles.d/<name>.profile say the same things and promotion between
+# them is mechanical.
 #
 # The only deviation from the breakout syntax is `=`, which is what lets several
 # pairs share one line. It also means a VALUE CANNOT CONTAIN WHITESPACE. That is
@@ -119,11 +120,12 @@ mux_prof_set() {        # <name> <key> <value>
   _pf=$(mux_prof_file)
   mkdir -p "$MUX_DIR"
   [ -f "$_pf" ] || {
-    printf '# mux profiles: one line per session that deviates from\n' \
-      >"$_pf"
-    printf '# what mux derives. NAME then key=value pairs; keys are\n' \
-      >>"$_pf"
-    printf '# root, theme, agent, notify, layout. See mux(1).\n' >>"$_pf"
+    {
+      printf '# mux profiles: one line per session that deviates from\n'
+      printf '# what mux derives. NAME then key=value pairs; keys are\n'
+      printf '# root, theme, agent, notify, window-order, layout.\n'
+      printf '# See mux(1).\n'
+    } >"$_pf"
   }
   _tmp=$_pf.tmp.$$
   awk -v n="$1" -v k="$2" -v v="$3" '

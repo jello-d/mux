@@ -797,4 +797,14 @@ check >/dev/null
 has "[OK]   session-mode hybrid" "a valid session-mode was not reported"
 printf 'context-command cc\n' >"$T/conf/config"
 
+# --- and a bad window-order, read as index in the same silence -------------
+printf 'context-command cc\nwindow-order newest\n' >"$T/conf/config"
+check >/dev/null
+has "[WARN] window-order 'newest' is not index or recent" "a misspelt
+window-order was not reported"
+printf 'context-command cc\nwindow-order recent\n' >"$T/conf/config"
+check >/dev/null
+has "[OK]   window-order recent" "a valid window-order was not reported"
+printf 'context-command cc\n' >"$T/conf/config"
+
 pass

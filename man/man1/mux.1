@@ -1044,6 +1044,13 @@ runs (see
 .B notify \fIalways\fR | \fIaway\fR
 Whether the agent notification fires always, or only while you are away.
 .TP
+.B window\-order \fIindex\fR | \fIrecent\fR
+How this session's unpinned windows are ordered on the bar, over the
+config's
+.BR window\-order .
+See
+.BR "THE STATUS BAR" .
+.TP
 .B layout \fINAME\fR
 The pane arrangement to build. Default
 .BR default .
@@ -1308,6 +1315,22 @@ and
 or when it is a session's first window and nothing in that session is
 pinned. The remaining windows scroll, behind small left and right triangle
 markers.
+.TP
+.B window order
+of the scrolling windows is
+.B index
+(tmux's own) unless the config's
+.B window\-order
+or the profile directive of that name says
+.BR recent :
+then windows whose agent is BLOCKED come first, the rest by their agent's
+most recent STATE CHANGE (idle to working, working to blocked), newest first,
+and windows with no agent last, by index. Neither selecting a window nor
+output in it moves it: a running agent's output would reshuffle the list
+every redraw. The order is held as the window option
+.BR @mux\-rank ,
+written by the status bar; the first eight ranks are drawn in order, the
+rest by index.
 .TP
 .B the strip
 takes what is left of the client's width after the left side, the widest set

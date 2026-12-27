@@ -3074,8 +3074,8 @@ t mux-strip
 # session draws the UNWIRED plug forever: the loudest glyph on the strip,
 # announcing the one agent the human was told to ignore. Neither assertion
 # kills this alone, which is the two-guards pattern again.
--   | awk -F'\t' '$2 != "" && $3 != "agent" { print $8 }')
-+   | awk -F'\t' '$2 != "" { print $8 }')
+-   | awk -F'\t' '$2 != "" && $3 != "agent" { print $10 }')
++   | awk -F'\t' '$2 != "" { print $10 }')
 m drawing the UNWIRED plug
 
 = next-blocked-offers-a-worker-to-the-human
@@ -5087,8 +5087,8 @@ m did not find the agent
 = render-never-checks-a-blocked-record
 f libexec/mux-agent-state-render
 t mux-agent-approve
--       *" $pane "*) [ "$st" = blocked ] && _unblock "$f"; continue ;;
-+       *" $pane "*) continue ;;
+-         [ "$st" = blocked ] && _unblock "$f"; continue ;;
++         continue ;;
 m left an approved prompt blocked
 
 = render-unblock-keeps-the-ask
@@ -5803,8 +5803,8 @@ m did not scroll eight sessions
 = strip-holds-no-room-for-pins
 f libexec/mux-agent-state-render
 t mux-strip
--       if ($5 != "") { pf[$8] += w; pt[$8] += tw; haspin[$8] = 1 }
-+       if ($5 != "") { haspin[$8] = 1 }
+-       if ($5 != "") { pf[$10] += w; pt[$10] += tw; haspin[$10] = 1 }
++       if ($5 != "") { haspin[$10] = 1 }
 m did not narrow the strip
 
 = strip-ignores-the-left-width
@@ -5965,3 +5965,118 @@ t mux-agent
 -       --pin)       _opin=1; shift ;;
 +       --pin)       _opin=; shift ;;
 m open --pin did not pin the new window by id
+
+= rank-forgets-blocked-first
+f libexec/mux-agent-state-render
+t mux-strip
+# The window list cannot flag a blocked window it scrolled away, so blocked
+# must sort first; without this the oldest (blocked) window ranks last.
+-       if ((x in blk) != (y in blk)) return (x in blk)
++       if (0) return 1
+m blocked-first, then newest transition first
+
+= rank-oldest-first
+f libexec/mux-agent-state-render
+t mux-strip
+-       if (key[x] != key[y]) return key[x] > key[y]
++       if (key[x] != key[y]) return key[x] < key[y]
+m blocked-first, then newest transition first
+
+= rank-promotes-a-supervised-worker
+f libexec/mux-agent-state-render
+t mux-strip
+# A worker owing attention to its supervisor is not the human's blocked.
+-         if (st[$1] == "blocked" && $3 != "agent") blk[w] = 1 } }
++         if (st[$1] == "blocked") blk[w] = 1 } }
+m blocked-first, then newest transition first
+
+= rank-ignores-the-epoch
+f libexec/mux-agent-state-render
+t mux-strip
+-         if (ep[$1] > key[w]) key[w] = ep[$1]
++         key[w] = 0
+m blocked-first, then newest transition first
+
+= rank-ranks-the-pinned
+f libexec/mux-agent-state-render
+t mux-strip
+-         if ((s in haspin) ? (w in pin) : (ix[w] == lo[s])) continue
++         if (0) continue
+m window order: no [@42 @mux-rank 2]
+
+= rank-ignores-an-explicit-pin
+f libexec/mux-agent-state-render
+t mux-strip
+-         if ((s in haspin) ? (w in pin) : (ix[w] == lo[s])) continue
++         if (ix[w] == lo[s]) continue
+m an explicit pin did not free the first window
+
+= rank-rewrites-a-steady-bar
+f libexec/mux-agent-state-render
+t mux-strip
+-         if (cur[w] != ((w in want) ? want[w] : "")) print wid[w], want[w] }
++         print wid[w], want[w] }
+m unchanged ranks were written again
+
+= rank-leaves-a-stale-rank
+f libexec/mux-agent-state-render
+t mux-strip
+-     _rank_set="$_rank_set set-option -wu -t $_rw @mux-rank ;"
++     :
+m no [-wu -t @44 @mux-rank]
+
+= rank-reads-no-records
+f libexec/mux-agent-state-render
+t mux-strip
+-         _RREC="$_RREC$pane $st $ep
++         _RREC="$_RREC
+m blocked-first, then newest transition first
+
+= banner-rank-pass-ignores-the-rank
+f libexec/mux-status-banner
+t mux-click
+-     q = "#{==:#{@mux-rank}," r "}"
++     q = "1"
+m recent order drew
+
+= banner-overflow-drops-high-ranks
+f libexec/mux-status-banner
+t mux-click
+-   q = "#{||:#{==:#{@mux-rank},},#{e|>:#{@mux-rank}," K "}}"
++   q = "#{==:#{@mux-rank},}"
+m recent order drew
+
+= banner-order-never-recent
+f libexec/mux-status-banner
+t mux-click
+-   printf "%s#[list=on]#{?#{==:#{@mux-window-order},recent},%s,%s}%s", \
++   printf "%s#[list=on]#{?#{==:#{@mux-window-order},never},%s,%s}%s", \
+m the scrolling region does not hold
+
+= banner-passes-a-bad-order
+f libexec/mux-status-banner
+t mux-click
+-   index|recent) ;;
++   *) ;;
+m a bad window-order was passed on
+
+= go-drops-window-order
+f lib/mux-go_lib
+t mux-pane-class
+-   [ -z "$want_worder" ] \
++   true \
+m window-order did not reach the session
+
+= go-accepts-any-window-order
+f lib/mux-go_lib
+t mux-pane-class
+-           index|recent) want_worder=$rest ;;
++           *) want_worder=$rest ;;
+m window-order newest was accepted
+
+= check-passes-a-bad-window-order
+f libexec/mux-check
+t mux-check
+-     index|recent) ok "window-order $_word" ;;
++     *) ok "window-order $_word" ;;
+m a misspelt

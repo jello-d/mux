@@ -318,6 +318,7 @@ _go_validate() {
   root=$base
   want_theme=
   want_notify=
+  want_worder=
   want_agent=
   v_win=0
   v_panes=0
@@ -342,6 +343,14 @@ _go_validate() {
           always|away) want_notify=$rest ;;
           *)
             echo "mux: 'notify' wants always|away: $rest" >&2
+            exit "$MUX_EC_FAIL" ;;
+        esac
+        ;;
+      window-order)
+        case $rest in
+          index|recent) want_worder=$rest ;;
+          *)
+            echo "mux: 'window-order' wants index|recent: $rest" >&2
             exit "$MUX_EC_FAIL" ;;
         esac
         ;;
@@ -660,6 +669,11 @@ _go_build() {
 _go_finish() {
   # Apply the validated theme now that the session exists.
   [ -n "$want_theme" ] && tm set-option -t "$name" @mux-theme "$want_theme"
+
+  # THE SESSION'S WINDOW ORDER, over the global the banner writes from the
+  # config (mux-status-banner). Unset here means "follow the global".
+  [ -z "$want_worder" ] \
+    || tm set-option -t "=$name:" @mux-window-order "$want_worder"
 
   # `notify always` fires the agent notification even while you are looking at
   # the pane; `away` (also the default when unset) suppresses it then. Read by

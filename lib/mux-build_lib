@@ -264,7 +264,7 @@ expand_profile() {      # PROFILE_PATH [LABEL]
   mux_conf_clean < "$_lf" > "$_cl"
   while read -r _verb _rest; do
     case $_verb in
-      root|theme|agent|notify|layout)
+      root|theme|agent|notify|window-order|layout)
         echo "mux: '$_verb' belongs in a profile, not a" \
           "layout: $_lf" >&2
         rm -f "$_cl"; exit "$MUX_EC_FAIL" ;;

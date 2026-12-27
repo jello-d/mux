@@ -140,10 +140,12 @@ dir=$(mux_agent_dir)
 # THE WINDOW FIELDS RIDE ALONG TOO (index, `@mux-pin`, and the tab text tmux
 # would draw), for the width budget below: the bar holds room for each
 # session's PINNED windows, and measuring the real tab text is exact where
-# guessing from `window-status-format`'s default would not be.
+# guessing from `window-status-format`'s default would not be. The window id
+# and `@mux-rank` serve the window ORDER (`_rank_windows`, below).
 _panes=$(tmux list-panes -a -F "$(printf '%s\t' '#{pane_id}' \
   '#{@mux-agent}' '#{@mux-attention}' '#{window_index}' '#{@mux-pin}' \
-  '#{T:window-status-format}' '#{window_name}')#{session_name}" \
+  '#{T:window-status-format}' '#{window_name}' '#{window_id}' \
+  '#{@mux-rank}')#{session_name}" \
   2>/dev/null || true)
 # EMPTY MUST STAY EMPTY. `printf '%s\n' ""` emits a NEWLINE, which `tr` turns
 # into a space, which makes `live` non-empty, and the prune below is guarded
@@ -158,7 +160,7 @@ live=" "
 # `api-2`, which is the bug this codebase has shipped four times.
 _agented="
 $(printf '%s\n' "$_panes" \
-  | awk -F'\t' '$2 != "" && $3 != "agent" { print $8 }')
+  | awk -F'\t' '$2 != "" && $3 != "agent" { print $10 }')
 "
 # THE PANES THIS STRIP MUST NOT SPEAK FOR: attention declared to the agent
 # side. Space-padded by the consumer, one id per line here.
@@ -226,6 +228,7 @@ _unblock() {   # <record file>
   return 0
 }
 
+_RREC=
 if [ -d "$dir" ] && [ -n "${live# }" ]; then
   for f in "$dir"/*; do
     [ -e "$f" ] || continue
@@ -246,7 +249,10 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
     case $f in *.beat|*.hum|*.ask|*.why|*.sent) continue ;; esac
     read -r st win pane ep nid ss <"$f" || continue
     case "$live" in
-      *" $pane "*) [ "$st" = blocked ] && _unblock "$f"; continue ;;
+      *" $pane "*)
+        _RREC="$_RREC$pane $st $ep
+"
+        [ "$st" = blocked ] && _unblock "$f"; continue ;;
     esac
     # The sidecars go WITH the record they describe, or a pruned pane leaves
     # orphans nothing will ever collect.
@@ -265,6 +271,69 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
       rmdir "$_qp" "$_qp.lock" 2>/dev/null || true
     done
   fi
+fi
+
+# --- the window order: `@mux-rank` on each unpinned agent window ----------
+# `mux-status-banner` draws a session whose `@mux-window-order` is `recent`
+# in rank order. A window's key is its agent panes' most recent STATE
+# TRANSITION (a record's epoch moves only on a change of state, never on a
+# beat), with a BLOCKED window first: the window list's scroll markers can
+# neither count nor colour what they hide, so a window waiting on the human
+# must never be the one scrolled away. A pane whose attention is owed to its
+# supervisor ranks by its epoch but is never promoted as blocked. Pinned
+# windows are drawn apart and take no rank; a window with no agent record
+# takes none and follows in index order. A record read in the prune above is
+# a LIVE pane's, which is all this needs. Ranks are written for every session
+# whatever its order, only where one changed, so switching an order is
+# instant and a steady bar costs no tmux call.
+_rank_windows() {
+  printf '%s\n' "$_panes" | RREC=$_RREC awk -F'\t' '
+    BEGIN { n = split(ENVIRON["RREC"], r, "\n")
+      for (i = 1; i <= n; i++) {
+        if (split(r[i], f, " ") < 3) continue
+        st[f[1]] = f[2]; ep[f[1]] = f[3] + 0 } }
+    NF < 10 { next }
+    { s = $10; w = s SUBSEP $4
+      if (!(w in wid)) { wid[w] = $8; cur[w] = $9; ws[w] = s; ix[w] = $4 + 0
+        if (!(s in lo) || $4 + 0 < lo[s]) lo[s] = $4 + 0 }
+      if ($5 != "") { pin[w] = 1; haspin[s] = 1 }
+      if ($1 in st) { has[w] = 1
+        if (ep[$1] > key[w]) key[w] = ep[$1]
+        if (st[$1] == "blocked" && $3 != "agent") blk[w] = 1 } }
+    END {
+      for (w in wid) {
+        s = ws[w]
+        if ((s in haspin) ? (w in pin) : (ix[w] == lo[s])) continue
+        if (w in has) { c[s]++; m[s, c[s]] = w } }
+      for (s in c) {
+        for (i = 1; i <= c[s]; i++) {
+          b = i
+          for (j = i + 1; j <= c[s]; j++)
+            if (before(m[s, j], m[s, b])) b = j
+          t = m[s, i]; m[s, i] = m[s, b]; m[s, b] = t
+          want[m[s, i]] = i } }
+      for (w in wid)
+        if (cur[w] != ((w in want) ? want[w] : "")) print wid[w], want[w] }
+    function before(x, y) {
+      if ((x in blk) != (y in blk)) return (x in blk)
+      if (key[x] != key[y]) return key[x] > key[y]
+      return ix[x] < ix[y] }'
+}
+_rank_set=
+while read -r _rw _rr; do
+  case $_rw in @[0-9]*) ;; *) continue ;; esac
+  if [ -n "$_rr" ]; then
+    _rank_set="$_rank_set set-option -w -t $_rw @mux-rank $_rr ;"
+  else
+    _rank_set="$_rank_set set-option -wu -t $_rw @mux-rank ;"
+  fi
+done <<EOF
+$(_rank_windows || true)
+EOF
+if [ -n "$_rank_set" ]; then
+  # shellcheck disable=SC2086  # split into tmux words on purpose; ids and
+  # ranks hold no space, and the `;` words chain the commands.
+  tmux ${_rank_set% ;} 2>/dev/null || true
 fi
 
 # Format an age in seconds as a fixed 3-column field (right-justified number and
@@ -461,18 +530,18 @@ _dn() {
 _pinned_width() {
   printf '%s\n' "$_panes" | awk -F'\t' -v cut="$MUX_BAR_TIGHT_WIN" \
     -v on="${_winw_cur:-}" '
-    NF < 8 { next }
-    { k = $8 SUBSEP $4
+    NF < 10 { next }
+    { k = $10 SUBSEP $4
       if (k in seen) next
       seen[k] = 1
       t = $6; gsub(/#\[[^]]*\]/, "", t)
       w = length(t) + 1; L = length($7)
       if (on != "" && L > on + 0) w = w - (on + 1) + L
       tw = w; if (L > cut + 0) tw = w - L + cut + 1
-      if ($5 != "") { pf[$8] += w; pt[$8] += tw; haspin[$8] = 1 }
-      if (!($8 in lo) || $4 + 0 < lo[$8]) {
-        lo[$8] = $4 + 0; zf[$8] = w; zt[$8] = tw }
-      sess[$8] = 1 }
+      if ($5 != "") { pf[$10] += w; pt[$10] += tw; haspin[$10] = 1 }
+      if (!($10 in lo) || $4 + 0 < lo[$10]) {
+        lo[$10] = $4 + 0; zf[$10] = w; zt[$10] = tw }
+      sess[$10] = 1 }
     END { mf = 0; mt = 0
       for (x in sess) {
         f = (x in haspin) ? pf[x] : zf[x]
