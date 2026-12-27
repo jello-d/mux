@@ -193,4 +193,17 @@ r "'attention' wants human|agent|hybrid" 'window main
 pane
 attention supervisor'
 
+# --- `pin` QUALIFIES THE WINDOW, so it is legal after `bottom` -------------
+_o=$(build 'window main
+pane
+bottom  5-10
+pin') || fail "a layout with a pin directive failed: [$_o]"
+grep -q 'set-option -w -t proj:0 @mux-pin 1' "$TMUXLOG" \
+  || fail "pin parsed and did not pin the window: $(grep 'mux-pin' \
+"$TMUXLOG" || echo '(no call at all)')"
+r "'pin' before 'window'" 'pin'
+r "'pin' takes no argument" 'window main
+pane
+pin yes'
+
 pass

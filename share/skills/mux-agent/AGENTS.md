@@ -304,6 +304,9 @@ It answers with the window it made:
   human's status strip, their notifications and their `next-blocked`, which
   is what stops one worker waiting on you from painting a whole session
   blocked. Leave it off and the human sees the worker as their own.
+- `--pin` keeps the window on the human's status bar: pinned windows are
+  drawn first and never scroll off. Pin a session's MAIN window, not each
+  worker; with nothing pinned, the session's first window holds the place.
 - You may declare either class on a window you are CREATING. There is no verb
   that reclassifies a pane somebody else made.
 - A partition is a boundary: opening a window in another one is refused

@@ -40,8 +40,10 @@
 #     $6 CONTROL    human|agent|hybrid, or empty to leave undeclared
 #     $7 ATTENTION  human|agent|hybrid, or empty to leave undeclared
 #     $8 SWITCH     1 to select the new window, anything else to stay put
+#     $9 PIN        1 to pin it (@mux-pin): drawn first on the bar, outside
+#                   the scrolling window list, never scrolled off
 #
-# EIGHT POSITIONALS, ALL REQUIRED, PASS EMPTY FOR UNSET. Flags belong to the
+# NINE POSITIONALS, ALL REQUIRED, PASS EMPTY FOR UNSET. Flags belong to the
 # VERBS, where a human or a caller composes them; an internal engine with a
 # fixed arity cannot be called with an argument it forgot, and the fixed arity
 # also keeps the two linter versions this tree meets from disagreeing about it.
@@ -64,7 +66,7 @@ mux_window_open() {
   MUX_WIN_ID=
   MUX_WIN_ERR=
   _mwsock=$1 _mwsess=$2 _mwname=$3 _mwdir=$4
-  _mwcmd=$5 _mwctl=$6 _mwattn=$7 _mwsw=$8
+  _mwcmd=$5 _mwctl=$6 _mwattn=$7 _mwsw=$8 _mwpin=$9
 
   [ -n "$_mwsess" ] || {
     MUX_WIN_ERR='no session named'; return 2; }
@@ -145,6 +147,14 @@ mux_window_open() {
     _mwt set-option -p -t "$_mwid" \
       "@mux-${_mwp%%:*}" "${_mwp#*:}" 2>/dev/null || :
   done
+
+  # THE PIN IS A WINDOW OPTION, on the id for the same reason as the classes.
+  # A failed write is a refusal, not a shrug: a caller that asked for its
+  # main window to stay on the bar must not be told it did when it will not.
+  if [ "$_mwpin" = 1 ]; then
+    _mwt set-option -w -t "$_mwid" @mux-pin 1 2>/dev/null || {
+      MUX_WIN_ERR="opened $_mwid but could not pin it"; return 2; }
+  fi
 
   MUX_WIN_OUT="$_mwsess:$_mwidx"
   MUX_WIN_ID=$_mwid

@@ -423,6 +423,19 @@ _go_validate() {
         bottom_spec "$rest" || exit "$MUX_EC_FAIL"
         v_bottom=1
         ;;
+      pin)
+        # QUALIFIES THE WINDOW JUST DECLARED, so it may sit anywhere inside
+        # it (even after `bottom`: it names the window, not a pane). Takes no
+        # argument: a pin is a yes, and a stray word is a typo to refuse.
+        [ "$v_win" = 1 ] || {
+          echo "mux: 'pin' before 'window' in $profile" >&2
+          exit "$MUX_EC_FAIL"
+        }
+        [ -z "$rest" ] || {
+          echo "mux: 'pin' takes no argument: $rest" >&2
+          exit "$MUX_EC_FAIL"
+        }
+        ;;
       include)
         echo "mux: 'include' was replaced by 'layout <name>' in a" \
           "profile: $profile" >&2
@@ -593,6 +606,11 @@ _go_build() {
         # killable: this package has measured that twice and deleted the
         # redundant half both times.
         tm set-option -p -t "$thispane" "@mux-$verb" "$rest"
+        ;;
+      pin)
+        # The strip's reserve and the banner's pinned region read this
+        # (`mux-agent-state-render`, `mux-status-banner`).
+        tm set-option -w -t "$name:$win" @mux-pin 1
         ;;
       bottom)
         # N pins the height; MIN-MAX tracks the window between those

@@ -980,9 +980,10 @@ if [ "$_verb" = open ]; then
   # separately, so nothing here parses a packed identifier and `send` has
   # nothing imposed on it backwards. The HUMAN verb (`mux window`) takes one
   # typed token, because a human types.
-  _oname= _odir= _ocmd= _octl= _oattn= _opart= _osess=
+  _oname= _odir= _ocmd= _octl= _oattn= _opart= _osess= _opin=
   while [ "$#" -gt 0 ]; do
     case $1 in
+      --pin)       _opin=1; shift ;;
       --partition) _opart=${2:-}; shift 2 || _usage ;;
       --name)      _oname=${2:-}; shift 2 || _usage ;;
       --dir)       _odir=${2:-}; shift 2 || _usage ;;
@@ -996,7 +997,7 @@ if [ "$_verb" = open ]; then
   done
   [ -n "$_osess" ] || _out usage 2 "usage: mux agent open SESSION \
 [--partition P] [--name N] [--dir D] [--cmd C] [--control CLASS] \
-[--attention CLASS]"
+[--attention CLASS] [--pin]"
 
   _rp=$_opart
   if [ -z "$_rp" ] && [ -r "$_lib/mux-context_lib" ]; then
@@ -1030,7 +1031,7 @@ $MUX_CTX_CROSS")"
   # document on the refusal path. See mux-window_lib.
   _ow=0
   mux_window_open "${_rp:-global}" "$_osess" "$_oname" "$_odir" \
-    "$_ocmd" "$_octl" "$_oattn" 0 || _ow=$?
+    "$_ocmd" "$_octl" "$_oattn" 0 "$_opin" || _ow=$?
   case $_ow in
     0) ;;
     3) _out no-such-name 3 "$MUX_WIN_ERR" ;;

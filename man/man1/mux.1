@@ -1108,7 +1108,10 @@ set where it starts and what it runs;
 .B \-\-control
 and
 .B \-\-attention
-declare what the pane is for (see the layout directives of the same names).
+declare what the pane is for (see the layout directives of the same names);
+.B \-\-pin
+pins the window (see
+.BR pin ).
 It never creates a SESSION, it refuses a partition it is not in, and outside
 tmux a bare name is refused rather than guessed at, because tmux's own default
 target is the most recently created session.
@@ -1145,6 +1148,15 @@ never going to make. A SEPARATE question from
 .BR control ,
 and separate on purpose: an escalation moves attention to the human while the
 supervisor keeps the write access it needs to go on nudging.
+.TP
+.B pin
+Pin the window declared above, so the status bar draws it first and never
+scrolls it off (see
+.BR "THE STATUS BAR" ).
+It names the window, not a pane, so it may sit anywhere inside it, and it
+takes no argument.
+.B mux save
+writes it back for every pinned window.
 .TP
 .B bottom \fIN\fR | \fIMIN\-MAX\fR " [" \fICOMMAND\fR ]
 A full-width bottom pane, with a fixed or bounded height in lines. With no
@@ -1284,7 +1296,15 @@ cut. The strip still shows full names.
 .B pinned windows
 are drawn first, outside the scrolling window list, and never scroll off.
 A window is pinned when it has the window option
-.BR @mux\-pin ,
+.B @mux\-pin
+(the layout directive
+.BR pin ,
+or
+.B \-\-pin
+on
+.B mux window
+and
+.BR "mux agent open" ),
 or when it is a session's first window and nothing in that session is
 pinned. The remaining windows scroll, behind small left and right triangle
 markers.

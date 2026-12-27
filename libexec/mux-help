@@ -416,7 +416,8 @@ usage: mux [OPTION] [VERB] [NAME] [PROFILE]  (OPTION may follow VERB too)
   window [[PART::]SESS:]NAME
                              open a window in an existing session and go
                              there. --control/--attention declare what it
-                             is for; `mux agent open` is the detached form
+                             is for, --pin keeps it on the bar; `mux agent
+                             open` is the detached form
   even [--all]               put panes back to the declared shape (prefix-E)
   undo-pane                  put back the pane you just closed (prefix-u)
   check                      audit mux's install: package data, deps, overlay

@@ -1060,6 +1060,11 @@ eq "open-window-id" "$(jq 'd["window_id"]')" @3
 eq "open-session" "$(jq 'd["session"]')" alpha
 eq "open-control" "$(jq 'd["control"]')" agent
 eq "open-attention" "$(jq 'd["attention"]')" agent
+# Not asked to pin, so nothing pinned: the bar's pinned region is the
+# caller's to claim, never a side effect of opening a worker.
+case "$(cat "$CAPLOG")" in
+  *'@mux-pin'*) fail "open pinned a window nobody asked to pin" ;;
+esac
 
 # DETACHED, ALWAYS, on this surface. THE LOAD-BEARING ASSERTION of the verb:
 # a machine call that moves the human's view mid-turn is an interrupt nobody
@@ -1142,6 +1147,15 @@ run open wsess --partition work --name w
 eq "open-cross" "$(jq 'd["status"]')" refused
 eq "open-cross-reason" "$(jq 'd["reason"]')" cross-partition
 eq "open-cross-override" "$(jq 'd["override"]')" none
+
+# `open --pin`: the window the caller wants to keep on the bar.
+: >"$CAPLOG"
+run open alpha --name main --pin
+[ "$RC" = 0 ] || fail "open --pin failed: rc=$RC $(cat "$T/err") $OUT"
+case "$(cat "$CAPLOG")" in
+  *'set-option -w -t @3 @mux-pin 1'*) ;;
+  *) fail "open --pin did not pin the new window by id: $(cat "$CAPLOG")" ;;
+esac
 
 # --- THE CALLER'S SIDE IS ITS OWN SOCKET, when it names a partition --------
 # The context command answers for the PROCESS; a pane's $TMUX says which

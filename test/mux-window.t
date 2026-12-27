@@ -200,6 +200,18 @@ esac
 win build --control supervisor
 [ "$RC" = 2 ] || fail "an unknown class must exit 2, got $RC: $OUT"
 
+# --- --pin PINS THE NEW WINDOW BY ID, and only when asked -----------------
+win build --pin
+[ "$RC" = 0 ] || fail "--pin failed: rc=$RC $OUT"
+case "$(logged)" in
+  *'set-option -w -t @4 @mux-pin 1'*) ;;
+  *) fail "--pin did not pin the new window by its id: $(logged)" ;;
+esac
+win build
+case "$(logged)" in
+  *'@mux-pin'*) fail "a window opened without --pin was pinned: $(logged)" ;;
+esac
+
 # A WINDOW NAME MAY NOT CONTAIN A COLON, for the same reason a session name
 # may not: the grammar spends `:` on the window separator, so the name would
 # be unaddressable by the very grammar that wrote it. Two colons make it a

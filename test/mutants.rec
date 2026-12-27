@@ -3168,8 +3168,8 @@ t mux-window
 # program calls, so it creates detached. Flip the engine's switch argument
 # and the human gets a window made somewhere they are not, which is the
 # mirror of the defect vicus's hand-rolled copy had in the other direction.
--   "$_cmd" "$_ctl" "$_attn" 1 || _wrc=$?
-+   "$_cmd" "$_ctl" "$_attn" 0 || _wrc=$?
+-   "$_cmd" "$_ctl" "$_attn" 1 "$_pin" || _wrc=$?
++   "$_cmd" "$_ctl" "$_attn" 0 "$_pin" || _wrc=$?
 m the human verb detached
 
 = window-guesses-a-session-outside-tmux
@@ -5911,3 +5911,57 @@ t mux-strip
 -     _chipcut=$MUX_BAR_TIGHT_CHIP
 +     :
 m did not cut the strip's chip names
+
+= open-forgets-to-pin
+f lib/mux-window_lib
+t mux-window
+# --pin that parses and pins nothing tells the caller its main window will
+# stay on the bar when it will scroll off with the workers.
+-   if [ "$_mwpin" = 1 ]; then
++   if false; then
+m --pin did not pin the new window by its id
+
+= open-pins-unasked
+f lib/mux-window_lib
+t mux-window
+# The pinned region is the caller's to claim; an unasked pin steals reserve
+# from every session's bar.
+-   if [ "$_mwpin" = 1 ]; then
++   if :; then
+m a window opened without --pin was pinned
+
+= layout-pin-sets-nothing
+f lib/mux-go_lib
+t mux-pane-class
+-         tm set-option -w -t "$name:$win" @mux-pin 1
++         :
+m pin parsed and did not pin the window
+
+= layout-pin-before-window
+f lib/mux-go_lib
+t mux-pane-class
+-         [ "$v_win" = 1 ] || {
++         [ 1 = 1 ] || {
+m 'pin' before 'window'
+
+= layout-pin-takes-a-word
+f lib/mux-go_lib
+t mux-pane-class
+-         [ -z "$rest" ] || {
++         [ 1 = 1 ] || {
+m pin yes] was accepted
+
+= save-drops-the-pin
+f lib/mux-save_lib
+t mux-save
+# A save-then-build cycle that loses the pin lets the window scroll off.
+-     [ "$_wp" = 0 ] || printf 'pin\n'
++     :
+m should carry
+
+= agent-open-drops-pin
+f libexec/mux-agent
+t mux-agent
+-       --pin)       _opin=1; shift ;;
++       --pin)       _opin=; shift ;;
+m open --pin did not pin the new window by id

@@ -129,9 +129,13 @@ _save_identify() {
 _save_capture() {
   sv_tmp=$(mktemp) || { echo "mux: mktemp failed" >&2; exit "$MUX_EC_FAIL"; }
   trap 'rm -f "$sv_tmp"' EXIT
-  tm list-windows -t "=$sv_sess" -F '#{window_index} #{window_name}' \
-  | while read -r _wi _wn; do
+  tm list-windows -t "=$sv_sess" \
+    -F '#{window_index} #{?@mux-pin,1,0} #{window_name}' \
+  | while read -r _wi _wp _wn; do
     printf 'window  %s\n' "$_wn"
+    # A PINNED window round-trips as one: a save-then-build cycle that
+    # dropped it would let the window scroll off the bar it was pinned to.
+    [ "$_wp" = 0 ] || printf 'pin\n'
     emit_window "=$sv_sess:$_wi"
   done >"$sv_tmp"
   [ -s "$sv_tmp" ] || {

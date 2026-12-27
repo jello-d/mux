@@ -42,13 +42,14 @@ done
 _usage() {
   echo "usage: mux window [[PARTITION::]SESSION:]NAME [--dir DIR]" >&2
   echo "                  [--cmd COMMAND] [--control CLASS]" >&2
-  echo "                  [--attention CLASS]" >&2
+  echo "                  [--attention CLASS] [--pin]" >&2
   exit "$MUX_EC_USAGE"
 }
 
-_addr= _dir= _cmd= _ctl= _attn=
+_addr= _dir= _cmd= _ctl= _attn= _pin=
 while [ "$#" -gt 0 ]; do
   case $1 in
+    --pin)       _pin=1; shift ;;
     --dir)       _dir=${2:-}; shift 2 || _usage ;;
     --cmd)       _cmd=${2:-}; shift 2 || _usage ;;
     --control)   _ctl=${2:-}; shift 2 || _usage ;;
@@ -113,7 +114,7 @@ mux_ctx_crossing "${_wpart:-global}" 'open a window across' || {
 
 _wrc=0
 mux_window_open "${_wpart:-global}" "$_wsess" "$_wname" "$_dir" \
-  "$_cmd" "$_ctl" "$_attn" 1 || _wrc=$?
+  "$_cmd" "$_ctl" "$_attn" 1 "$_pin" || _wrc=$?
 case $_wrc in
   0) ;;
   3) echo "mux: $MUX_WIN_ERR" >&2; exit "$MUX_EC_NONAME" ;;
