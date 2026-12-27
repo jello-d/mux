@@ -6,6 +6,11 @@
 #   lab deps                 every apt package it needs, one per line
 #   lab run [ENV...]         every available environment, or the named ones
 #   lab shots [ENV...]       the same, keeping the screenshots
+#   lab sandbox-check        is the hardware hidden from here? (see below)
+#
+# `run` and `shots` RE-EXEC INSIDE BUBBLEWRAP, with the card nodes, input
+# devices, framebuffer, seatd and the system bus absent; without bwrap they
+# refuse. A compositor started here reached the host's seat and GPU once.
 #
 # NOT PART OF `test/run`, which globs `test/*.t`. The relationship is the one
 # `test/mutate` already has with the suite: a cheap continuous check and an
@@ -75,7 +80,10 @@ deps() {
       printf '%s: %s declared an EMPTY dep table\n' "$_me" "$_p" >&2
       return 1; }
     printf '%s\n' "$_d" | awk 'NF >= 2 {print $2}'
-  done | sort -u | grep -v '^$'
+  done
+  # AND THE SANDBOX EVERY RUN NEEDS, which belongs to the driver rather than
+  # to any one environment: without it `run` refuses.
+  printf '%s\n' bubblewrap
 }
 
 # PER-ENVIRONMENT, NOT ONE FLOOR OVER THE TOTAL, which is the lesson the
@@ -85,6 +93,7 @@ deps() {
 # catch the union coming back empty.
 deps_checked() {
   _dl=$(deps) || return 1
+  _dl=$(printf '%s\n' "$_dl" | sort -u | grep -v '^$')
   [ -n "$_dl" ] || { printf '%s: no package was declared at all\n' "$_me" >&2
     return 1; }
   printf '%s\n' "$_dl"
@@ -212,13 +221,76 @@ run() {
   printf '%s: every available environment passed\n' "$_me"
 }
 
+# --- THE LAB RUNS WHERE THE HARDWARE DOES NOT EXIST ------------------------
+# Measured from the host (wayfire-mods, 2026-12-27): even nested and working,
+# Hyprland's aquamarine ALSO starts a DRM backend at start. libseat reached
+# /run/seatd.sock (root:video 0770, and `video` is all it takes), seatd
+# opened card0 for it and made it seat0's ACTIVE client, and the host panel
+# flickered. No environment variable prevents it. So `run` and `shots`
+# re-exec this driver in a bubblewrap mount namespace where the card nodes,
+# the input devices, the framebuffer, seatd and the system bus (logind) do
+# not exist, and only the render nodes do. The guard is then the kernel's,
+# and `_sandbox_check` refuses to start anything if it is not.
+_sandbox_reexec() {   # <run|shots> [ENV...]
+  if [ -n "${MUX_LAB_SANDBOXED:-}" ]; then
+    _sandbox_check
+    printf '%s: sandboxed: no card, input, framebuffer, seatd or system bus\n' \
+      "$_me"
+    _sv=$1; shift
+    case $_sv in
+      (run) run "$@" ;;
+      (shots) MUX_LAB_KEEP=1 export MUX_LAB_KEEP
+              run "$@"; printf 'screenshots under %s\n' "$_LAB" ;;
+    esac
+    return
+  fi
+  command -v bwrap >/dev/null 2>&1 || { echo "$_me: REFUSED: bwrap is not
+installed (apt: bubblewrap), and without it a compositor can reach the real
+GPU and the seat" >&2; exit 1; }
+  # The arguments are saved QUOTED before `set --` builds bwrap's own list,
+  # because POSIX sh has one argv and both lists have to end up in it.
+  _orig=
+  for _a in "$@"; do
+    _orig="$_orig '$(printf '%s' "$_a" | sed "s/'/'\\\\''/g")'"
+  done
+  set -- --dev-bind / / --tmpfs /dev/dri --tmpfs /dev/input --die-with-parent
+  _rnn=0
+  for _rn in /dev/dri/renderD*; do
+    [ -e "$_rn" ] || continue
+    set -- "$@" --dev-bind "$_rn" "$_rn"; _rnn=$((_rnn + 1))
+  done
+  [ "$_rnn" -gt 0 ] || { echo "$_me: REFUSED: no /dev/dri render node" >&2
+    exit 1; }
+  # Only over paths that EXIST: bwrap cannot create a mount point in /run.
+  for _hw in /dev/fb0 /run/seatd.sock /run/dbus/system_bus_socket; do
+    [ ! -e "$_hw" ] || set -- "$@" --ro-bind /dev/null "$_hw"
+  done
+  eval "exec env MUX_LAB_SANDBOXED=1 bwrap \"\$@\" \"\$0\" $_orig"
+}
+
+# _sandbox_check: refuse unless the hardware really is gone. Run INSIDE the
+# namespace, so it checks what the compositors will see, not what bwrap was
+# told; a sandbox nobody verified is a belief.
+_sandbox_check() {
+  _sbad=
+  for _x in /dev/dri/card* /dev/input/event*; do
+    [ ! -e "$_x" ] || _sbad="$_sbad $_x"
+  done
+  for _x in /run/seatd.sock /run/dbus/system_bus_socket; do
+    [ ! -S "$_x" ] || _sbad="$_sbad $_x"
+  done
+  [ ! -c /dev/fb0 ] || [ /dev/fb0 -ef /dev/null ] || _sbad="$_sbad /dev/fb0"
+  [ -z "$_sbad" ] && return 0
+  echo "$_me: REFUSED: the sandbox still exposes:$_sbad" >&2
+  exit 1
+}
+
 mkdir -p "$_LAB"
 case ${1:-run} in
+  (sandbox-check) _sandbox_check; echo "$_me: sandbox holds" ;;
   (list)  list ;;
   (deps)  deps_checked ;;
-  (run)   shift 2>/dev/null || :; run "$@" ;;
-  (shots) shift 2>/dev/null || :; MUX_LAB_KEEP=1 export MUX_LAB_KEEP
-          run "$@"; printf 'screenshots under %s\n' "$_LAB" ;;
+  (run|shots) _sandbox_reexec "$@" ;;
   (*) echo "usage: $_me {list|deps|run [ENV...]|shots [ENV...]}" >&2
       exit 2 ;;
 esac

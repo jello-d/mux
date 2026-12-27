@@ -11,6 +11,10 @@
 #
 #     MUX_LAB=1 sh test/run        or        sh test/lab/lab run
 #
+# Even opted in, the lab re-execs itself inside a bubblewrap namespace where
+# the card nodes, input devices, seatd and the system bus do not exist (see
+# test/lab/lab), and refuses to run without one.
+#
 # It also skips loudly on a box with no compositor, which is both CI runners.
 # The skip says which case it is, because a skip that does not say why is
 # invisible. With MUX_LAB=1 the cost is about 9 seconds per environment.

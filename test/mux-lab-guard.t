@@ -64,4 +64,55 @@ _err=$(LAB_CARD_GLOB="$T/fakecard*" lab_no_card "$_good" wayfire 2>&1) \
 kill -0 "$_good" 2>/dev/null \
   || fail "a clean compositor was killed by the guard"
 
+# --- the WHOLE LAB runs in a namespace where the hardware does not exist ----
+# Measured from the host: nested and working, Hyprland still reached seatd,
+# which opened card0 for it and made it seat0's active client. So `run`
+# re-execs under bwrap with the card, input, framebuffer, seatd and the
+# system bus hidden, and checks from INSIDE before starting anything.
+LAB=$HERE/test/lab/lab
+# The check refuses when it can see hardware. Forging the flag outside a
+# namespace is exactly that case, on any box that has a card or input node.
+_seen=
+for _x in /dev/dri/card* /dev/input/event*; do
+  [ -e "$_x" ] && { _seen=$_x; break; }
+done
+if [ -n "$_seen" ]; then
+  _rc=0
+  _err=$(MUX_LAB_SANDBOXED=1 MUX_LAB_DIR="$T/lab" "$LAB" sandbox-check 2>&1) \
+    || _rc=$?
+  [ "$_rc" -ne 0 ] || fail "the sandbox check passed with $_seen visible"
+  case $_err in
+    *"REFUSED: the sandbox still exposes:"*"$_seen"*) ;;
+    *) fail "the refusal does not name $_seen: [$_err]" ;;
+  esac
+else
+  printf 'note: no card or input node on this box, refusal case skipped\n'
+fi
+# `run` really re-execs into the namespace and the check holds there. A name
+# matching no environment starts nothing, so this is safe anywhere.
+if command -v bwrap >/dev/null 2>&1 && [ -n "$(ls /dev/dri/renderD* \
+  2>/dev/null)" ]; then
+  _o=$(MUX_LAB_DIR="$T/lab" "$LAB" run 'no such env' 2>&1 || true)
+  case $_o in
+    *'sandboxed: no card, input'*) ;;
+    *) fail "lab run did not run inside the sandbox: [$_o]" ;;
+  esac
+else
+  printf 'note: no bwrap or render node here, sandboxed-run case skipped\n'
+fi
+# Without bwrap the lab REFUSES rather than running unprotected. A curated
+# PATH holds the tools the driver needs and no bwrap.
+mkdir -p "$T/nobw"
+for _t in sh dirname find sed sort mkdir cat env grep; do
+  _p=$(command -v "$_t") && ln -s "$_p" "$T/nobw/$_t"
+done
+_rc=0
+_err=$(env PATH="$T/nobw" MUX_LAB_DIR="$T/lab" "$T/nobw/sh" "$LAB" run 2>&1) \
+  || _rc=$?
+[ "$_rc" -ne 0 ] || fail "the lab ran without bwrap"
+case $_err in
+  *'REFUSED: bwrap is not'*) ;;
+  *) fail "running without bwrap is not refused by name: [$_err]" ;;
+esac
+
 pass

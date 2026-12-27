@@ -32,9 +32,9 @@ sh test/lab/lab run sway x11      # named ones
 sh test/lab/lab shots             # keep the screenshots for a human to look at
 ```
 
-`test/mux-hook-lab.t` runs the subset that needs nothing installed beyond
-what is already here, and SKIPS loudly otherwise, so the suite and CI get
-some of the value without the matrix.
+`test/mux-hook-lab.t` runs the lab only when `MUX_LAB=1` is set, and SKIPS
+loudly otherwise: the lab starts real compositors, and a suite must not be
+able to do that to a box by default.
 
 ## Two layers, and the seam between them
 
@@ -138,3 +138,15 @@ name. This repo has broken that rule in a hand probe three times (`$TMUX`
 into a scratch server, `MUX_DIR` beating a `HOME` pin, and scratch servers
 pruning the real agent state), so it is the harness's job rather than the
 caller's discipline.
+
+AND THE HARDWARE IS NEVER REACHABLE. `run` and `shots` re-exec inside a
+bubblewrap mount namespace where `/dev/dri` holds only the render nodes and
+the input devices, the framebuffer, `/run/seatd.sock` and the system bus
+(logind) are absent; `lab sandbox-check` verifies that from inside before
+anything starts, and without bwrap the lab refuses. Headless and nested were
+not enough: measured from the host, Hyprland nested on a working parent
+still asked seatd for the seat (the socket is `root:video`, and `video` was
+enough), seatd opened `card0` for it and made it seat0's active client, and
+a host panel flickered (xe "Timed out waiting for PSR Idle"). Every wlroots
+compositor is also pinned to a render node (`WLR_RENDER_DRM_DEVICE`), and
+each one is checked after start for an open `/dev/dri/card*`.
