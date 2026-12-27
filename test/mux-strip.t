@@ -31,6 +31,7 @@ export SESSIONS PANES
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
 case "$*" in
+*session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
 *list-sessions*) cat "$SESSIONS" ;;
 *list-panes*)    cat "$PANES" ;;
 *show-options*)  printf '\n' ;;
@@ -280,6 +281,7 @@ cat >"$T/bin/tmux.broken" <<'EOF'
 #!/bin/sh
 case "$*" in
 *list-panes*) echo "error connecting to /tmp/tmux-1000/default" >&2; exit 1 ;;
+*session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
 *list-sessions*) cat "$SESSIONS" ;;
 *show-options*)  printf '\n' ;;
 *list-clients*)  printf '/dev/pts/0 161x64 alpha 1\n' ;;
@@ -300,6 +302,7 @@ _after=$(ls "$T/run/mux/agent-state/global" 2>/dev/null | tr '\n' ' ')
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
 case "$*" in
+*session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
 *list-sessions*) cat "$SESSIONS" ;;
 *list-panes*)    cat "$PANES" ;;
 *show-options*)  printf '\n' ;;
@@ -512,5 +515,20 @@ sidecar assertion below proves nothing"
   || fail "the record was pruned and its sidecar was left behind"
 [ ! -e "$T/run/mux/agent-state/global/9.beat" ] \
   || fail "the record was pruned and its beat sidecar was left behind"
+
+# --- a chip's CLICK RANGE carries the session ID, never the name ---------
+# tmux keeps only the first 15 bytes of a range's user string (measured on
+# 3.6), so `s:vicus-titan-arch` reached mux-click as `s:vicus-titan-a` and
+# the chip could never be clicked. The id is what the range must carry; the
+# NAME is still what the chip draws. The stub numbers sessions in file order,
+# so the long name below, third in the list, is `$2`.
+printf 'alpha\ndelta\nvicus-titan-arch\n' >"$SESSIONS"
+_o=$(render alpha 400)
+has "$_o" 'range=user|s:$2]' "the long name's chip is not ranged by its id"
+case $_o in
+  *'range=user|s:vicus'*) fail "a chip range carries a NAME, which tmux \
+truncates past 15 bytes: [$_o]" ;;
+esac
+has "$(vis "$_o")" 'vicus-titan-arch' "the chip no longer draws the full name"
 
 pass

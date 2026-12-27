@@ -39,6 +39,7 @@ printf 'alpha\nmy project\nzulu\n' >"$SESSIONS"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
 case "$*" in
+*session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
 *list-sessions*) cat "$SESSIONS" ;;
 *list-panes*)    printf '%%1\n%%2\n%%3\n' ;;
 *show-options*)  printf '\n' ;;

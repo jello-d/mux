@@ -29,7 +29,7 @@ bind B switch-client -l
 
 # Click a session chip (status-right strip) to jump STRAIGHT to it, unlike ( / )
 # which step neighbours. mux-agent-state-render tags each chip
-# #[range=user|s:NAME],
+# #[range=user|s:ID] (a session id: tmux truncates a range label at 15),
 # so a click hands mux-click that tag; a hidden session has no chip, no range,
 # no press. Anything else on the bar (the window list on the left) keeps the
 # default: switch to the target under the mouse. Needs `mouse on`.

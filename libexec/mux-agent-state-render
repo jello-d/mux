@@ -319,11 +319,17 @@ fi
 # LEAK and the wrong answer to CONCURRENCY, and this path has both properties.
 # The comment that shipped here named truncation as "the one new way to get it
 # wrong", which was true of sequential renders and blind to simultaneous ones.
-_SLIST=$(tmux list-sessions -F '#{session_name}' 2>/dev/null || true)
+# EACH LINE IS `ID NAME`. The id is what a chip's click range carries, never
+# the name: tmux keeps only the first 15 bytes of a range's user string
+# (measured on 3.6), so `s:vicus-titan-arch` arrived as `s:vicus-titan-a`
+# and the click switched nowhere. An id (`$7`) is short, unique, and never
+# reused while the server lives. The NAME stays what the chip draws.
+_SLIST=$(tmux list-sessions -F '#{session_id} #{session_name}' \
+  2>/dev/null || true)
 _RECS=
 now=$(date +%s)          # one instant, so every age is measured the same
 nsess=0
-while read -r sess; do
+while read -r _sid sess; do
   [ -n "$sess" ] || continue
   mux_excluded_has "$excluded" "$sess" && continue     # mux hide
   _pair=$(mux_agent_state_skip "$dir" "$sess" "$_notours")
@@ -402,12 +408,30 @@ _style() {
   esac
 }
 
+# _sid_of NAME -> _so, that session's id from _SLIST. A walk of a few lines
+# rather than a field on every _RECS record: four parsers below split those
+# records positionally, and widening one is how a parser goes quietly wrong.
+# An id that cannot be found leaves _so EMPTY, so the chip draws but cannot be
+# clicked: never a name, which tmux would truncate into a wrong target.
+_sid_of() {
+  _so=
+  while read -r _si _sn; do
+    [ "$_sn" = "$1" ] || continue
+    _so=$_si
+    break
+  done <<EOF
+$_SLIST
+EOF
+  return 0
+}
+
 # _emit_session CUR STATE AGE NAME SHOWAGE -> append one session chip. With
 # SHOWAGE=1 the chip is byte-for-byte the pre-reduction chip, so a strip that
 # fits is exactly what it always was; SHOWAGE=0 drops the age field (the blocked
 # escalation still shows through the chip COLOUR, so no signal is lost).
 _emit_session() {
   _c=$1 _s=$2 _a=$3 _nm=$4 _sa=$5
+  _sid_of "$_nm"
   _sg=$_s; [ "$_s" = none ] && _sg=''
   _style "$_s" "$_a"
   _mk=$(mux_agent_glyph "$_sg")
@@ -431,7 +455,7 @@ _emit_session() {
     sty="fg=$CUR_FG,bg=$CUR_BG,bold,underscore,us=$acc"
   fi
   _sep
-  BS="$BS#[range=user|s:$_nm]#[default]#[$sty]$_p$_mk $_nm$_af$_bp"
+  BS="$BS#[range=user|s:$_so]#[default]#[$sty]$_p$_mk $_nm$_af$_bp"
   BS="$BS#[default]#[norange]"
   _bw=$((${#_nm} + 5)); [ "$_sa" -eq 1 ] && _bw=$((_bw + 4))
   BW=$((BW + _bw))

@@ -1,11 +1,18 @@
 #!/bin/sh
 # mux-click - switch a tmux client to the session encoded in a clicked status
 # range tag. mux-agent-state-render wraps each session chip in
-# #[range=user|s:NAME],
-# so tmux's MouseDown1Status binding hands us that tag; strip the s: marker and
-# switch. A tag naming no live session (e.g. a name tmux truncated past its
-# 15-char range cap) is a silent no-op: a mis-click never lands elsewhere. A
-# hidden session has no chip, hence no range, hence nothing to click.
+# #[range=user|s:ID] (a tmux session id, `$7`), so tmux's MouseDown1Status
+# binding hands us that tag; strip the s: marker and switch.
+#
+# AN ID, NOT A NAME: tmux keeps only the first 15 bytes of a range's user
+# string, so a name past 13 characters arrived truncated and its chip could
+# never be clicked. A NAME tag is still accepted, because a strip drawn by an
+# older mux stays on screen until its next redraw.
+#
+# A tag naming no live session switches nowhere: a mis-click never lands
+# elsewhere. The failure is LOGGED rather than printed, because this runs
+# under a foreground run-shell, where output covers the pane in view mode.
+# A hidden session has no chip, hence no range, hence nothing to click.
 set -eu
 
 
@@ -28,9 +35,17 @@ esac
 
 case "$range" in s:?*) ;; *) exit "$MUX_EC_OK" ;; esac
 sess=${range#s:}
+case $sess in
+  ('$'[0-9]*) _tgt=$sess ;;
+  (*)         _tgt="=$sess" ;;
+esac
 
-if [ -n "$client" ]; then
-  tmux switch-client -c "$client" -t "=$sess" 2>/dev/null || true
-else
-  tmux switch-client -t "=$sess" 2>/dev/null || true
+set -- -t "$_tgt"
+[ -z "$client" ] || set -- -c "$client" "$@"
+_err=$(tmux switch-client "$@" 2>&1 >/dev/null) && exit "$MUX_EC_OK"
+if [ -r "$_lib/mux-log_lib" ]; then
+  # shellcheck source=/dev/null
+  . "$_lib/mux-log_lib"
+  mux_log click "switch to $_tgt failed: ${_err:-no reason given}"
 fi
+exit "$MUX_EC_OK"

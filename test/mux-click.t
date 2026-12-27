@@ -7,8 +7,7 @@
 # tag from MouseDown1Status, and everything it declines to do is a mis-click
 # that would otherwise switch you somewhere you did not ask for:
 #
-#   a tag naming no live session  -> nothing (tmux truncates a range label past
-#                                   15 chars, so a tag CAN be a partial name)
+#   a tag naming no live session  -> nothing switched, and the failure LOGGED
 #   an unrecognised tag           -> nothing
 #   the v: tension chip           -> cycle the view mode, NOT a session switch
 #
@@ -70,6 +69,35 @@ case $_o in
   *"switch-client -t =alpha"*) ;;
   *) fail "a clientless click did not switch: [$_o]" ;;
 esac
+
+# --- an ID tag switches to that session, with no `=` ---------------------
+# The strip ranges each chip by session id, because tmux truncates a range
+# label at 15 bytes. `=` is the exact-NAME prefix and would make tmux look
+# for a session literally named `$7`.
+_o=$(click 's:$7' '/dev/pts/3')
+case $_o in
+  *'switch-client -c /dev/pts/3 -t $7'*) ;;
+  *) fail "an id click did not switch to the id: [$_o]" ;;
+esac
+
+# --- a switch that fails is LOGGED, and still prints nothing -------------
+# It runs under a foreground run-shell, so anything printed would cover the
+# pane in view mode; silence alone left a dead chip with no trace at all.
+mkdir -p "$T/fbin"
+cat >"$T/fbin/tmux" <<'FEOF'
+#!/bin/sh
+echo "can't find session: vicus-titan-a" >&2
+exit 1
+FEOF
+chmod +x "$T/fbin/tmux"
+_rc=0
+_o=$(env PATH="$T/fbin:$PATH" MUX_LOG="$T/mux.log" \
+  "$HERE/libexec/mux-click" 's:vicus-titan-a' '/dev/pts/3' 2>&1) || _rc=$?
+[ "$_rc" -eq 0 ] || fail "a failed switch exited $_rc"
+[ -z "$_o" ] || fail "a failed switch printed into the pane: [$_o]"
+grep -q "click.*=vicus-titan-a failed: can't find session" "$T/mux.log" \
+  2>/dev/null || fail "a failed switch was not logged: [$(cat \
+"$T/mux.log" 2>/dev/null)]"
 
 # --- everything it must DECLINE -----------------------------------------
 # Each of these is a mis-click. Landing somewhere would be worse than nothing,

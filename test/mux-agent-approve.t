@@ -96,6 +96,7 @@ mkdir -p "$T/bin" "$T/run/mux/agent-state/global"
 cat >"$T/bin/tmux" <<'STUB'
 #!/bin/sh
 case "$*" in
+*session_id*)    printf '$0 sess\n' ;;
 *list-sessions*) printf 'sess\n' ;;
 *list-panes*)    printf '%%1\t1\t\tsess\n' ;;
 *list-clients*)  printf '/dev/pts/0 161x64 sess 1\n' ;;

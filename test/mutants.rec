@@ -5771,3 +5771,24 @@ t mux-agent-deliver
 -             else if (k == 2) dim = 1
 +             else if (k == 2) dim = 0
 m box-empty
+
+= strip-range-carries-the-name
+f libexec/mux-agent-state-render
+t mux-strip
+-   BS="$BS#[range=user|s:$_so]#[default]#[$sty]$_p$_mk $_nm$_af$_bp"
++   BS="$BS#[range=user|s:$_nm]#[default]#[$sty]$_p$_mk $_nm$_af$_bp"
+m not ranged by its id
+
+= click-id-taken-as-a-name
+f libexec/mux-click
+t mux-click
+-   ('$'[0-9]*) _tgt=$sess ;;
++   ('$'[0-9]*) _tgt="=$sess" ;;
+m did not switch to the id
+
+= click-failure-unlogged
+f libexec/mux-click
+t mux-click
+-   mux_log click "switch to $_tgt failed: ${_err:-no reason given}"
++   :
+m was not logged
