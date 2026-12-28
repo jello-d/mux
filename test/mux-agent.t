@@ -1913,6 +1913,7 @@ eq pin-status "$(jq 'd["status"]')" ok
 eq pin-window "$(jq 'd["window"]')" @21
 eq pin-name "$(jq 'd["name"]')" feed
 eq pin-pinned "$(jq 'd["pinned"]')" True
+eq pin-at-default "$(jq 'd["at"]')" 1
 case "$(_pinlog)" in
   *'set-option -w -t @21 @mux-pin 1'*) ;;
   *) fail "pin did not set @mux-pin on @21 by id: $(_pinlog)" ;;
@@ -1926,10 +1927,27 @@ run pin pinme --window @20 --off
 eq pin-off-rc "$RC" 0
 eq pin-off-name "$(jq 'd["name"]')" main
 eq pin-off-pinned "$(jq 'd["pinned"]')" False
+eq pin-off-at "$(jq 'd["at"]')" None
 case "$(_pinlog)" in
   *'set-option -wu -t @20 @mux-pin'*) ;;
   *) fail "pin --off did not unset @mux-pin on @20: $(_pinlog)" ;;
 esac
+# --at N is the POSITION among pinned windows, written as the pin's value.
+: >"$CAPLOG"
+run pin pinme --window feed --at 2
+eq pin-at-rc "$RC" 0
+eq pin-at "$(jq 'd["at"]')" 2
+case "$(_pinlog)" in
+  *'set-option -w -t @21 @mux-pin 2'*) ;;
+  *) fail "pin --at 2 did not write position 2: $(_pinlog)" ;;
+esac
+# Only what the bar can order: 1 to MUX_PIN_POSITIONS, one digit.
+for _a in 0 9 12 x ''; do
+  : >"$CAPLOG"
+  run pin pinme --window feed --at "$_a"
+  eq "pin-at-[$_a]-rc" "$RC" 2
+  eq "pin-at-[$_a]-wrote" "$(_pinlog)" ""
+done
 # (No pane in pinme has an agent record: a feed is what wants pinning.)
 # Two panes in one window are ONE window, not an ambiguity.
 printf 'pinme\t@22\tworker\t%%23\tglobal\t2\n' >>"$PANESFILE"

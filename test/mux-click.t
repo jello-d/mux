@@ -210,16 +210,24 @@ case $_sf in
   *'#[list=left-marker]◂#[list=right-marker]▸'*) ;;
   *) fail "the window scroll markers are not triangles: [$_sf]" ;;
 esac
+# THE BODIES ARE STORED ONCE and every pass draws them by reference (a
+# format inlining them ran into tmux's command length limit): the current
+# window's pinned body drops list=focus and does not re-open the list.
+[ "$(opt @mux-wa)" = 'A#{x,y}' ] || fail "@mux-wa: [$(opt @mux-wa)]"
+[ "$(opt @mux-wb)" = 'B list=focus #[norange list=on default]' ] \
+  || fail "@mux-wb: [$(opt @mux-wb)]"
+[ "$(opt @mux-wbp)" = 'B #[norange default]' ] \
+  || fail "the pinned current body keeps list=focus: [$(opt @mux-wbp)]"
 _pin='#{||:#{@mux-pin},#{&&:#{window_start_flag},#{==:#{W:#{@mux-pin}},}}}'
-_want="L#[nolist align=#{status-justify}]#{W:#{?$_pin,A#{x,y},},"
-_want="$_want#{?$_pin,B #[norange default],}}#[list=on align=left]"
+_q1='#{==:#{@mux-pin},1}'
+_want="L#[nolist align=#{status-justify}]#{W:#{?$_q1,#{E:@mux-wa},},"
+_want="$_want#{?$_q1,#{E:@mux-wbp},}}"
 case $_sf in
-  "$_want"*) ;;
-  *) fail "the pinned region is wrong (it must sit OUTSIDE the list and
-drop list=focus): [$_sf]" ;;
+  "$_want"*'}}#[list=on align=left]'*) ;;
+  *) fail "the pinned region is wrong (it must sit OUTSIDE the list, in
+position passes, and draw the pinned current body): [$_sf]" ;;
 esac
-_ix="#{W:#{?$_pin,,A#{x,y}},"
-_ix="$_ix#{?$_pin,,B list=focus #[norange list=on default]}}"
+_ix="#{W:#{?$_pin,,#{E:@mux-wa}},#{?$_pin,,#{E:@mux-wb}}}"
 case $_sf in
   *"#[list=on]#{?#{==:#{@mux-window-order},recent},"*",$_ix}T"*) ;;
   *) fail "the scrolling region does not hold the unpinned windows, in
@@ -240,6 +248,7 @@ _so=$(tmux_fresh_socket muxord)
 _rt() { tmux -L "$_so" -f /dev/null "$@"; }
 _rt new-session -d -s o -x 200 -y 10 'sleep 60'
 for _i in 1 2 3 4 5 6 7 8 9 10; do _rt new-window -d -t o: 'sleep 60'; done
+for _o in @mux-wa @mux-wb @mux-wbp; do _rt set -g "$_o" "$(opt "$_o")"; done
 # Ranks: window 4 first, 9 second, 2 at the last pass rank (8), 6 past it
 # (12, so index order with the unranked), 0 ranked but pinned.
 _rt set -w -t o:4 @mux-rank 1 \; set -w -t o:9 @mux-rank 2 \; \
@@ -251,7 +260,25 @@ _draw() {   # ORDER -> the scrolling region's window indices, as drawn
 }
 _got=$(_draw recent)
 _got_ix=$(_draw index)
+# THE PINNED REGION IN POSITION ORDER: 7 at 1, 3 at 2, 5 and 9 tied at 3
+# (index order), 1 pinned by a word (after every position), 0 unpinned now.
+_rt set -w -t o:7 @mux-pin 1 \; set -w -t o:3 @mux-pin 2 \; \
+  set -w -t o:9 @mux-pin 3 \; set -w -t o:5 @mux-pin 3 \; \
+  set -w -t o:1 @mux-pin yes
+_gotp=$(_rt display -p -t o: "$_sf" | sed 's/#\[[^]]*\]//g; s/◂.*//; s/^L//;
+  s/[*]//g')
+# AND IT FITS: the format built from tmux's OWN default must be accepted by
+# a real `set` (tmux refuses a command past ~16 KB, and the bar then keeps
+# the stock format with nothing pinned).
+_rd=$(_rt show -gv 'status-format[0]')
+printf 'status-format[0]\t%s\n' "$_rd" >"$OPTS"
+banner >/dev/null
+_rerr=$(_rt set -g 'status-format[0]' "$(opt 'status-format[0]')" 2>&1) \
+  || fail "tmux refused the banner built from its own default: $_rerr \
+($(opt 'status-format[0]' | wc -c) bytes)"
 tmux_drop_socket "$_so"
+[ "$_gotp" = '7.3.5.9.1.' ] || fail "the pinned region drew [$_gotp], want \
+positions 1, 2, the tie at 3 in index order, then the word pin"
 [ "$_got" = '4.9.2.1.3.5.6.7.8.10.' ] || fail "recent order drew [$_got],
 want rank 1, 2 and 8 first, then the rest in index order, pin excluded"
 [ "$_got_ix" = '1.2.3.4.5.6.7.8.9.10.' ] \
@@ -296,6 +323,14 @@ banner >/dev/null; banner >/dev/null
 [ "$(opt window-status-format)" = "$_tab" ] \
   || fail "an older rewrite did not gain the glyph once: \
 [$(opt window-status-format)]"
+
+# --- the PIN POSITIONS: the class the banner matches is the range ---------
+. "$HERE/lib/mux-window_lib"
+_k=1 _cls=
+while [ "$_k" -le "$MUX_PIN_POSITIONS" ]; do _cls="$_cls$_k"; _k=$((_k + 1))
+done
+[ "$MUX_PIN_CLASS" = "[$_cls]" ] || fail "MUX_PIN_CLASS [$MUX_PIN_CLASS] \
+does not enumerate 1..$MUX_PIN_POSITIONS"
 
 # --- the BINDING routes every mux range to mux-click, on real tmux --------
 # The condition is read from share/mux.tmux and evaluated by tmux itself

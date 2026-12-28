@@ -5880,16 +5880,16 @@ m not triangles
 = pinned-region-keeps-list-focus
 f libexec/mux-status-banner
 t mux-click
--   gsub(/list=focus /, "", bp)
-+   bp = bp
-m pinned region is wrong
+-   gsub(/list=focus /, "", rbp)
++   rbp = rbp
+m the pinned current body keeps list=focus
 
 = pinned-rule-ignores-the-pin
 f libexec/mux-status-banner
 t mux-click
 - pin='#{||:#{@mux-pin},#{&&:#{window_start_flag},#{==:#{W:#{@mux-pin}},}}}'
 + pin='#{window_start_flag}'
-m pinned region is wrong
+m the scrolling region does not hold
 
 = tab-name-never-cut
 f libexec/mux-status-banner
@@ -6049,8 +6049,8 @@ m recent order drew
 = banner-order-never-recent
 f libexec/mux-status-banner
 t mux-click
--   printf "%s#[list=on]#{?#{==:#{@mux-window-order},recent},%s,%s}%s", \
-+   printf "%s#[list=on]#{?#{==:#{@mux-window-order},never},%s,%s}%s", \
+-   printf "%s#[list=on]#{?#{==:#{@mux-window-order},recent},%s,%s}%s\n", \
++   printf "%s#[list=on]#{?#{==:#{@mux-window-order},never},%s,%s}%s\n", \
 m the scrolling region does not hold
 
 = banner-passes-a-bad-order
@@ -6671,8 +6671,8 @@ m the click binding sends range [p:r$7]
 = pin-by-name-to-tmux
 f libexec/mux-agent
 t mux-agent
--   else set -- -w -t "$_pnwid" @mux-pin 1; _pnst=true; fi
-+   else set -- -w -t "=$_pnsess:$_pnwin" @mux-pin 1; _pnst=true; fi
+-   else set -- -w -t "$_pnwid" @mux-pin "$_pnat"; _pnst=true; fi
++   else set -- -w -t "=$_pnsess:$_pnwin" @mux-pin "$_pnat"; _pnst=true; fi
 m pin did not set @mux-pin on @21 by id
 
 = pin-off-pins
@@ -6730,3 +6730,59 @@ t mux-agent
 -     '$1 != "" && ((w ~ /^@/) ? $1 == w : $2 == w) { print }')
 +     '$1 != "" && $2 == w { print }')
 m pin-off-rc
+
+= pin-at-ignored
+f libexec/mux-agent
+t mux-agent
+-   else set -- -w -t "$_pnwid" @mux-pin "$_pnat"; _pnst=true; fi
++   else set -- -w -t "$_pnwid" @mux-pin 1; _pnst=true; fi
+m did not write position 2
+
+= pin-at-unchecked
+f libexec/mux-agent
+t mux-agent
+-     *) _out usage 2 "--at takes 1 to $MUX_PIN_POSITIONS, not: $_pnat" ;;
++     *) : ;;
+m pin-at-[0]-rc
+
+= banner-pins-in-index-order
+f libexec/mux-status-banner
+t mux-click
+-     q = "#{==:#{@mux-pin}," r "}"
++     q = "#{==:#{@mux-pin}," r "}"; if (r > 1) continue; q = p
+m the pinned region is wrong
+
+= banner-drops-the-word-pin
+f libexec/mux-status-banner
+t mux-click
+-   q = "#{&&:" p ",#{?#{m:" PC ",#{@mux-pin}},0,1}}"
++   q = "#{&&:" p ",0}"
+m the pinned region drew
+
+= banner-inlines-the-bodies
+f libexec/mux-status-banner
+t mux-click
+-   a = "#{E:@mux-wa}"; b = "#{E:@mux-wb}"
++   a = ra; b = rb
+m the pinned region is wrong
+
+= banner-pinned-body-keeps-focus
+f libexec/mux-status-banner
+t mux-click
+-   bp = "#{E:@mux-wbp}"
++   bp = "#{E:@mux-wb}"
+m the pinned region is wrong
+
+= pin-class-drifts
+f lib/mux-window_lib
+t mux-click
+- MUX_PIN_CLASS='[12345678]'
++ MUX_PIN_CLASS='[1234567]'
+m does not enumerate
+
+= banner-past-the-command-limit
+f libexec/mux-status-banner
+t mux-click
+-   tail = substr(rest, end + 1)
++   tail = substr(rest, end + 1) "#{?0," sprintf("%17000s", "") ",}"
+m tmux refused the banner built from its own default

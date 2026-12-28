@@ -357,20 +357,24 @@ capabilities` if that matters to you.)
 ## Pinning a window
 
 ```sh
-mux agent pin api --window feed
+mux agent pin api --window main --at 1
+mux agent pin api --window feed --at 2
 mux agent pin api --window @4 --off
 ```
 
 Pins (or with `--off` unpins) an EXISTING window: pinned windows are drawn
 first on the human's bar and never scroll off. Nothing is opened or
-selected. Answers `window` (the id), `name` and `pinned`.
+selected. Answers `window` (the id), `name`, `pinned` and `at`.
 
 - A session with NO pinned window treats its first window as pinned. Pin
   any window and that implicit pin ends, so if the first window (say your
   coordinator) should stay up front too, pin it explicitly as well.
 - Any window, an agent's or not. `--window` is a unique name or an `@id`;
   a name shared by two windows is refused with both ids.
-- `mux agent open --pin` does the same for a window you are creating.
+- `--at N` (1 to 8, default 1) orders the pinned windows: lower draws
+  first, equal positions in window order. Without it every pin ties at 1
+  and they draw in creation order, so declare the order you want.
+- `mux agent open --pin` pins a window you are creating, at position 1.
 
 ## Escalating a worker to the human
 

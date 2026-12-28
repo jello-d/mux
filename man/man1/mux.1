@@ -1126,7 +1126,8 @@ Organisational rather than a sandbox, which is why every change is logged: an
 agent can set the option with tmux directly, and what this buys is that the
 dangerous direction is not the easy one and a bypass is visible.
 .TP
-.B mux agent pin \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR [\-\-off]
+.B mux agent pin \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR \
+[\-\-at \fIN\fR] [\-\-off]
 Pin an EXISTING window, or with
 .B \-\-off
 unpin it (see
@@ -1136,11 +1137,16 @@ window is a unique name or an id, matched against the session's listing as
 for
 .BR class .
 Pinning any window ends the first window's implicit pin, so a caller that
-wants both pins both. Answers
+wants both pins both.
+.BI \-\-at " N"
+is its position among pinned windows, 1 (the default) to 8, lower drawn
+first. Answers
 .BR window ,
-.B name
+.BR name ,
+.B pinned
 and
-.BR pinned .
+.B at
+(null when unpinned).
 .TP
 .B mux window [[\fIPARTITION\fB::]\fISESSION\fB:]\fINAME\fR
 Open a window in a session that already EXISTS, and switch to it. The address
@@ -1369,7 +1375,12 @@ on
 and
 .BR "mux agent open" ),
 or when it is a session's first window and nothing in that session is
-pinned. The remaining windows scroll, behind small left and right triangle
+pinned. The option's value is a POSITION, 1 to 8: pinned windows draw in
+position order, equal positions in window order, and any other value
+after them. Every pin above is position 1;
+.B mux agent pin \-\-at
+sets another (a saved layout keeps the pin, not its position). The
+remaining windows scroll, behind small left and right triangle
 markers.
 .TP
 .B window tabs
@@ -2992,7 +3003,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 13" ,
+.BR "agent contract 14" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP

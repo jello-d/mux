@@ -30,6 +30,15 @@
 # STARTED an agent here, and a pane carrying it with no record draws the
 # unwired plug for ever. A spawner wanting that says so itself.
 
+# A PIN HOLDS A POSITION (`@mux-pin` N): the bar draws pinned windows in
+# position order, 1 first, equal positions in index order, and any other
+# value after them (mux-status-banner, one pass per position, which is why
+# the count is small). A plain pin is 1. The class is that range, ENUMERATED
+# for fnmatch (a bracket range is a collation range); test/mux-click.t holds
+# the two together.
+MUX_PIN_POSITIONS=8
+MUX_PIN_CLASS='[12345678]'
+
 # mux_window_open: open one window and declare what it is for.
 #
 #     $1 SOCKET     the tmux -L name (the partition's own socket)

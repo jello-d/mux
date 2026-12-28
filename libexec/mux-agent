@@ -1346,19 +1346,28 @@ if [ "$_verb" = pin ]; then
   # pinning. So the window is matched here against the session's live
   # listing, by `@ID` or by a UNIQUE name (a name is never handed to tmux,
   # whose own name resolution fails open), and the write is by id.
-  _pnsess= _pnwin= _pnpart= _pnoff=
+  _pnsess= _pnwin= _pnpart= _pnoff= _pnat=1
   while [ "$#" -gt 0 ]; do
     case $1 in
       --partition) _pnpart=${2:-}; shift 2 || _usage ;;
       --window)    _pnwin=${2:-}; shift 2 || _usage ;;
+      --at)        _pnat=${2:-}; shift 2 || _usage ;;
       --off)       _pnoff=1; shift ;;
       -*) _out usage 2 "unknown option: $1" ;;
       *)  [ -z "$_pnsess" ] || _out usage 2 "one session, not two: $1"
           _pnsess=$1; shift ;;
     esac
   done
-  [ -n "$_pnsess" ] && [ -n "$_pnwin" ] || _out usage 2 \
-    "usage: mux agent pin SESSION --window NAME|@ID [--off] [--partition P]"
+  _pnu="usage: mux agent pin SESSION --window NAME|@ID [--at N] [--off]"
+  [ -n "$_pnsess" ] && [ -n "$_pnwin" ] || _out usage 2 "$_pnu [--partition P]"
+  # --at N, THE POSITION among pinned windows (lower draws first, ties in
+  # index order). Only what the bar can order: one digit of the class.
+  . "$_lib/mux-window_lib"
+  # shellcheck disable=SC2254  # the class IS a glob: one digit in range
+  case $_pnat in
+    $MUX_PIN_CLASS) ;;
+    *) _out usage 2 "--at takes 1 to $MUX_PIN_POSITIONS, not: $_pnat" ;;
+  esac
 
   _rp=$_pnpart
   [ ! -r "$_lib/mux-context_lib" ] || . "$_lib/mux-context_lib"
@@ -1397,17 +1406,19 @@ if [ "$_verb" = pin ]; then
   # A FAILED WRITE IS A REFUSAL: a caller told its window is pinned when it
   # is not would build on a bar that is not there.
   if [ -n "$_pnoff" ]; then set -- -wu -t "$_pnwid" @mux-pin; _pnst=false
-  else set -- -w -t "$_pnwid" @mux-pin 1; _pnst=true; fi
+  else set -- -w -t "$_pnwid" @mux-pin "$_pnat"; _pnst=true; fi
   _pnf="could not set pinned=$_pnst on $_pnwid in $_pnsess"
   _tx set-option "$@" 2>/dev/null || _out refused 1 "$_pnf"
-  mux_log agent "$_pnsess $_pnwid pinned=$_pnst via pin"
+  mux_log agent "$_pnsess $_pnwid pinned=$_pnst at=$_pnat via pin"
 
   printf '{"status":%s,"partition":%s,"session":%s,"window":%s,' \
     "$(mux_json_str ok)" \
     "$(mux_json_str "${_rp:-global}")" \
     "$(mux_json_str "$_pnsess")" \
     "$(mux_json_str "$_pnwid")"
-  printf '"name":%s,"pinned":%s}\n' "$(mux_json_str "$_pnname")" "$_pnst"
+  _pnpos=null; [ "$_pnst" = false ] || _pnpos=$_pnat
+  printf '"name":%s,"pinned":%s,"at":%s}\n' "$(mux_json_str "$_pnname")" \
+    "$_pnst" "$_pnpos"
   exit "$MUX_EC_OK"
 fi
 

@@ -52,9 +52,25 @@ fi
 # the only place the number lives.
 MUX_BAR_RANKS=8
 MUX_WINDOW_ORDER_DEFAULT=index
+# THE PINNED REGION HAS A DECLARED ORDER: `@mux-pin` holds a POSITION (see
+# mux-window_lib), lower first, equal positions in index order (a plain pin
+# is 1, so pins nobody numbered keep index order). One pass per position,
+# then one for any other pin (a value past the range, a word someone set by
+# hand, the implicit first window), in index order.
+_lib=$(dirname "$0")/../lib
+# shellcheck source=/dev/null
+. "$_lib/mux-window_lib"
 pin='#{||:#{@mux-pin},#{&&:#{window_start_flag},#{==:#{W:#{@mux-pin}},}}}'
-def=$(DEF=$def PIN=$pin K=$MUX_BAR_RANKS awk 'BEGIN {
+# THE TAB BODIES ARE STORED ONCE, in `@mux-wa` (a window), `@mux-wb` (the
+# current one) and `@mux-wbp` (the current one, pinned), and every pass draws
+# them with `#{E:...}`. Inlining them in each pass put the shipped format at
+# 15.7 KB against tmux's ~16 KB command limit (`set` answers "command too
+# long" and the bar keeps the stock format), so ordering the pins could not
+# fit and a longer customised format already would not have.
+_parts=$(DEF=$def PIN=$pin K=$MUX_BAR_RANKS KP=$MUX_PIN_POSITIONS \
+  PC=$MUX_PIN_CLASS awk 'BEGIN {
   d = ENVIRON["DEF"]; p = ENVIRON["PIN"]; K = ENVIRON["K"] + 0
+  KP = ENVIRON["KP"] + 0; PC = ENVIRON["PC"]
   lead = "#[list=on]#{W:"
   i = index(d, lead)
   if (!i) { printf "%s", d; exit }
@@ -67,13 +83,15 @@ def=$(DEF=$def PIN=$pin K=$MUX_BAR_RANKS awk 'BEGIN {
     else if (c == "," && depth == 1 && !cut) cut = k
   }
   if (!end || !cut) { printf "%s", d; exit }
-  a = substr(rest, 1, cut - 1); b = substr(rest, cut + 1, end - cut - 1)
+  ra = substr(rest, 1, cut - 1); rb = substr(rest, cut + 1, end - cut - 1)
   tail = substr(rest, end + 1)
+  a = "#{E:@mux-wa}"; b = "#{E:@mux-wb}"
   # The current window in the PINNED region is outside the list, so it must
   # neither ask the list to keep it in view nor re-open the list after it.
-  bp = b
-  gsub(/list=focus /, "", bp)
-  gsub(/norange list=on default/, "norange default", bp)
+  rbp = rb
+  gsub(/list=focus /, "", rbp)
+  gsub(/norange list=on default/, "norange default", rbp)
+  bp = "#{E:@mux-wbp}"
   mk = "#[list=left-marker]<#[list=right-marker]>"
   m = index(head, mk)
   if (m) head = substr(head, 1, m - 1) \
@@ -81,8 +99,13 @@ def=$(DEF=$def PIN=$pin K=$MUX_BAR_RANKS awk 'BEGIN {
   lo = index(head, "#[list=on align=")
   if (!lo) { printf "%s", d; exit }
   pre = substr(head, 1, lo - 1); lst = substr(head, lo)
-  printf "%s#[nolist align=#{status-justify}]#{W:#{?%s,%s,},#{?%s,%s,}}", \
-    pre, p, a, p, bp
+  printf "%s#[nolist align=#{status-justify}]", pre
+  for (r = 1; r <= KP; r++) {
+    q = "#{==:#{@mux-pin}," r "}"
+    printf "#{W:#{?%s,%s,},#{?%s,%s,}}", q, a, q, bp
+  }
+  q = "#{&&:" p ",#{?#{m:" PC ",#{@mux-pin}},0,1}}"
+  printf "#{W:#{?%s,%s,},#{?%s,%s,}}", q, a, q, bp
   ix = sprintf("#{W:#{?%s,,%s},#{?%s,,%s}}", p, a, p, b)
   rc = ""
   for (r = 1; r <= K; r++) {
@@ -93,13 +116,21 @@ def=$(DEF=$def PIN=$pin K=$MUX_BAR_RANKS awk 'BEGIN {
   q = "#{||:#{==:#{@mux-rank},},#{e|>:#{@mux-rank}," K "}}"
   rc = rc sprintf("#{W:#{?%s,,#{?%s,%s,}},#{?%s,,#{?%s,%s,}}}", \
     p, q, a, p, q, b)
-  printf "%s#[list=on]#{?#{==:#{@mux-window-order},recent},%s,%s}%s", \
+  printf "%s#[list=on]#{?#{==:#{@mux-window-order},recent},%s,%s}%s\n", \
     lst, rc, ix, tail
+  printf "%s\n%s\n%s\n", ra, rb, rbp
 }')
+# Line 1 is the format; lines 2-4 the bodies, present only when the default
+# had the shape this rewrites (otherwise the format is left as it was).
+def=$(printf '%s\n' "$_parts" | sed -n 1p)
+if [ "$(printf '%s\n' "$_parts" | wc -l)" -ge 4 ]; then
+  tmux set -g @mux-wa "$(printf '%s\n' "$_parts" | sed -n 2p)"
+  tmux set -g @mux-wb "$(printf '%s\n' "$_parts" | sed -n 3p)"
+  tmux set -g @mux-wbp "$(printf '%s\n' "$_parts" | sed -n 4p)"
+fi
 
 # The global order, from the config. An invalid value is the default (`mux
 # check` names it), so a typo costs the order, never the bar.
-_lib=$(dirname "$0")/../lib
 _order=
 if [ -r "$_lib/mux-conf_lib" ] && [ -r "$_lib/mux-context_lib" ]; then
   # shellcheck source=/dev/null
