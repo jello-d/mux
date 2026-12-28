@@ -368,6 +368,108 @@ done
 [ "$_saw_traded" -eq 1 ] \
   || fail "no scrolled width gave up an age to keep three chips"
 
+# --- NOTHING SETS A COLOUR ON THE BAR ITSELF ------------------------------
+# A fixed fg on the bar's own background is unreadable on some theme (grey
+# edge counts vanished on an orange bar). So text drawn on the bar takes
+# the bar's own fg (dimmed to recede); a colour is allowed only on a tile
+# of its own (a bg). Walks the style brackets in order: `default` returns
+# to the bar, a bg= starts a tile. Widths 80..6 cover full, scrolled with
+# edges, and the summary, plus the view chip at the end.
+_bar_fg() {   # RENDER -> the offending bracket, if any
+  printf '%s' "$1" | awk '{ n = split($0, p, "#\\[")
+    for (i = 2; i <= n; i++) {
+      st = substr(p[i], 1, index(p[i], "]") - 1)
+      k = split(st, t, ","); fg = 0
+      for (j = 1; j <= k; j++) {
+        if (t[j] == "default") tile = 0
+        else if (t[j] ~ /^bg=/) tile = (t[j] != "bg=default")
+        else if (t[j] ~ /^fg=/ && t[j] != "fg=default") fg = 1 }
+      if (fg && !tile) { print st; exit } } }'
+}
+_bw=80 _bn=0
+while [ "$_bw" -ge 6 ]; do
+  _bo=$(_bar_fg "$(render dog "$_bw")")
+  [ -z "$_bo" ] || fail "width $_bw: a fixed colour on the bar: [$_bo]"
+  _bn=$((_bn + 1)); _bw=$((_bw - 1))
+done
+[ "$_bn" -eq 75 ] || fail "bar colour walk covered $_bn widths, want 75"
+# The checker itself: a grey on the bar is caught, a tiled colour is not.
+[ -n "$(_bar_fg '#[default]#[fg=colour244]x')" ] \
+  || fail "the bar-colour checker missed a grey on the bar"
+[ -z "$(_bar_fg '#[default]#[fg=colour1,bg=colour2]x#[fg=colour3]y')" ] \
+  || fail "the bar-colour checker flagged a colour on its own tile"
+
+# --- AN EDGE COUNT PAGES THE STRIP (mux-click writes the page) -----------
+# Each edge count is a click range naming the first session it hides
+# (`p:r$ID`, ids as on chips: ant is $0 .. gnu $6). A page grows from that
+# session its own way, so the next chips are exactly the hidden ones; the
+# edge that now hides the CURRENT session wears its chip's body; a page
+# clicked from another session, or naming a side that is not one, is
+# dropped; a pivot no longer on the strip is ignored.
+_pgf=$T/run/mux/strip-page/global/testclient
+_names() { vis "$1" | grep -o -E '(ant|bee|cat|dog|emu|fox|gnu)[] ]' \
+  | tr -d '] ' | tr '\n' ' '; }
+_ids='ant bee cat dog emu fox gnu'
+# _nth LIST N|last -> one word of a space-separated list; _nbr NAME +1|-1
+# -> its neighbour in $_ids.
+_nth() { printf '%s\n' "$1" | awk -v n="$2" \
+  '{ print (n == "last") ? $NF : $n }'; }
+_nbr() { printf '%s\n' "$_ids" | awk -v w="$1" -v d="$2" \
+  '{ for (i = 1; i <= NF; i++) if ($i == w) print $(i + d) }'; }
+_id_of() { _k=0; for _n in $_ids; do
+  [ "$_n" = "$1" ] && { echo "\$$_k"; return; }; _k=$((_k + 1)); done; }
+_PW=50
+mkdir -p "${_pgf%/*}"
+# _page CUR SIDE: page from CUR's strip toward SIDE (r|l) through the
+# edge's own tag, and check the page starts (r) or ends (l) at the first
+# session that edge hid, and that the edge now hiding CUR wears its chip.
+_page() {
+  rm -f "$_pgf"
+  _base=$(render "$1" "$_PW")
+  _tag=$(printf '%s' "$_base" | grep -o "range=user|p:$2"'[$][0-9]*' \
+    | sed "s/.*p:$2//")
+  _cur=$1 _sd=$2 _bl=$(_names "$_base")
+  if [ "$_sd" = r ]; then _hid=$(_nbr "$(_nth "$_bl" last)" 1)
+  else _hid=$(_nbr "$(_nth "$_bl" 1)" -1); fi
+  [ -n "$_tag" ] && [ "$_tag" = "$(_id_of "$_hid")" ] || fail "$_cur: the \
+$_sd edge pages from [$_tag], the first session it hides is $_hid: \
+[$(vis "$_base")]"
+  printf '%s %s %s\n' "$(_id_of "$_cur")" "$_sd" "$_tag" >"$_pgf"
+  _o=$(render "$_cur" "$_PW")
+  _ol=$(_names "$_o")
+  [ "$(_nth "$_ol" 2)" != '' ] || fail "$_cur: a $_sd page shows under two \
+chips: [$(vis "$_o")]"
+  if [ "$_sd" = r ]; then _at=$(_nth "$_ol" 1); else _at=$(_nth "$_ol" last); fi
+  [ "$_at" = "$_hid" ] || fail "$_cur: a $_sd page does not begin at \
+$_hid: [$(vis "$_o")]"
+  case " $_ol " in *" $_cur "*) fail "$_cur: the $_sd page kept the current \
+session in view: [$(vis "$_o")]" ;; esac
+  _mk='◂'; [ "$_sd" = r ] || _mk=''
+  has "$_o" "#[fg=colour232,bg=colour231,bold]$_mk" "$_cur: the edge \
+hiding the current session does not wear its chip"
+  [ -f "$_pgf" ] || fail "$_cur: a valid page was dropped"
+}
+_page bee r
+_page fox l
+# Dropped or ignored: clicked from another session, no side, pivot gone.
+_base=$(render dog "$_PW")
+_rt=$(printf '%s' "$_base" | grep -o 'range=user|p:r\$[0-9]*' | sed 's/.*p:r//')
+[ -n "$_rt" ] || fail "page fixture: dog's strip has no right edge tag"
+printf '$0 r %s\n' "$_rt" >"$_pgf"
+_o=$(render dog "$_PW")
+[ "$_o" = "$_base" ] || fail "a page clicked from another session moved \
+the strip: [$(vis "$_o")]"
+[ ! -e "$_pgf" ] || fail "a page from another session was kept"
+printf '$3 x %s\n' "$_rt" >"$_pgf"
+[ "$(render dog "$_PW")" = "$_base" ] && [ ! -e "$_pgf" ] \
+  || fail "a page with no side was used or kept"
+printf '$3 r $99\n' >"$_pgf"
+[ "$(render dog "$_PW")" = "$_base" ] \
+  || fail "a page whose pivot is gone moved the strip"
+rm -rf "${_pgf%/*/*}"
+no_has "$_base" "bg=colour231,bold]" "control: unpaged, an edge wore \
+the current chip"
+
 # --- WITH NO AGENT TO AGE, the padding goes before anything folds ---------
 # Every session agentless: the full strip pads each chip for an age it
 # cannot have, and dropping that padding is the first step, not a fold.
@@ -1012,6 +1114,33 @@ done
 grep -q -- '-w -t @4[45] @mux-wglyph' "$RANKLOG" \
   && fail "a worker's or an agentless window drew a glyph: \
 [$(cat "$RANKLOG")]"
+# ONE AGENT WINDOW DRAWS NO GLYPH: with a single agent in the session its
+# chip in the strip already says the state, so the tab says nothing and a
+# glyph left from when there were two is cleared. The shell window beside it
+# does not count.
+{ printf '%%50\t1\t\t0\t\t0:main\tmain\t@50\t/%s\tsolo\n' "$GW"
+  printf '%%51\t\t\t1\t\t1:sh\tsh\t@51\t\tsolo\n'; } >>"$PANES"
+agent_rec "$_ad/50" working %50 900 solo
+: >"$RANKLOG"
+rw rank 200 8/8/ 0 >/dev/null
+grep -q -- '-wu -t @50 @mux-wglyph' "$RANKLOG" || fail "a lone agent \
+window kept its stale glyph: [$(cat "$RANKLOG")]"
+grep -q -- '-w -t @5[01] @mux-wglyph' "$RANKLOG" && fail "a session with \
+one agent window drew a tab glyph: [$(cat "$RANKLOG")]"
+grep -q -- "@42 @mux-wglyph $GW" "$RANKLOG" || fail "control: the session \
+with four agent windows lost its glyphs: [$(cat "$RANKLOG")]"
+# TWO AGENT WINDOWS are enough, and an agent with no record is one: the
+# shell window starts an agent, so both tabs draw (window 0's glyph is
+# already in place: it must stay, not be cleared).
+sed 's/^%51\t\t/%51\t1\t/' "$PANES" >"$PANES.n"; mv -f "$PANES.n" "$PANES"
+: >"$RANKLOG"
+rw rank 200 8/8/ 0 >/dev/null
+grep -q -- "@51 @mux-wglyph $MUX_GLYPH_UNWIRED" "$RANKLOG" || fail "two \
+agent windows, one unwired: no plug in [$(cat "$RANKLOG")]"
+grep -q -- '-wu -t @50 @mux-wglyph' "$RANKLOG" && fail "two agent \
+windows, one unwired: window 0 lost its glyph: [$(cat "$RANKLOG")]"
+grep -v '^%5[01]' "$PANES" >"$PANES.n"; mv -f "$PANES.n" "$PANES"
+rm -f "$_ad/50"
 # A STEADY BAR WRITES NOTHING: every rank and glyph already in place, no
 # tmux call. The current values ride as RANK/GLYPH.
 sed -e "s|@40\t\t|@40\t/$GW\t|" -e "s|@41\t\t|@41\t4/$GI\t|" \

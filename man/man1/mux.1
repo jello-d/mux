@@ -577,16 +577,18 @@ the bold ones arrive through font fallback at another face's metrics. The HEAVY
 one rather than the plain one because the plain asterisk is drawn near the cap
 line, floating above the glyphs beside it. Meanwhile
 .B COLOUR
-is what is happening to THIS view: grey when nothing contends for this window,
-white when it is the one setting the size, amber when it carries dead rows, and
-the caution pairing when it is CLIPPED and part of the window is off screen. The
-colour is PER CLIENT: two clients on one session see different colours, because
-the question it answers is what each of them is losing.
+is what is happening to THIS view: the bar's own text, dimmed, when nothing
+contends for this window; white when it is the one setting the size and amber
+when it carries dead rows, each on a dark tile of its own so it reads on any
+theme; and the caution pairing when it is CLIPPED and part of the window is
+off screen. The colour is PER CLIENT: two clients on one session see
+different colours, because the question it answers is what each of them is
+losing.
 .IP
 Contention is scoped to the WINDOW, not the server. tmux sizes a window from
 the clients attached to its SESSION, so two differently\-sized clients sitting
 on two different sessions contend over nothing and the mode changes nothing for
-either: the indicator stays grey and says so.
+either: the indicator stays dim and says so.
 .B mux views
 reports the server\-wide picture as well, and says plainly whether it bites the
 window you are looking at.
@@ -1362,7 +1364,9 @@ never the bar's own. A window holding an agent shows its state glyph before
 its name, the same glyphs and the same worst-pane rule as the strip, with
 humming derived; a worker whose attention is owed to its supervisor never
 makes a tab read blocked, and an agent that has never reported shows the
-plug. The glyph is drawn, not written into the window's name, so
+plug. Glyphs show only in a session with two or more agent windows: with
+one, its chip in the strip already says its state. The glyph is drawn, not
+written into the window's name, so
 .B mux save
 and window addresses never see it.
 .TP
@@ -1401,7 +1405,8 @@ fit;
 .IP 3. 3
 sessions with no agent folded into a count, ages as before;
 .IP 4. 3
-the strip scrolls, keeping every visible age;
+the strip scrolls, keeping every visible age; each edge counts the
+sessions it hides, with the newest age among them;
 .IP 5. 3
 the left name goes;
 .IP 6. 3
@@ -1417,6 +1422,12 @@ is the best sign of where work just happened. With no agents running there
 is nothing to age, and the steps skip it. Whether the left name shows is
 decided from the longest names and the narrowest client, never from agent
 state, so it does not come and go as agents work.
+.IP
+Clicking an edge count PAGES the strip that way without switching: the next
+page starts at the first session the edge hid, so the whole list can be
+read without cycling through it. While the current session is paged out
+of view, the edge hiding it wears its white chip. The page belongs to the
+client and ends when that client changes session.
 .TP
 .B tight mode
 switches on only when even that reserve does not fit the NARROWEST attached

@@ -92,8 +92,8 @@ agree
 _o=$(views); has "$_o" "no tension: every client is 161x64" \
   "three agreeing clients read as tension, so the set is being counted by \
 CLIENT rather than by distinct SIZE"
-[ "$(views --chip /dev/pts/0 | grep -o 'fg=colour[0-9]*' | head -1)" \
-  = "fg=colour240" ] \
+[ "$(views --chip /dev/pts/0 \
+  | sed -n 's/.*v:mode\]#\[\([^]]*\)\].*/\1/p')" = dim ] \
   || fail "three clients of the SAME size read as tension; there is nothing \
 for window-size to decide between them"
 
@@ -128,7 +128,9 @@ printf 'latest\n' >"$OPT"
 # --- COLOUR carries render: what is happening to THIS view ----------------
 # Four states, four colours, and the shape must not move between them: that
 # separation is the whole design.
-style() { views --chip /dev/pts/0 | grep -o 'fg=colour[0-9]*' | head -1; }
+# The chip's own style: the bracket after its range tag.
+style() { views --chip /dev/pts/0 \
+  | sed -n 's/.*v:mode\]#\[\([^]]*\)\].*/\1/p'; }
 # calm is NOT "no other client": it is "nothing contends for THIS window".
 # The second client here is a different size, and irrelevant, because it sits
 # on another session: tmux sizes a window from the clients attached to ITS
@@ -136,17 +138,19 @@ style() { views --chip /dev/pts/0 | grep -o 'fg=colour[0-9]*' | head -1; }
 # contention that changed nothing here, and stood the mode glyph next to a
 # state the mode could not move.
 calm
-[ "$(style)" = "fg=colour240" ] \
+[ "$(style)" = dim ] \
   || fail "a differently-sized client on ANOTHER session read as \
 tension ($(style))"
 [ "$(glyph)" = "✱" ] || fail "calm changed the SHAPE; only colour may move"
 
 tense
 printf '161x64 161x63' >"$WINSZ"          # window == client minus status: fit
-[ "$(style)" = "fg=colour255" ] || fail "fit: wrong colour ($(style))"
+[ "$(style)" = "fg=colour255,bg=colour235,bold" ] \
+  || fail "fit: wrong colour ($(style))"
 
 printf '161x64 161x50' >"$WINSZ"          # window SMALLER: dead rows
-[ "$(style)" = "fg=colour214" ] || fail "slack: wrong colour ($(style))"
+[ "$(style)" = "fg=colour214,bg=colour235" ] \
+  || fail "slack: wrong colour ($(style))"
 no_has "$(views --chip /dev/pts/0)" "bg=colour202" \
   "slack is harmless; it must not wear the alarm"
 
@@ -160,6 +164,12 @@ has "$_c" "bg=colour202" \
 has "$_c" "fg=colour226" "clipped lost its hazard-yellow glyph"
 [ "$(glyph)" = "✱" ] || fail "clipped changed the SHAPE; only colour may move"
 printf '161x64 161x63' >"$WINSZ"
+# THE CHIP STARTS FROM THE BAR'S DEFAULT: the strip before it may leave dim
+# set, and a coloured glyph would inherit it.
+case $(views --chip /dev/pts/0) in
+  '#[default]#[range=user|v:mode]'*) ;;
+  *) fail "the view chip does not reset the style it inherits" ;;
+esac
 
 # A client's HEIGHT includes its status line(s), and the window gets what is
 # left. Comparing against the RAW height made every view read as one row of
@@ -168,7 +178,7 @@ printf '161x64 161x63' >"$WINSZ"
 # the same.
 tense
 printf '161x64 161x63' >"$WINSZ"
-[ "$(style)" = "fg=colour255" ] \
+[ "$(style)" = "fg=colour255,bg=colour235,bold" ] \
   || fail "client 64 showing a 63-row window is FIT, not $(style)"
 
 # --- an explicit MUX_VIEW_SOCKET WINS over the resolved partition ----------

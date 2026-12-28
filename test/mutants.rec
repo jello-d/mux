@@ -6329,7 +6329,7 @@ f libexec/mux-agent-state-render
 t mux-strip
 -       if ($2 != "" && $3 != "agent") agp[w] = 1
 +       x = 0
-m drew no plug
+m no plug in
 
 = glyph-width-as-text
 f libexec/mux-agent-state-render
@@ -6534,3 +6534,136 @@ t mux-orch
 - set -ga status-left '#{?#{==:#{@mux-sname-pad},0},,'
 + set -ga status-left '#{?#{==:#{@mux-sname-pad},none},,'
 m at pad 0
+
+= glyph-on-a-lone-agent-window
+f libexec/mux-agent-state-render
+t mux-strip
+-         g = (na[ws[w]] >= 2) ? want_g[w] : ""
++         g = want_g[w]
+m a lone agent window kept its stale glyph
+
+= glyph-needs-three-agent-windows
+f libexec/mux-agent-state-render
+t mux-strip
+-         g = (na[ws[w]] >= 2) ? want_g[w] : ""
++         g = (na[ws[w]] >= 3) ? want_g[w] : ""
+m two agent windows, one unwired
+
+= bar-dims-with-a-fixed-grey
+f libexec/mux-agent-state-render
+t mux-strip
+- DIM='dim'
++ DIM='fg=colour244'
+m a fixed colour on the bar
+
+= edge-count-in-a-fixed-grey
+f libexec/mux-agent-state-render
+t mux-strip
+-     _es=$DIM; [ "${6:-0}" -eq 0 ] || _es="fg=$CUR_FG,bg=$CUR_BG,bold"
++     _es=fg=colour244; [ "${6:-0}" -eq 0 ] || _es="fg=$CUR_FG,bg=$CUR_BG,bold"
+m a fixed colour on the bar
+
+= view-chip-colour-on-the-bar
+f lib/mux-views_lib
+t mux-views
+-     slack)   _vs="#[fg=colour214,bg=$MUX_VIEW_TILE]" ;;
++     slack)   _vs="#[fg=colour214]" ;;
+m slack: wrong colour
+
+= view-chip-inherits-dim
+f lib/mux-views_lib
+t mux-views
+-   printf '#[default]#[range=user|v:mode]%s%s#[default]#[norange]' \
++   printf '#[range=user|v:mode]%s%s#[default]#[norange]' \
+m does not reset the style it inherits
+
+= page-ignored
+f libexec/mux-agent-state-render
+t mux-strip
+-   [ -z "$_pgi" ] || _page_pivot
++   :
+m a r page does not begin at
+
+= page-grows-both-ways
+f libexec/mux-agent-state-render
+t mux-strip
+-   _stall=0 _side=r; [ "$_pside" != l ] || _side=l
++   _stall=0 _side=r
+m a l page does not begin at
+
+= page-turns-back-early
+f libexec/mux-agent-state-render
+t mux-strip
+-       [ "$_ni" -eq 0 ] || break
++       :
+m a l page does not begin at
+
+= page-kept-across-a-switch
+f libexec/mux-agent-state-render
+t mux-strip
+-     if [ -z "$_so" ] || [ "$_pgc" != "$_so" ]; then
++     if [ -z "$_so" ]; then
+m a page clicked from another session moved
+
+= page-takes-any-side
+f libexec/mux-agent-state-render
+t mux-strip
+-     case $_pgs in l|r) ;; *) _pgc= ;; esac
++     :
+m a page with no side was used or kept
+
+= page-edge-not-clickable
+f libexec/mux-agent-state-render
+t mux-strip
+-   [ -z "${5:-}" ] || BS="$BS#[range=user|$5]"
++   :
+m edge pages from []
+
+= page-tag-off-by-one
+f libexec/mux-agent-state-render
+t mux-strip
+-     _page_tag r $((_hi + 1))
++     _page_tag r "$_hi"
+m edge pages from
+
+= page-hides-home
+f libexec/mux-agent-state-render
+t mux-strip
+-     _es=$DIM; [ "${6:-0}" -eq 0 ] || _es="fg=$CUR_FG,bg=$CUR_BG,bold"
++     _es=$DIM
+m does not wear its chip
+
+= page-home-always-lit
+f libexec/mux-agent-state-render
+t mux-strip
+-     _ec=0; [ "$_ci" -le "$_hi" ] || _ec=1
++     _ec=1
+m control: unpaged, an edge wore
+
+= click-page-switches
+f libexec/mux-click
+t mux-click
+-   p:[lr]'$'[0-9]*)
++   p:[lr]'$'[0-9]*-never)
+m a page click wrote
+
+= click-page-no-redraw
+f libexec/mux-click
+t mux-click
+-     tmux refresh-client -S -t "$client" 2>/dev/null || true
++     :
+m did not redraw the strip
+
+= click-page-without-a-session
+f libexec/mux-click
+t mux-click
+-     case $_cs in '$'[0-9]*) ;; *) exit "$MUX_EC_OK" ;; esac
++     :
+m and no session
+
+= binding-drops-the-page-range
+f share/mux.tmux
+t mux-click
+-   if -F '#{m:[spv]:*,#{mouse_status_range}}' {
++   if -F '#{m:[sv]:*,#{mouse_status_range}}' {
+m the click binding sends range [p:r$7]

@@ -27,6 +27,8 @@ cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
 case "$*" in
 *switch-client*) printf 'switch %s\n' "$*" >>"$LOG" ;;
+"display-message -p -c "*) printf '%s\n' "${CLICK_SID-\$2}" ;;
+refresh-client*) printf 'refresh %s\n' "$*" >>"$LOG" ;;
 "show -gqv "*)
   _j=$*
   awk -F'\t' -v k="${_j##* }" '$1==k{print $2; exit}' "$OPTS" \
@@ -102,7 +104,8 @@ grep -q "click.*=vicus-titan-a failed: can't find session" "$T/mux.log" \
 # --- everything it must DECLINE -----------------------------------------
 # Each of these is a mis-click. Landing somewhere would be worse than nothing,
 # so the only acceptable outcome is an empty log and a zero exit.
-for _bad in '' 's:' 'x:alpha' 'alpha' 'user|s:alpha' '-' 'S:alpha'; do
+for _bad in '' 's:' 'x:alpha' 'alpha' 'user|s:alpha' '-' 'S:alpha' \
+    'p:' 'p:r' 'p:r7' 'p:x$3' 'P:r$3'; do
   _rc=0; _o=$(click "$_bad" '/dev/pts/3') || _rc=$?
   [ "$_rc" -eq 0 ] || fail "tag [$_bad] exited $_rc instead of no-opping"
   [ -z "$_o" ] || fail "tag [$_bad] acted on a mis-click: [$_o]"
@@ -130,6 +133,32 @@ grep -qx 'views next' "$LOG" \
   || fail "the tension chip did not cycle the view mode: [$(cat "$LOG")]"
 grep -q 'switch-client' "$LOG" \
   && fail "the tension chip was treated as a session switch"
+
+# --- an EDGE COUNT pages the strip, and never switches -------------------
+# `p:r$5`: the client's page file records the session it was clicked from,
+# the side and the pivot, and the strip is redrawn now. Lands where the
+# render reads it (the lib's path, from this socket's namespace).
+_pf=$T/run/mux/strip-page/pg/_dev_pts_3
+_o=$(env XDG_RUNTIME_DIR="$T/run" TMUX="/x/pg,1,0" CLICK_SID='$2' \
+  PATH="$T/bin:$PATH" "$HERE/libexec/mux-click" 'p:r$5' '/dev/pts/3' 2>&1)
+[ -z "$_o" ] || fail "a page click printed into the pane: [$_o]"
+[ "$(cat "$_pf" 2>/dev/null)" = '$2 r $5' ] || fail "a page click wrote \
+[$(cat "$_pf" 2>/dev/null)] to the page, want [\$2 r \$5]"
+grep -q 'refresh refresh-client -S -t /dev/pts/3' "$LOG" \
+  || fail "a page click did not redraw the strip: [$(cat "$LOG")]"
+grep -q switch "$LOG" && fail "a page click switched session: [$(cat \
+"$LOG")]"
+# No client, or a client tmux cannot name a session for: no page at all.
+rm -f "$_pf"
+for _c in '' /dev/pts/3; do
+  : >"$LOG"
+  env XDG_RUNTIME_DIR="$T/run" TMUX="/x/pg,1,0" CLICK_SID='' \
+    PATH="$T/bin:$PATH" "$HERE/libexec/mux-click" 'p:l$5' "$_c" >/dev/null 2>&1
+  [ ! -e "$_pf" ] || fail "a page was written with client [$_c] and no \
+session: [$(cat "$_pf")]"
+  [ ! -s "$LOG" ] || fail "a page click with client [$_c] and no session \
+acted: [$(cat "$LOG")]"
+done
 
 # --- the banner is IDEMPOTENT across re-runs ----------------------------
 # It rebuilds status-format[0] from a stashed pristine default. Appending
@@ -267,5 +296,25 @@ banner >/dev/null; banner >/dev/null
 [ "$(opt window-status-format)" = "$_tab" ] \
   || fail "an older rewrite did not gain the glyph once: \
 [$(opt window-status-format)]"
+
+# --- the BINDING routes every mux range to mux-click, on real tmux --------
+# The condition is read from share/mux.tmux and evaluated by tmux itself
+# with each range in place of the mouse's: a chip (s:), an edge count (p:)
+# and the view glyph (v:) go to mux-click; the window list (tmux's own
+# `window` range) keeps the default.
+_cond=$(sed -n "s/^  if -F '\\(.*\\)' {$/\\1/p" "$HERE/share/mux.tmux" \
+  | head -1)
+[ -n "$_cond" ] || fail "no click condition found in share/mux.tmux"
+_so=$(tmux_fresh_socket muxclick)
+_rt() { tmux -L "$_so" -f /dev/null "$@"; }
+_rt new-session -d -s t 'sleep 60'
+for _pair in 's:$7 1' 'p:r$7 1' 'p:l$2 1' 'v:mode 1' 'window 0' ' 0'; do
+  _rg=${_pair% *}; _want=${_pair##* }
+  _got=$(_rt display -p "$(printf '%s' "$_cond" \
+    | sed "s/#{mouse_status_range}/$_rg/g")")
+  [ "$_got" = "$_want" ] || { tmux_drop_socket "$_so"; fail "the click \
+binding sends range [$_rg] to mux-click=$_got, want $_want"; }
+done
+tmux_drop_socket "$_so"
 
 pass

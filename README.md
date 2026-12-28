@@ -128,9 +128,9 @@ The strip is measured against the bar's width and **degrades in steps** rather
 than letting tmux truncate it: it keeps the age only on the sessions that
 changed state most recently (as many as fit), folds agentless sessions into
 a `·N·` cluster, then scrolls around the current session with edge counts
-(which carry the hidden sessions' newest age), and only then gives up the
-left session name and, one at a time, the oldest ages. A session that needs
-you is never silently dropped.
+(which carry the hidden sessions' newest age; click one to page the strip
+without switching), and only then gives up the left session name and, one at
+a time, the oldest ages. A session that needs you is never silently dropped.
 
 The text is the signal; colour is decoration.
 
@@ -655,9 +655,10 @@ the ways out:
 | `floor` | `┻` | fits the **smallest** client | a bigger view has dead rows |
 | `ceil` | `┳` | fits the **largest** client | a smaller view is clipped |
 
-The colour says which side **this** view is on: grey when nothing contends for
-it, white when it is setting the size, amber when it carries dead rows, and the
-caution pairing when it is **clipped** and part of the window is off screen.
+The colour says which side **this** view is on: dim when nothing contends for
+it, white when it is setting the size, amber when it carries dead rows (both on
+a dark tile, so they read on any theme), and the caution pairing when it is
+**clipped** and part of the window is off screen.
 
 No mode is right in general; each buys stability with something, so mux picks
 none for you. `mux views` reports every client, its size and how long it has

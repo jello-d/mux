@@ -33,6 +33,29 @@ case "$range" in
     exec "$(dirname "$0")/mux-views" next ;;
 esac
 
+# p: is an EDGE COUNT (`p:r$7`): page the strip toward that side, starting
+# at session $7, WITHOUT switching, so what the window hides can be read
+# without cycling through it. The page is the client's and remembers the
+# session it was clicked from; the render drops it once the client moves.
+# refresh-client -S forces the strip's job to run now, not next interval.
+case "$range" in
+  p:[lr]'$'[0-9]*)
+    [ -n "$client" ] || exit "$MUX_EC_OK"
+    _cs=$(tmux display-message -p -c "$client" '#{session_id}' \
+      2>/dev/null) || exit "$MUX_EC_OK"
+    case $_cs in '$'[0-9]*) ;; *) exit "$MUX_EC_OK" ;; esac
+    # shellcheck source=/dev/null
+    . "$_lib/mux-agent-state_lib"
+    _ad=$(mux_agent_dir)
+    _pf=$(mux_strip_page_file "$_ad" "$client")
+    _pg=${range#p:}
+    mkdir -p "${_pf%/*}"
+    printf '%s %s %s\n' "$_cs" "${_pg%%\$*}" "\$${_pg#*\$}" >"$_pf.$$"
+    mv -f "$_pf.$$" "$_pf"
+    tmux refresh-client -S -t "$client" 2>/dev/null || true
+    exit "$MUX_EC_OK" ;;
+esac
+
 case "$range" in s:?*) ;; *) exit "$MUX_EC_OK" ;; esac
 sess=${range#s:}
 case $sess in

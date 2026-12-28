@@ -62,10 +62,11 @@ _lib=$_libexec/../lib
 
 # Per-state chip: a STYLE and an ACCENT (the glyph comes from the shared lib).
 # The style pairs fg AND bg so it reads on any bar theme; NONE (agentless) and
-# UNKNOWN keep a bare dim fg (no bg), so they recede. The ACCENT is the state's
-# one signature hue, drawn on the current session's white chip frame (see CUR_*
-# below), so the accent must read on white, which is why it tracks the state's
-# VIVID field (the pink working fg, the green/orange/red bg), not the chip text.
+# UNKNOWN recede in DIM (below), so they too read on any bar. The ACCENT is
+# the state's one signature hue, drawn on the current session's white chip
+# frame (see CUR_* below), so the accent must read on white, which is why it
+# tracks the state's VIVID field (the pink working fg, the green/orange/red
+# bg), not the chip text.
 STY_WORKING='fg=colour211,bg=colour56,bold'
 # bg stays an INDEXED colour on purpose: the palette's green-cube shift happens
 # to land colour120 on a green that reads well as this chip body, so unlike
@@ -78,8 +79,15 @@ STY_IDLE='fg=colour232,bg=colour120,bold'
 # green reads blue, and a chip that reads as a different hue reads as a
 # different STATE. Same value the tray draws, so the two surfaces agree.
 STY_HUMMING='fg=colour231,bg=#1b6b2a,bold'
-STY_NONE='fg=colour250'
-STY_UNKNOWN='fg=colour250'
+# DIM is everything that should recede on the BAR itself (agentless chips,
+# edge counts, the fold, the summary, the last separator): the bar's own
+# text with the dim attribute, never a fixed grey. A grey is a colour of its
+# own and vanishes on some theme (grey on an orange bar was unreadable);
+# the bar's text is legible on its bar by the theme's own choice, and a
+# terminal without dim draws it plain, still legible.
+DIM='dim'
+STY_NONE=$DIM
+STY_UNKNOWN=$DIM
 
 ACC_WORKING=colour211    # pink, the working chip's own fg
 ACC_IDLE='#7faa00'       # warm (yellow-leaning) green as a TRUECOLOR hex, not
@@ -290,15 +298,17 @@ fi
 # whatever its order, only where one changed, so switching an order is
 # instant and a steady bar costs no tmux call.
 #
-# THE TAB GLYPH RIDES THE SAME PASS: `@mux-wglyph` on every window holding
-# an agent pane is its worst state's glyph (the strip's rank, humming
-# derived above), so the tab says what the window is doing. A pane whose
-# attention is owed to its supervisor never makes a tab read blocked, the
-# rule the strip keeps; an agent pane with no record draws the plug. The
-# glyph itself is written, not a state word, so the characters live once,
-# in mux-agent-state_lib. The current value rides in the rank field
-# (`RANK/GLYPH`) rather than a new field: widening this query's fields is
-# how its parsers have gone quietly wrong before.
+# THE TAB GLYPH RIDES THE SAME PASS: `@mux-wglyph` on every window holding an
+# agent pane is its worst state's glyph (the strip's rank, humming derived
+# above), so the tab says what the window is doing. A pane whose attention is
+# owed to its supervisor never makes a tab read blocked, the rule the strip
+# keeps; an agent pane with no record draws the plug. A session with fewer
+# than TWO agent windows draws no glyph at all: its chip in the strip already
+# says the one agent's state, and a tab repeating it spends columns on
+# nothing. The glyph itself is written, not a state word, so the characters
+# live once, in mux-agent-state_lib. The current value rides in the rank field
+# (`RANK/GLYPH`) rather than a new field: widening this query's fields is how
+# its parsers have gone quietly wrong before.
 _rank_windows() {
   printf '%s\n' "$_panes" | RREC=$_RREC \
     GB=$MUX_GLYPH_BLOCKED GW=$MUX_GLYPH_WORKING GH=$MUX_GLYPH_HUMMING \
@@ -327,6 +337,9 @@ _rank_windows() {
     END {
       for (w in wid) {
         g = (w in wr) ? gl[wr[w]] : ((w in agp) ? ENVIRON["GU"] : "")
+        want_g[w] = g; if (g != "") na[ws[w]]++ }
+      for (w in wid) {
+        g = (na[ws[w]] >= 2) ? want_g[w] : ""
         if (g != curg[w]) print "G", wid[w], g }
       for (w in wid) {
         s = ws[w]
@@ -801,16 +814,19 @@ _emit_session() {
 # tag: it maps to no single session, so a click is a deliberate no-op.
 _emit_cluster() {
   _sep
-  BS="$BS#[default]#[fg=colour240]·$1·#[default]"
+  BS="$BS#[default]#[$DIM]·$1·#[default]"
   BW=$((BW + 2 + ${#1}))
 }
 
-# _emit_edge SIDE COUNT BLOCKED [AGE] -> a window-edge counter for COUNT
+# _emit_edge SIDE COUNT BLOCKED [AGE [TAG [CUR]]] -> an edge counter for COUNT
 # sessions off that side; if BLOCKED it wears the caution glyph, so a
 # needs-you off-window is NEVER silently lost. AGE, when given, is the
 # hidden sessions' newest state change, beside the chips (`◂3  2m`,
 # `2m 3▸`): a session that just finished draws the eye from off screen too.
-# SIDE 'l' points left (◂), 'r' points right (▸).
+# SIDE 'l' points left (◂), 'r' points right (▸). TAG, when given, makes
+# it a click range (mux-click pages the strip that way). CUR=1 when a page
+# has scrolled the CURRENT session behind this edge: the count wears the
+# current chip's body, so the way home is visible (blocked still wins).
 _emit_edge() {
   [ "$1" = l ] && _tx="◂$2" || _tx="$2▸"
   _ew=0
@@ -820,6 +836,7 @@ _emit_edge() {
     _ew=4
   fi
   _sep
+  [ -z "${5:-}" ] || BS="$BS#[range=user|$5]"
   if [ "$3" -eq 1 ]; then
     [ "$1" = l ] && _tx="$MUX_GLYPH_BLOCKED$_tx" \
            || _tx="$_tx$MUX_GLYPH_BLOCKED"
@@ -827,9 +844,12 @@ _emit_edge() {
     BS="$BS$_tx#[default]"
     BW=$((BW + 3 + ${#2} + _ew))
   else
-    BS="$BS#[default]#[fg=colour244]$_tx#[default]"
+    _es=$DIM; [ "${6:-0}" -eq 0 ] || _es="fg=$CUR_FG,bg=$CUR_BG,bold"
+    BS="$BS#[default]#[$_es]$_tx#[default]"
     BW=$((BW + 1 + ${#2} + _ew))
   fi
+  [ -z "${5:-}" ] || BS="$BS#[norange]"
+  return 0
 }
 
 # Builders: each resets and lays out the whole strip one way; the caller keeps
@@ -922,19 +942,21 @@ EOF
 }
 # _rec N -> _l, the Nth non-empty record (build_window loads _RL_1..).
 _rec() { eval "_l=\$_RL_$1"; }
-# _grow K -> _lo.._hi, the run of records around the current one that fits
-# with ages on the K most recent live sessions (K=0: none), growing right
-# then left in turn until neither side fits.
+# _grow K -> _lo.._hi, the run of records around the pivot (_pv: the
+# current one, or a page's first) that fits with ages on the K most recent
+# live sessions (K=0: none). Unpaged it grows right then left in turn until
+# neither side fits; a page grows its own way (_pside) first, so a click
+# shows a whole page of what was hidden, and fills back only at the end.
 _grow() {
   _AGESET=' '; _avail=$((budget - MUX_BAR_EDGE))
   if [ "$1" -gt 0 ]; then
     _age_lines "$1"; _avail=$((budget - MUX_BAR_EDGE_AGED))
   fi
-  _lo=$_ci _hi=$_ci
-  _rec "$_ci"; _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
+  _lo=$_pv _hi=$_pv
+  _rec "$_pv"; _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
   _dn "$_nm"; _w=$((_dlen + 5))
-  case $_AGESET in *" $_ci "*) _w=$((_w + 4)) ;; esac
-  _stall=0 _side=r
+  case $_AGESET in *" $_pv "*) _w=$((_w + 4)) ;; esac
+  _stall=0 _side=r; [ "$_pside" != l ] || _side=l
   while [ "$_stall" -lt 2 ]; do
     _moved=0 _ni=0
     if [ "$_side" = r ] && [ "$_hi" -lt "$_tot" ]; then _ni=$((_hi + 1))
@@ -950,6 +972,12 @@ _grow() {
       fi
     fi
     if [ "$_moved" -eq 1 ]; then _stall=0; else _stall=$((_stall + 1)); fi
+    if [ "$_pside" != b ]; then
+      [ "$_moved" -eq 0 ] || continue
+      # A page turns back only at the END of the list, never because a
+      # narrower chip would fit behind it: the page is what the click hid.
+      [ "$_ni" -eq 0 ] || break
+    fi
     if [ "$_side" = r ]; then _side=l; else _side=r; fi
   done
   return 0
@@ -963,6 +991,8 @@ build_window() {         # a window around current + edge counters, aged
   done <<EOF
 $_RECS
 EOF
+  _pv=$_ci _pside=b
+  [ -z "$_pgi" ] || _page_pivot
   # AN AGE IS GIVEN UP ONLY FOR A CHIP. The target is as many chips as fit
   # with no ages, capped at MUX_BAR_SCROLL_MIN; then the most ages that
   # still reach it, dropping the OLDEST one at a time. An age that would buy
@@ -981,7 +1011,9 @@ EOF
   _reset
   if [ "$_lo" -gt 1 ]; then
     _edge_scan 1 $((_lo - 1))
-    _emit_edge l $((_lo - 1)) "$_bl" "$_ya"
+    _page_tag l $((_lo - 1))
+    _ec=0; [ "$_ci" -ge "$_lo" ] || _ec=1
+    _emit_edge l $((_lo - 1)) "$_bl" "$_ya" "$_pt" "$_ec"
   fi
   _i=$_lo
   while [ "$_i" -le "$_hi" ]; do
@@ -995,8 +1027,30 @@ EOF
   done
   if [ "$_hi" -lt "$_tot" ]; then
     _edge_scan $((_hi + 1)) "$_tot"
-    _emit_edge r $((_tot - _hi)) "$_bl" "$_ya"
+    _page_tag r $((_hi + 1))
+    _ec=0; [ "$_ci" -le "$_hi" ] || _ec=1
+    _emit_edge r $((_tot - _hi)) "$_bl" "$_ya" "$_pt" "$_ec"
   fi
+}
+# _page_pivot -> _pv/_pside from the client's page (_pgs/_pgi), when its
+# pivot session is still on this strip; otherwise the page is ignored.
+_page_pivot() {
+  _pj=1
+  while [ "$_pj" -le "$_tot" ]; do
+    _rec "$_pj"; _r=${_l#* }; _r=${_r#* }
+    _sid_of "${_r#* }"
+    if [ "$_so" = "$_pgi" ]; then _pv=$_pj _pside=$_pgs; break; fi
+    _pj=$((_pj + 1))
+  done
+  return 0
+}
+# _page_tag SIDE I -> _pt, the click range of an edge count: page toward
+# SIDE starting at record I (`p:r$7`: a session id, as on a chip, since a
+# range label is cut at 15 bytes). Empty when I has no id: no click.
+_page_tag() {
+  _rec "$2"; _r=${_l#* }; _r=${_r#* }
+  _sid_of "${_r#* }"
+  _pt=; [ -z "$_so" ] || _pt="p:$1$_so"
 }
 # _edge_scan FROM TO -> _bl (1 when a hidden session is blocked) and _ya
 # (the newest hidden live session's age, empty while ages are off).
@@ -1026,9 +1080,9 @@ EOF
   if [ "$_nb" -gt 0 ]; then          # keep the needs-you count, always
     BS="#[fg=colour232,bg=colour202,bold]$MUX_GLYPH_BLOCKED$_nb"
     BS="$BS#[default]"; BW=$((2 + ${#_nb}))
-    BS="$BS#[fg=colour244] "; BW=$((BW + 1))
+    BS="$BS#[$DIM] "; BW=$((BW + 1))
   fi
-  BS="$BS#[fg=colour244]·$nsess#[default]"; BW=$((BW + 1 + ${#nsess}))
+  BS="$BS#[$DIM]·$nsess#[default]"; BW=$((BW + 1 + ${#nsess}))
 }
 
 # THE LADDER: what the bar gives up, in order, as room runs out. Each rung
@@ -1050,6 +1104,24 @@ EOF
 # their ageless forms. A blocked session is never silently dropped: it
 # survives as a chip, a caution-marked edge count, or the summary count.
 _fits() { [ "$BW" -le "$budget" ]; }
+# THE CLIENT'S PAGE (mux-click, an edge count clicked): kept while the
+# client stays on the session it was clicked from, dropped on the first
+# render after it moves, so a switch always lands centred on the new
+# current session. Read only when a page directory exists, so the steady
+# bar of a client that never clicked reads nothing.
+_pgs= _pgi=
+if [ -d "$(mux_strip_page_dir "$dir")" ] && [ -n "$client" ]; then
+  _pgf=$(mux_strip_page_file "$dir" "$client")
+  if [ -f "$_pgf" ]; then
+    _pgc= _pgs= _pgi=
+    read -r _pgc _pgs _pgi 2>/dev/null <"$_pgf" || true
+    _sid_of "$current"
+    case $_pgs in l|r) ;; *) _pgc= ;; esac
+    if [ -z "$_so" ] || [ "$_pgc" != "$_so" ]; then
+      rm -f "$_pgf"; _pgs= _pgi=
+    fi
+  fi
+fi
 _nlive=$(awk '$2 ~ /^(blocked|working|idle|humming)$/ { n++ }
   END { print n + 0 }' <<EOF
 $_RECS
@@ -1064,5 +1136,5 @@ _fits || build_summary
 # furniture at the right edge, so the bar never changes width as tension comes
 # and goes, and the mode stays legible even when nothing is contending.
 printf '%s' "$BS"
-printf '#[default]#[fg=colour238]%s' "$SEP"
+printf '#[default]#[%s]%s' "$DIM" "$SEP"
 mux_view_chip "${2:-}"

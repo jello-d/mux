@@ -91,6 +91,20 @@ mux_agent_queue_root() {   # [<ns>]
   printf '%s/send-queue/%s' "${_aqd%/agent-state/*}" "${_aqd##*/}"
 }
 
+# mux_strip_page_dir DIR -> where clients' strip pages live for the agent-state
+# DIR's namespace, beside it (never inside it, as above). A page is the
+# window a client scrolled the strip to by clicking an edge count: one file
+# per client, `CURRENT_ID SIDE PIVOT_ID` (mux-click writes it, the render
+# reads it and drops it once the client's session changes).
+mux_strip_page_dir() {   # <agent-state dir>
+  printf '%s/strip-page/%s' "${1%/agent-state/*}" "${1##*/}"
+}
+# mux_strip_page_file DIR CLIENT -> that client's page file (a client name
+# is a tty path; its slashes fold to `_`).
+mux_strip_page_file() {   # <agent-state dir> <client>
+  printf '%s/%s' "$(mux_strip_page_dir "$1")" "$(printf '%s' "$2" | tr / _)"
+}
+
 # Numeric urgency of a state, so the worst live agent in a session wins.
 mux_agent_rank() {
   case $1 in

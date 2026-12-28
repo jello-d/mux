@@ -292,6 +292,12 @@ mux_view_state() {   # <client-name>
 
 # The chip itself: one styled, click-tagged glyph. Composed HERE so the status
 # strip and `mux views --chip` cannot disagree about what it looks like.
+# A coloured glyph sits on a tile of its own (MUX_VIEW_TILE), because a hue
+# on the bar's background is unreadable on some theme: amber on an orange
+# bar, white on a light one. Calm is the bar's own text, dimmed, so it reads
+# on every bar and recedes. The default style resets first: what precedes
+# the chip may leave dim set, and a fg alone would inherit it.
+MUX_VIEW_TILE=colour235
 mux_view_chip() {   # <client-name>
   # clipped is PURE YELLOW on orange, the hazard-stripe pairing, rather
   # than the near-black the blocked-agent chip uses on the same orange.
@@ -302,10 +308,10 @@ mux_view_chip() {   # <client-name>
   # job is to be unmistakably an ALARM rather than merely legible.
   case $(mux_view_state "${1:-}") in
     clipped) _vs='#[fg=colour226,bg=colour202,bold]' ;;
-    slack)   _vs='#[fg=colour214]' ;;
-    fit)     _vs='#[fg=colour255,bold]' ;;
-    *)       _vs='#[fg=colour240]' ;;
+    slack)   _vs="#[fg=colour214,bg=$MUX_VIEW_TILE]" ;;
+    fit)     _vs="#[fg=colour255,bg=$MUX_VIEW_TILE,bold]" ;;
+    *)       _vs='#[dim]' ;;
   esac
-  printf '#[range=user|v:mode]%s%s#[default]#[norange]' \
+  printf '#[default]#[range=user|v:mode]%s%s#[default]#[norange]' \
     "$_vs" "$(mux_view_glyph "${1:-}")"
 }

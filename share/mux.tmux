@@ -31,10 +31,12 @@ bind B switch-client -l
 # which step neighbours. mux-agent-state-render tags each chip
 # #[range=user|s:ID] (a session id: tmux truncates a range label at 15),
 # so a click hands mux-click that tag; a hidden session has no chip, no range,
-# no press. Anything else on the bar (the window list on the left) keeps the
-# default: switch to the target under the mouse. Needs `mouse on`.
+# no press. An edge count (`p:`) pages the strip without switching, and the
+# view glyph (`v:`) cycles the view mode. Anything else on the bar (the window
+# list on the left) keeps the default: switch to the target under the mouse.
+# Needs `mouse on`.
 bind -n MouseDown1Status {
-  if -F '#{||:#{m:s:*,#{mouse_status_range}},#{m:v:*,#{mouse_status_range}}}' {
+  if -F '#{m:[spv]:*,#{mouse_status_range}}' {
     run-shell "mux click '#{mouse_status_range}' '#{client_name}'"
   } {
     switch-client -t =
