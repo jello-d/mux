@@ -477,14 +477,16 @@ fi
 # flush runs in the tmux server rather than as a child of this hook, which the
 # agent may reap when the hook returns; and with the environment that locates
 # mux's runtime and config passed in, since the server's own may predate it.
-if [ "$state" = idle ] && [ -r "$_lib/mux-deliver_lib" ]; then
+# The names are mux-hookenv_lib's, the one list `mux agent-hook --env` also
+# prints from.
+if [ "$state" = idle ] && [ -r "$_lib/mux-deliver_lib" ] \
+  && [ -r "$_lib/mux-hookenv_lib" ]; then
   . "$_lib/mux-deliver_lib"
+  . "$_lib/mux-hookenv_lib"
   if [ -n "$(mux_dlv_oldest "$(mux_dlv_qdir "${dir##*/}" "$key")")" ]; then
     _shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
     _fc=
-    for _fv in HOME PATH XDG_RUNTIME_DIR TMUX_TMPDIR XDG_CONFIG_HOME \
-        XDG_STATE_HOME MUX_DIR MUX_SHARE MUX_STATE MUX_LOG MUX_AUDIT
-    do
+    for _fv in $(mux_hookenv_forward); do
       _fval=
       eval "_fset=\${$_fv+x} _fval=\${$_fv-}"
       [ -z "$_fset" ] || _fc="$_fc$_fv=$(_shq "$_fval") "

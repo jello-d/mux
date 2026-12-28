@@ -169,6 +169,17 @@ TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
   "$HERE/libexec/mux-agent-state-emit" idle --source Stop \
   </dev/null >/dev/null 2>"$T/emit.err" || fail "emit: $(cat "$T/emit.err")"
 [ -s "$TX/runshell" ] || fail "the idle started no flush"
+# The flush runs in the server, so it is handed what locates mux: every
+# name on mux-hookenv_lib's list that is set here (MUX_STATE, MUX_AUDIT,
+# HOME are, by the harness).
+. "$HERE/lib/mux-hookenv_lib"
+for _fv in $(mux_hookenv_forward); do
+  eval "_fs=\${$_fv+x}"
+  [ -z "$_fs" ] || grep -q " $_fv='" "$TX/runshell" \
+    || fail "the flush was not handed $_fv: $(cat "$TX/runshell")"
+done
+grep -q " MUX_STATE='$T/state' " "$TX/runshell" \
+  || fail "the flush was handed the wrong MUX_STATE"
 # ONE message per turn end: the second waits for the next.
 eq q-delivered "$(sed -n 1p "$TX/submitted")" 'queued one'
 eq q-only-one "$(grep -c -- '^--$' "$TX/submitted" || true)" 1

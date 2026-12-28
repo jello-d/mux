@@ -5703,8 +5703,8 @@ m working-held
 = emit-never-flushes
 f libexec/mux-agent-state-emit
 t mux-agent-deliver
-- if [ "$state" = idle ] && [ -r "$_lib/mux-deliver_lib" ]; then
-+ if false; then
+- if [ "$state" = idle ] && [ -r "$_lib/mux-deliver_lib" ] \
++ if false \
 m the idle started no flush
 
 = emit-claims-a-stale-send
@@ -6174,3 +6174,87 @@ t mux-orch
 - MUX_BAR_MODE_W=2
 + MUX_BAR_MODE_W=0
 m columns in every branch
+
+= hookenv-forgets-a-name
+f lib/mux-hookenv_lib
+t mux-hookenv
+- MUX_HOOKENV_KNOB='MUX_LOG MUX_LOG_MAX MUX_AUDIT MUX_EMIT_LOG
++ MUX_HOOKENV_KNOB='MUX_LOG MUX_AUDIT MUX_EMIT_LOG
+m reads MUX_LOG_MAX and
+
+= hookenv-state-not-resolved
+f lib/mux-hookenv_lib
+t mux-hookenv
+-   _mux_hookenv_line MUX_STATE "$(mux_state_dir)" || _mhr=1
++   _mux_hookenv_line MUX_STATE "${MUX_STATE:-}" || _mhr=1
+m home-state
+
+= hookenv-dir-skips-xdg
+f lib/mux-hookenv_lib
+t mux-hookenv
+-     "${MUX_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mux}" || _mhr=1
++     "${MUX_DIR:-$HOME/.config/mux}" || _mhr=1
+m xdg-dir
+
+= hookenv-pane-gap-unsaid
+f lib/mux-hookenv_lib
+t mux-hookenv
+-       echo "mux: $_mhn is not set: run this in the agent's pane" >&2
++       :
+m no TMUX gap said
+
+= hookenv-first-gap-hides-the-rest
+f lib/mux-hookenv_lib
+t mux-hookenv
+-       _mhr=1
++       return 1
+m the second gap was hidden
+
+= hookenv-prints-an-unset-knob
+f lib/mux-hookenv_lib
+t mux-hookenv
+-     [ -z "$_mhs" ] || _mux_hookenv_line "$_mhn" "$_mhv" || _mhr=1
++     _mux_hookenv_line "$_mhn" "$_mhv" || _mhr=1
+m knob-unset
+
+= hookenv-prints-a-newline
+f lib/mux-hookenv_lib
+t mux-hookenv
+- '*) echo "mux: $1 holds a newline; it cannot be printed" >&2; return 1 ;;
++ '*) ;;
+m nl-rc: got [0]
+
+= hookenv-ignores-mux-off-path
+f lib/mux-hookenv_lib
+t mux-hookenv
+-   command -v mux >/dev/null 2>&1 || {
++   true || {
+m nomux-rc
+
+= hookenv-flush-gets-the-pane
+f lib/mux-hookenv_lib
+t mux-hookenv
+-   printf '%s\n' $MUX_HOOKENV_BASE $MUX_HOOKENV_LOC $MUX_HOOKENV_KNOB
++   printf '%s\n' $MUX_HOOKENV_BASE $MUX_HOOKENV_LOC $MUX_HOOKENV_KNOB TMUX_PANE
+m the flush is given the hook's pane
+
+= hookenv-flush-keeps-its-own-list
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+-     for _fv in $(mux_hookenv_forward); do
++     for _fv in HOME PATH; do
+m the flush was not handed
+
+= hookenv-env-takes-extra-words
+f libexec/mux-agent-hook
+t mux-hookenv
+-   [ $# -eq 1 ] || {
++   true || {
+m extra-rc
+
+= hookenv-contract-not-bumped
+f libexec/mux-capabilities
+t mux-hookenv
+- agent-hook contract 2
++ agent-hook contract 1
+m caps

@@ -2486,6 +2486,43 @@ one verb uses
 It is a one-shot, human-speed command rather than a hot path; with no python3
 it prints the block and says where it goes.
 .TP
+.B mux agent\-hook \-\-env
+What an agent's pane must carry for mux to see it, as
+.IB NAME = VALUE
+lines resolved in the CALLER's environment: the pane's
+.B TMUX
+and
+.BR TMUX_PANE ,
+then
+.BR XDG_RUNTIME_DIR ,
+.BR MUX_DIR ,
+.B MUX_STATE
+and
+.B MUX_CACHE
+as the paths mux would use, then any log, audit or diagnostic switch that
+is set. For a launcher that rebuilds an agent's environment from an
+allowlist or gives it a HOME of its own: run this first, in the pane,
+export each line
+.RB ( "export \(dq$line\(dq" ),
+then change HOME. mux's paths default from HOME, so an agent moved without
+them still reaches the strip (its records live under
+.BR XDG_RUNTIME_DIR )
+while its log, config and orchestrated record silently move; and
+re-deriving them in the launcher is a second copy that drifts. Besides
+these, the hooks need
+.B mux
+on
+.BR PATH .
+Exits 1, naming every gap on stderr after printing all it can, when
+.B TMUX
+or
+.B TMUX_PANE
+is unset, a value holds a newline, or
+.B mux
+is not on
+.BR PATH .
+The queue flush is handed the same list.
+.TP
 .B mux agent " " \fIVERB\fR " [" \fIoptions\fR ]
 THE MACHINE CONTRACT: a surface a program is invited to depend on, and
 deliberately a different contract from the rest of mux rather than a second

@@ -1,0 +1,78 @@
+#!/bin/sh
+# mux-hookenv_lib - THE ENVIRONMENT A PANE'S AGENT NEEDS FOR MUX TO SEE IT.
+#
+# Depends on: mux-paths_lib (mux_state_dir, mux_cache_dir).
+#
+# One list, two readers. emit forwards it to the queue flush, which runs in
+# the tmux server and so cannot inherit the hook's environment. `mux
+# agent-hook --env` prints it for a launcher that rebuilds a pane's
+# environment from an allowlist, or gives the agent a HOME of its own.
+#
+# WHY RESOLVED, AND NOT ONLY NAMED. mux's locations default from HOME (and
+# XDG_*_HOME). An agent started with a HOME of its own and no MUX_* set
+# would put its log, its config and the orchestrated record under that home
+# while its state records (under XDG_RUNTIME_DIR, which is not HOME's) still
+# reached the bar: a split nobody sees. The launcher must not re-derive
+# mux's paths (that is a second copy, and drifts), so mux resolves them in
+# the CALLER's environment and the launcher exports the answer before it
+# swaps HOME. test/mux-hookenv.t holds the lists below against every name
+# the hook path reads.
+#
+# The groups (names only; every one is forwarded to the flush except PANE):
+#   BASE  inherited as they are and never printed: what the launcher's own
+#         allowlist must keep. MUX_SHARE is self-located by every helper.
+#   LOC   printed ALWAYS, resolved to the path mux would use.
+#   KNOB  printed only when set: log, audit and diagnostic switches.
+#   PANE  printed, and REQUIRED: without them a hook knows no pane.
+MUX_HOOKENV_BASE='HOME PATH TMUX_TMPDIR XDG_CONFIG_HOME XDG_STATE_HOME
+  XDG_CACHE_HOME MUX_SHARE'
+MUX_HOOKENV_LOC='XDG_RUNTIME_DIR MUX_DIR MUX_STATE MUX_CACHE'
+MUX_HOOKENV_KNOB='MUX_LOG MUX_LOG_MAX MUX_AUDIT MUX_EMIT_LOG
+  MUX_AGENT_BEAT_WINDOW MUX_HUM_PROC'
+MUX_HOOKENV_PANE='TMUX TMUX_PANE'
+
+# The names the queue flush is started with.
+mux_hookenv_forward() {
+  # shellcheck disable=SC2086   # space-joined names, split on purpose
+  printf '%s\n' $MUX_HOOKENV_BASE $MUX_HOOKENV_LOC $MUX_HOOKENV_KNOB
+}
+
+# _mux_hookenv_line NAME VALUE -> one NAME=VALUE line; 1 if VALUE cannot be
+# carried on one (a newline), which the caller turns into a refusal.
+_mux_hookenv_line() {
+  case $2 in *'
+'*) echo "mux: $1 holds a newline; it cannot be printed" >&2; return 1 ;;
+  esac
+  printf '%s=%s\n' "$1" "$2"
+}
+
+# mux_hookenv_print -> NAME=VALUE lines on stdout: PANE, LOC, then any KNOB
+# that is set. Returns 1 when something required is missing (said on
+# stderr), after printing everything it could, so a launcher's failure
+# names every gap at once.
+mux_hookenv_print() {
+  _mhr=0
+  for _mhn in $MUX_HOOKENV_PANE; do
+    eval "_mhv=\${$_mhn-}"
+    if [ -z "$_mhv" ]; then
+      echo "mux: $_mhn is not set: run this in the agent's pane" >&2
+      _mhr=1
+    else
+      _mux_hookenv_line "$_mhn" "$_mhv" || _mhr=1
+    fi
+  done
+  _mux_hookenv_line XDG_RUNTIME_DIR \
+    "${XDG_RUNTIME_DIR:-/tmp/user-$(id -u)}" || _mhr=1
+  _mux_hookenv_line MUX_DIR \
+    "${MUX_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mux}" || _mhr=1
+  _mux_hookenv_line MUX_STATE "$(mux_state_dir)" || _mhr=1
+  _mux_hookenv_line MUX_CACHE "$(mux_cache_dir)" || _mhr=1
+  for _mhn in $MUX_HOOKENV_KNOB; do
+    eval "_mhs=\${$_mhn+x} _mhv=\${$_mhn-}"
+    [ -z "$_mhs" ] || _mux_hookenv_line "$_mhn" "$_mhv" || _mhr=1
+  done
+  command -v mux >/dev/null 2>&1 || {
+    echo "mux: mux is not on PATH, and the hooks call it by name" >&2
+    _mhr=1; }
+  return "$_mhr"
+}

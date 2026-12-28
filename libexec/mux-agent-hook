@@ -30,6 +30,24 @@ _lib=$_libexec/../lib
 # shellcheck source=/dev/null
 . "$_lib/mux-exit_lib"
 
+# `--env`: what a pane's agent must carry for mux to see it, resolved here
+# (mux-hookenv_lib says why). Not an event, so it is not in the table: setup
+# scrapes the table's arms to know what to wire.
+if [ "${1:-}" = --env ]; then
+  [ $# -eq 1 ] || {
+    echo "mux: agent-hook --env takes nothing else" >&2
+    exit "$MUX_EC_USAGE"; }
+  for _l in mux-paths_lib mux-hookenv_lib; do
+    [ -r "$_lib/$_l" ] || {
+      echo "mux: $_l missing (incomplete install)" >&2
+      exit "$MUX_EC_FAIL"; }
+    # shellcheck source=/dev/null
+    . "$_lib/$_l"
+  done
+  mux_hookenv_print || exit "$MUX_EC_FAIL"
+  exit "$MUX_EC_OK"
+fi
+
 _ev=${1:-}
 [ -n "$_ev" ] || {
   echo "usage: mux agent-hook <EventName>" >&2; exit "$MUX_EC_USAGE"; }
