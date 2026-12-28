@@ -6,9 +6,11 @@
 # measured against status-right-length and, when the full chips overflow, it
 # degrades in tiers rather than letting tmux truncate it blind:
 #
-#   full chips -> the K most recent ages -> no age -> fold agentless runs
-#   (with ages again as room allows) -> window around the current session
-#   with edge counts -> a bare "needs-you count · total"
+#   full chips -> the K most recent ages -> fold agentless runs (ages again
+#   as room allows) -> window around the current session with edge counts,
+#   ages kept -> (the left name goes) -> ages one at a time -> a bare
+#   "needs-you count · total". While agents run, no tier shows every
+#   session with no age: the strip scrolls first.
 #
 # with ONE invariant across all of them: a session that needs you is never
 # silently dropped. It stays a chip, becomes a caution-marked edge count, or
@@ -207,7 +209,8 @@ while [ "$_w" -le 100 ]; do _check "$_w"; _w=$((_w + 1)); done
 for _w in 140 200 400; do _check "$_w"; done
 
 [ "$_saw_age"   -eq 1 ] || fail "the full (aged) tier is never selected"
-[ "$_saw_noage" -eq 1 ] || fail "the drop-the-age tier is never selected"
+# No "every session, no age" tier while agents run: the strip scrolls and
+# keeps its ages instead (asserted with distinct ages below).
 [ "$_saw_fold"  -eq 1 ] || fail "the fold-agentless tier is never selected"
 [ "$_saw_edge"  -eq 1 ] || fail "the window tier is never selected"
 [ "$_saw_sum"   -eq 1 ] || fail "the summary tier is never selected"
@@ -230,14 +233,17 @@ done
 # recently keep their age, K being whatever the room allows. delta (2h)
 # changed after alpha (10h), and sits AFTER the agentless run, so the fold
 # tier's pick also proves the line count runs through folded sessions.
-# Hours, so a slow sweep cannot tick an age over.
+# Hours, so a slow sweep cannot tick an age over. While agents run, a tier
+# that shows every session never shows NO age: the strip scrolls first, and
+# the scrolled strip keeps its ages, the edge carrying the hidden sessions'
+# newest one.
 _now=$(date +%s)
 printf 'blocked 0 %%1 %s - alpha\n' $((_now - 36000)) \
   >"$T/run/mux/agent-state/global/1"
 printf 'working 0 %%2 %s - delta\n' $((_now - 7300)) \
   >"$T/run/mux/agent-state/global/2"
 _full=$(printf '%s' "$(vis "$(render delta 400)")" | wc -m | tr -d ' ')
-_saw_k2=0 _saw_k1=0 _saw_k0=0 _saw_fold_age=0 _prevk=9 _prevt=9
+_saw_k2=0 _saw_k1=0 _saw_win_age=0 _saw_fold_age=0 _prevk=9 _prevt=9
 _w=100
 while [ "$_w" -ge 1 ]; do
   _r=$(vis "$(render delta "$_w")")
@@ -267,14 +273,22 @@ while [ "$_w" -ge 1 ]; do
     || fail "width $_w: a wider tier than a wider budget gave: [$_r]"
   _prevt=$_t
   case $_r in
-    *'·2·'*) [ "$_k" -eq 0 ] || _saw_fold_age=1 ;;
-    *'◂'*|*'▸'*) [ "$_k" -eq 0 ] || fail "width $_w: the window tier aged" ;;
+    *'·2·'*)
+      [ "$_k" -ge 1 ] || fail "width $_w: the fold dropped every age: [$_r]"
+      _saw_fold_age=1 ;;
+    *'◂'*|*'▸'*)
+      case $_r in *'◂3 10h'*) [ "$_k" -eq 0 ] || _saw_win_age=1 ;; esac
+      # An age is given up only for a chip: a lone chip keeps its own.
+      case $_r in *alpha*|*bravo*|*charlie*) ;; *)
+        [ "$_d" -eq 1 ] \
+          || fail "width $_w: a lone chip lost its age for nothing: [$_r]"
+      esac ;;
     *alpha*)
       _prevk=$_k
       case $_k in
         2) [ "$_len" -ge "$_full" ] || _saw_k2=1 ;;
         1) _saw_k1=1 ;;
-        0) _saw_k0=1 ;;
+        0) fail "width $_w: every session drawn, and no age: [$_r]" ;;
       esac ;;
   esac
   _w=$((_w - 1))
@@ -283,8 +297,106 @@ done
 # padded with no blank age field.
 [ "$_saw_k2" -eq 1 ] || fail "no width keeps every live age without padding"
 [ "$_saw_k1" -eq 1 ] || fail "no width keeps exactly the most recent age"
-[ "$_saw_k0" -eq 1 ] || fail "the no-age tier is no longer reachable"
+[ "$_saw_win_age" -eq 1 ] \
+  || fail "the scrolled strip never kept an age with the hidden one's"
 [ "$_saw_fold_age" -eq 1 ] || fail "the fold tier never keeps an age"
+st %1 blocked alpha
+st %2 working delta
+
+# --- THE SCROLLED STRIP KEEPS ITS AGES -----------------------------------
+# Seven idle agents whose states changed 2h, 4h ... 14h ago, current in the
+# middle. Scrolled, the strip keeps every visible age while three chips fit;
+# then gives ages up OLDEST first, and only for a chip; each edge carries
+# the newest age it hides. Ages read from the chip text: `NAME  Nh`.
+printf 'ant\nbee\ncat\ndog\nemu\nfox\ngnu\n' >"$SESSIONS"
+: >"$PANES"
+rm -f "$T"/run/mux/agent-state/global/*
+_now=$(date +%s) _i=0
+for _s in ant bee cat dog emu fox gnu; do
+  _i=$((_i + 1))
+  printf 'idle 0 %%%s %s - %s\n' "$_i" $((_now - _i * 7200 - 60)) "$_s" \
+    >"$T/run/mux/agent-state/global/$_i"
+done
+_hrs() { case $1 in ant) echo 2 ;; bee) echo 4 ;; cat) echo 6 ;; dog) echo 8 ;;
+  emu) echo 10 ;; fox) echo 12 ;; gnu) echo 14 ;; esac; }
+_saw_all3=0 _saw_traded=0 _wn=0
+_w=80
+while [ "$_w" -ge 20 ]; do
+  _r=$(vis "$(render dog "$_w")")
+  _w=$((_w - 1))
+  case $_r in *'◂'*|*'▸'*) ;; *) continue ;; esac
+  _wn=$((_wn + 1))
+  _vis= _first= _last= _nchip=0 _naged=0 _maxa=0 _minu=99
+  for _s in ant bee cat dog emu fox gnu; do
+    case $_r in *" $_s "*|*" $_s]"*) ;; *) continue ;; esac
+    _nchip=$((_nchip + 1)); [ -n "$_first" ] || _first=$_s; _last=$_s
+    _vis="$_vis $_s"
+    case $_r in
+      *" $_s  $(_hrs "$_s")h"*|*" $_s $(_hrs "$_s")h"*)
+        _naged=$((_naged + 1))
+        [ "$(_hrs "$_s")" -le "$_maxa" ] || _maxa=$(_hrs "$_s") ;;
+      *) [ "$(_hrs "$_s")" -ge "$_minu" ] || _minu=$(_hrs "$_s") ;;
+    esac
+  done
+  [ "$_maxa" -lt "$_minu" ] || fail "width $((_w + 1)): an older age kept \
+over a newer one: [$_r]"
+  [ "$_nchip" -ge 3 ] && [ "$_naged" -eq "$_nchip" ] && _saw_all3=1
+  [ "$_nchip" -ge 3 ] && [ "$_naged" -lt "$_nchip" ] && _saw_traded=1
+  # Each edge's age is the newest it hides.
+  _lh=99 _rh=99 _side=l
+  for _s in ant bee cat dog emu fox gnu; do
+    case " $_vis " in *" $_s "*) _side=r; continue ;; esac
+    if [ "$_side" = l ]; then
+      [ "$(_hrs "$_s")" -ge "$_lh" ] || _lh=$(_hrs "$_s")
+    else
+      [ "$(_hrs "$_s")" -ge "$_rh" ] || _rh=$(_hrs "$_s")
+    fi
+  done
+  case $_r in *'◂'[0-9]*' '*h*'│'*)
+    _le=${_r#*◂}; _le=${_le%%h*}; _le=${_le##* }
+    [ "$_le" = "$_lh" ] || fail "width $((_w + 1)): the left edge shows \
+${_le}h, the newest it hides is ${_lh}h: [$_r]" ;;
+  esac
+  case $_r in *'h '[0-9]*'▸'*)
+    _re=${_r%▸*}; _re=${_re% *}; _re=${_re%h}; _re=${_re##*[!0-9]}
+    [ "$_re" = "$_rh" ] || fail "width $((_w + 1)): the right edge shows \
+${_re}h, the newest it hides is ${_rh}h: [$_r]" ;;
+  esac
+done
+[ "$_wn" -ge 10 ] || fail "only $_wn widths scrolled: the fixture broke"
+[ "$_saw_all3" -eq 1 ] || fail "no scrolled width kept three chips aged"
+[ "$_saw_traded" -eq 1 ] \
+  || fail "no scrolled width gave up an age to keep three chips"
+
+# --- WITH NO AGENT TO AGE, the padding goes before anything folds ---------
+# Every session agentless: the full strip pads each chip for an age it
+# cannot have, and dropping that padding is the first step, not a fold.
+printf 'ant\nbee\ncat\ndog\n' >"$SESSIONS"
+rm -f "$T"/run/mux/agent-state/global/*
+# The narrowest width that draws them unpadded must be the one they FILL
+# (columns = width - 1, the render's own margin): folding any earlier
+# would leave a width where they fit and were folded anyway.
+_unp= _ucols=
+_w=60
+while [ "$_w" -ge 20 ]; do
+  _r=$(vis "$(render dog "$_w")")
+  case $_r in
+    *'·'[0-9]*'·'*|*'◂'*|*'▸'*) ;;
+    *' ant │ '*)
+      case $_r in *'ant     '*) ;; *)
+        _unp=$_w
+        _ucols=$(printf '%s' "$_r" | sed "s/$MUX_GLYPH_NONE/XX/g" \
+          | wc -m | tr -d ' ') ;;
+      esac ;;
+  esac
+  _w=$((_w - 1))
+done
+[ -n "$_unp" ] \
+  || fail "an agentless strip folded before it dropped its age padding"
+[ "$_ucols" -eq $((_unp - 1)) ] || fail "an agentless strip folded at \
+$((_unp - 1)) columns, where its unpadded chips ($_ucols) still fit"
+printf 'alpha\nbravo\ncharlie\ndelta\n' >"$SESSIONS"
+printf '%%1\n%%2\n%%3\n' >"$PANES"
 st %1 blocked alpha
 st %2 working delta
 
@@ -614,6 +726,7 @@ case "$*" in
 *session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
 *list-sessions*) cat "$SESSIONS" ;;
 *list-panes*)    cat "$PANES" ;;
+*status-right-length*) printf '%s\n' "${SRL:-}" ;;
 *show-options*)  printf '\n' ;;
 *list-clients*)  printf '/dev/pts/0 161x64 alpha 1\n' ;;
 *client_width*)  printf '161x64 161x63 latest on alpha\n' ;;
@@ -736,8 +849,10 @@ rw a-long-session-one 70 // 0 >/dev/null
 grep -q '@mux-win-w 10' "$SETLOG" \
   || fail "a 70-column client with long names did not go tight: [$(cat \
 "$SETLOG")]"
-grep -q '@mux-sname-w 6' "$SETLOG" \
-  || fail "tight mode did not cut the left name: [$(cat "$SETLOG")]"
+# The left name went BEFORE tight mode: it repeats the strip's current
+# chip, so it is given up first rather than cut.
+grep -q '@mux-sname-pad 0' "$SETLOG" \
+  || fail "tight mode kept a cut left name: [$(cat "$SETLOG")]"
 # Wide again: the tab cut is UNSET (full names), not left behind.
 : >"$SETLOG"
 rw a-long-session-one 400 6/7/10 0 >/dev/null
@@ -745,16 +860,17 @@ grep -q -- '-gu @mux-win-w' "$SETLOG" \
   || fail "a wide client left tight mode's tab cut in place: [$(cat \
 "$SETLOG")]"
 # Already tight, with tmux drawing the CUT tab text: still tight, so no write.
-# 80 columns is the width that tells: the FULL tabs leave the strip under its
-# minimum, the CUT ones would not, so a decision taken on what tmux draws
-# would leave tight mode and re-enter it on the next redraw.
+# 74 columns is the width that tells (the left name already gone): the FULL
+# tabs leave the strip under its minimum, the CUT ones would not, so a
+# decision taken on what tmux draws would leave tight mode and re-enter it
+# on the next redraw.
 _cut='a-supervi…'
 { printf '%%31\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-one\n' "$_cut" "$_lw"
   printf '%%32\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-two\n' \
     "$_cut" "$_lw"; } \
   >"$PANES"
 : >"$SETLOG"
-rw a-long-session-one 80 6/7/10 0 >/dev/null
+rw a-long-session-one 74 0/0/10 0 >/dev/null
 [ ! -s "$SETLOG" ] \
   || fail "tight mode flapped: its own cut made it leave: [$(cat \
 "$SETLOG")]"
@@ -788,6 +904,69 @@ case $_o in
   *a-long-session-one*) fail "tight mode drew a full chip name: [$_o]" ;;
 esac
 rm -f "$CLIENTW"
+
+# --- THE LEFT NAME: given up when the scrolled strip could not keep three
+# chips with their ages beside it, and not merely because it scrolls. Eight
+# idle agents, so the strip scrolls well before the name has to go.
+printf 'alpha\nbravo\ncharlie\ndelta\necho\nfoxtrot\ngolf\nhotel\n' \
+  >"$SESSIONS"
+: >"$PANES"
+_n=60
+for _s in alpha bravo charlie delta echo foxtrot golf hotel; do
+  _n=$((_n + 1))
+  printf '%%%s\t1\t\t0\t\t0:main*\tmain\t@9\t\t%s\n' "$_n" "$_s" >>"$PANES"
+  st "%$_n" idle "$_s"
+done
+_namew() {   # WIDTH [CURRENT] -> the @mux-sname-pad this render writes
+  : >"$SETLOG"
+  rw "${2:-delta}" "$1" // 0 >/dev/null
+  sed -n 's/.*@mux-sname-pad \([0-9]*\).*/\1/p' "$SETLOG"
+}
+_o=$(rw delta 112 7/7/ 0)
+case $(vis "$_o") in *'◂'*|*'▸'*) ;; *)
+  fail "the name fixture does not scroll at 112: [$(vis "$_o")]" ;; esac
+[ "$(_namew 112)" = 7 ] || fail "a scrolling strip with room took the left \
+name: [$(cat "$SETLOG")]"
+[ "$(_namew 60)" = 0 ] || fail "a 60-column client kept the left name: \
+[$(cat "$SETLOG")]"
+if grep -q '@mux-win-w [0-9]' "$SETLOG"; then
+  fail "the name and tight mode went together: [$(cat "$SETLOG")]"
+fi
+# ON THE NAMES AND THE CLIENT ONLY: the same answer from every session, and
+# whatever the agents are doing, so it never comes and goes as they work.
+_edge=60
+while [ "$_edge" -le 112 ] && [ "$(_namew "$_edge")" = 0 ]; do
+  _edge=$((_edge + 1)); done
+for _s in alpha hotel; do
+  [ "$(_namew "$_edge" "$_s")" = 7 ] \
+    || fail "width $_edge: the name decision changed with the session"
+  [ "$(_namew $((_edge - 1)) "$_s")" = 0 ] \
+    || fail "width $((_edge - 1)): the name decision changed with the session"
+done
+# AND THE THRESHOLD IS THE PROMISE: at the narrowest width that keeps the
+# name, the strip still holds three chips with their ages, from every
+# session (`NAME 99h`: an edge's age follows a digit, not a name).
+for _s in alpha charlie foxtrot hotel; do
+  _r=$(vis "$(rw "$_s" "$_edge" 7/7/ 0)")
+  _na=$(printf '%s' "$_r" | grep -o '[a-z] 99h' | wc -l | tr -d ' ')
+  [ "$_na" -ge 3 ] || fail "width $_edge kept the name, but from $_s the \
+strip holds $_na aged chips: [$_r]"
+done
+st %61 blocked alpha; st %62 working bravo; st %63 working charlie
+[ "$(_namew "$_edge")" = 7 ] && [ "$(_namew $((_edge - 1)))" = 0 ] \
+  || fail "the name decision moved with agent state (edge $_edge)"
+# Already dropped and still narrow: nothing written.
+: >"$SETLOG"
+rw delta 60 0/0/ 0 >/dev/null
+[ ! -s "$SETLOG" ] || fail "a dropped name was written again: [$(cat \
+"$SETLOG")]"
+# Only when the CLIENT limits the strip: under a short status-right-length
+# the name gains it nothing, so it stays.
+SRL=40
+export SRL
+[ "$(_namew 300)" = 7 ] || fail "status-right-length, not the client, \
+limited the strip, and the name went anyway: [$(cat "$SETLOG")]"
+unset SRL
 
 # --- THE WINDOW ORDER: `@mux-rank` from each window's last state change ----
 # Window 0 is pinned by default (nothing in `rank` is pinned), so it takes no

@@ -144,4 +144,24 @@ for l in sys.stdin.read().splitlines():
 [ "$_cols" = "$_mw" ] || fail "the mark is not $_mw columns in every branch
 (MUX_BAR_MODE_W): [$_cols]"
 
+# --- the LEFT NAME, as shipped: full when unset, cut and padded when set,
+# and NOTHING at a pad of 0 (the render gave the name up for the strip).
+# The format is split over several -ga lines; tmux joins them as text.
+_nm=$(awk "/^set -ga status-left '#\\{\\?#\\{==:#\\{@mux-sname-pad/{on=1}
+  on && /^set -ga status-left '/ { sub(/^set -ga status-left '/, \"\")
+    sub(/'\$/, \"\"); printf \"%s\", \$0
+    if (\$0 ~ /session_name/) exit }" "$HERE/share/mux.tmux")
+case $_nm in *session_name*) ;; *)
+  fail "no left-name format found in share/mux.tmux: [$_nm]" ;; esac
+_so=$(tmux_fresh_socket muxname)
+_rt new-session -d -s a-session-name 'sleep 60'
+_nd() { _rt display -p -t a-session-name: "|$_nm|"; }
+_full=$(_nd)
+_rt set -g @mux-sname-w 7 \; set -g @mux-sname-pad 9; _cut=$(_nd)
+_rt set -g @mux-sname-w 0 \; set -g @mux-sname-pad 0; _none=$(_nd)
+tmux_drop_socket "$_so"
+[ "$_full" = '|a-session-name|' ] || fail "unset, the name drew [$_full]"
+[ "$_cut" = '|a-sessi… |' ] || fail "cut, the name drew [$_cut]"
+[ "$_none" = '||' ] || fail "at pad 0 the name still drew [$_none]"
+
 pass

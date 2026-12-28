@@ -1323,7 +1323,11 @@ as you switch.
 .B the left name
 cut to the shortest prefix that keeps every session's name distinct, never
 under 8 characters, and padded to one width, with a trailing \(lq\&...\(rq when
-cut. The strip still shows full names.
+cut. The strip still shows full names. It repeats the strip's current chip
+(and the terminal title), so when the bar is too narrow for the strip to
+keep three chips in view with their ages, it is the first thing given up
+(see
+.BR "how the bar gives up room" ).
 .TP
 .B the session's mark
 one cell before the left name: a filled diamond for an orchestrated session
@@ -1381,18 +1385,44 @@ rest by index.
 .B the strip
 takes what is left of the client's width after the left side, the widest set
 of pinned windows in ANY session, and one slot for an unpinned current
-window. When its sessions do not fit, ages go first, but not all at once:
-the sessions whose state changed most recently keep theirs, as many as the
-room allows. Then sessions with no agent fold into a count, again keeping
-what ages fit. Past that it keeps their order and scrolls
+window. It keeps its sessions' order and, when they do not fit, scrolls
 around the current one, with a count of hidden sessions beside a small
-triangle at each edge; an edge turns red when a hidden session is blocked.
+triangle at each edge; an edge turns red when a hidden session is blocked,
+and carries the hidden sessions' newest age.
+.TP
+.B how the bar gives up room
+in this order, each step only when the one before cannot fit:
+.RS
+.IP 1. 3
+every session with its age;
+.IP 2. 3
+ages only on the sessions whose state changed most recently, as many as
+fit;
+.IP 3. 3
+sessions with no agent folded into a count, ages as before;
+.IP 4. 3
+the strip scrolls, keeping every visible age;
+.IP 5. 3
+the left name goes;
+.IP 6. 3
+ages go one at a time, oldest first, and only when that brings a chip back
+into view (three at most); then fewer chips;
+.IP 7. 3
+tight mode (below), then a bare count.
+.RE
+.IP
+An age outranks seeing every session: a finished agent's check mark cannot
+say whether a step or the whole task is done, and how long ago it changed
+is the best sign of where work just happened. With no agents running there
+is nothing to age, and the steps skip it. Whether the left name shows is
+decided from the longest names and the narrowest client, never from agent
+state, so it does not come and go as agents work.
 .TP
 .B tight mode
 switches on only when even that reserve does not fit the NARROWEST attached
-client (very long names on a small terminal): window tabs, the left name and
-the strip's chips are all cut short, and distinctness is given up. It ends by
-itself when the narrow client leaves.
+client (very long names on a small terminal): window tabs and the strip's
+chips are cut short (the left name is already gone), and distinctness is
+given up. It ends by itself when the narrow client leaves.
 .SH CONTEXTS AND PARTITIONS
 mux core knows nothing about any particular notion of "context" (a
 work/personal split, a namespace, a git host). It asks an OPTIONAL command for

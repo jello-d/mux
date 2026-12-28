@@ -163,7 +163,8 @@ set -g status-left-length 100
 # The name is CUT to the shortest prefix that keeps every session distinct and
 # PADDED to one width, both computed by `mux agent-render` (it sees every
 # name): the left side is the same size in every session, so nothing on the
-# bar moves as you switch. Unset, both draw the full name.
+# bar moves as you switch. Unset, both draw the full name; a pad of 0 draws
+# none.
 set -g status-left '#(mux style #S #{pane_pid})#[bold]'
 # THE SESSION'S MARK, one fixed two-column cell before the name so the left
 # side keeps its width: ◆ orchestrated (made by `mux agent ensure`, starts no
@@ -171,7 +172,12 @@ set -g status-left '#(mux style #S #{pane_pid})#[bold]'
 # wins; prefix H still says the mode. `mux agent-render` holds the two
 # columns as MUX_BAR_MODE_W.
 set -ga status-left '#{?@mux-orch,◆ ,#{?#{==:#{@mux-mode},hybrid},◇ ,  }}'
-set -ga status-left '#{p/#{@mux-sname-pad}:#{=/#{@mux-sname-w}/…:session_name}}'
+# A pad of 0 is "no name": the bar was too narrow for the strip to keep
+# three chips with their ages beside it (see THE LADDER in agent-render).
+# One format split over lines: -ga appends the text as it is.
+set -ga status-left '#{?#{==:#{@mux-sname-pad},0},,'
+set -ga status-left '#{p/#{@mux-sname-pad}:'
+set -ga status-left '#{=/#{@mux-sname-w}/…:session_name}}}'
 set -ga status-left '#[default] '
 # A small orange marker on the left while a pane is zoomed (empty otherwise;
 # commas inside the #{?...} escaped as #,). The LOUD mode banners (a bright

@@ -528,6 +528,15 @@ MUX_BAR_MODE_W=2
 # Never squeeze the strip below this, however wide the rest wants to be: the
 # window layout still shows the current session and the scroll counts.
 MUX_BAR_STRIP_MIN=24
+# A scrolled strip keeps at least this many chips in view (the current one
+# and a neighbour each side) before it gives up the left name, and then its
+# ages, to keep them: see THE LADDER below.
+MUX_BAR_SCROLL_MIN=3
+# What the scrolled strip holds back for its two edge counts: a separator,
+# the caution glyph, the arrow and a two-digit count each, plus the hidden
+# sessions' newest age (a space and 3 columns) while ages are shown.
+MUX_BAR_EDGE=12
+MUX_BAR_EDGE_AGED=20
 # TIGHT MODE, for very long names on a small terminal: when even the reserve
 # leaves the strip less than MUX_BAR_STRIP_MIN, window tabs are cut to
 # MUX_BAR_TIGHT_WIN characters (@mux-win-w), the left name to at most
@@ -634,10 +643,38 @@ if [ -n "$_cw" ] && [ -z "${MUX_STRIP_WIDTH:-}" ]; then
   done <<EOF
 $(tmux list-clients -F '#{client_width}' 2>/dev/null || true)
 EOF
+  # THE LEFT NAME GOES when the strip, scrolled, could not keep
+  # MUX_BAR_SCROLL_MIN chips in view with their ages beside it. It repeats
+  # the strip's current chip (and the terminal title), so it is the first
+  # thing given up that costs nothing; but only then, never because the
+  # strip merely scrolls. Measured on the WIDEST names with an age on every
+  # chip and on both edges, so the answer depends on the names and the
+  # narrowest client, never on agent state or which session draws it: the
+  # name does not come and go as agents work. `@mux-sname-pad 0` is "drawn
+  # with no name" (status-left tests it), so no new field rides $4. Only
+  # when the CLIENT is what limits the strip: dropping the name gains
+  # nothing under status-right-length.
+  _room=$((_cmin - _held))
+  [ "$_room" -le "$budget" ] || _room=$budget
+  _room=$((_room - MUX_VIEW_W - 1))
+  _need=$(printf '%s\n' "$_SLIST" | awk -v m="$MUX_BAR_SCROLL_MIN" \
+    -v edge="$MUX_BAR_EDGE_AGED" '
+    { sub(/^[^ ]* /, ""); if ($0 != "") l[++c] = length($0) }
+    END { k = (c < m) ? c : m
+      for (i = 1; i <= k; i++) { b = i
+        for (j = i + 1; j <= c; j++) if (l[j] > l[b]) b = j
+        t = l[i]; l[i] = l[b]; l[b] = t; w += l[i] + 9 }
+      print w + k - 1 + ((c > k) ? edge : 0) }') || _need=0
+  if [ "$_room" -lt "${_need:-0}" ] && [ $((_cmin - _held)) -lt "$budget" ]
+  then
+    _held=$((_held - _snpad)); _snw=0; _snpad=0
+  fi
   if [ $((_cmin - _held)) -lt "$MUX_BAR_STRIP_MIN" ]; then
     _winw=$MUX_BAR_TIGHT_WIN
-    [ "$_snw" -le "$MUX_BAR_TIGHT_NAME" ] || _snw=$MUX_BAR_TIGHT_NAME
-    _snpad=$_snw; [ "${_snmx:-0}" -le "$_snw" ] || _snpad=$((_snw + 1))
+    if [ "$_snpad" -gt 0 ]; then
+      [ "$_snw" -le "$MUX_BAR_TIGHT_NAME" ] || _snw=$MUX_BAR_TIGHT_NAME
+      _snpad=$_snw; [ "${_snmx:-0}" -le "$_snw" ] || _snpad=$((_snw + 1))
+    fi
     _held=$((_lw + MUX_BAR_MODE_W + _snpad + 1 + _pt + MUX_BAR_TIGHT_SLOT \
       + 2 + 1))
     _chipcut=$MUX_BAR_TIGHT_CHIP
@@ -768,21 +805,30 @@ _emit_cluster() {
   BW=$((BW + 2 + ${#1}))
 }
 
-# _emit_edge SIDE COUNT BLOCKED -> a window-edge counter for COUNT sessions off
-# that side; if BLOCKED it wears the caution glyph, so a needs-you off-window
-# is NEVER silently lost. SIDE 'l' points left (◂), 'r' points right (▸).
+# _emit_edge SIDE COUNT BLOCKED [AGE] -> a window-edge counter for COUNT
+# sessions off that side; if BLOCKED it wears the caution glyph, so a
+# needs-you off-window is NEVER silently lost. AGE, when given, is the
+# hidden sessions' newest state change, beside the chips (`◂3  2m`,
+# `2m 3▸`): a session that just finished draws the eye from off screen too.
+# SIDE 'l' points left (◂), 'r' points right (▸).
 _emit_edge() {
   [ "$1" = l ] && _tx="◂$2" || _tx="$2▸"
+  _ew=0
+  if [ -n "${4:-}" ]; then
+    _ea=$(fmt_age "$4")
+    [ "$1" = l ] && _tx="$_tx $_ea" || _tx="$_ea $_tx"
+    _ew=4
+  fi
   _sep
   if [ "$3" -eq 1 ]; then
     [ "$1" = l ] && _tx="$MUX_GLYPH_BLOCKED$_tx" \
            || _tx="$_tx$MUX_GLYPH_BLOCKED"
     BS="$BS#[default]#[fg=colour232,bg=colour202,bold]"
     BS="$BS$_tx#[default]"
-    BW=$((BW + 3 + ${#2}))
+    BW=$((BW + 3 + ${#2} + _ew))
   else
     BS="$BS#[default]#[fg=colour244]$_tx#[default]"
-    BW=$((BW + 1 + ${#2}))
+    BW=$((BW + 1 + ${#2} + _ew))
   fi
 }
 
@@ -823,15 +869,21 @@ _age_of() {
     *) _sa=$2 ;;
   esac
 }
-# _with_ages BUILDER -> rebuild with as many ages as the room left over an
-# ageless build allows. Called only after that build FITS. The 4 must match
-# what _emit_session adds for an age; test/mux-strip.t fails on a miscount
-# (a strip thrown down a tier, or more ages at a narrower width).
-_with_ages() {
+# _aged BUILDER -> 0 when that layout fits WITH at least one age (any, when
+# no session has an agent to age), built with as many ages as the room
+# allows. An ageless layout that fits is not good enough while agents run:
+# the next tier scrolls and keeps the ages, because how long ago the busiest
+# sessions changed state is worth more than seeing every session at once (a
+# green check cannot say whether a step or the whole task finished). The 4
+# must match what _emit_session adds for an age; test/mux-strip.t fails on a
+# miscount (a strip thrown down a tier, or more ages at a narrower width).
+_aged() {
+  "$1" 0
+  _fits || return 1
+  [ "$_nlive" -gt 0 ] || return 0
   _k=$(((budget - BW) / 4))
-  [ "$_k" -gt 0 ] || return 0
+  [ "$_k" -gt 0 ] || return 1
   _age_lines "$_k"
-  [ "$_AGESET" != ' ' ] || return 0
   "$1" p
 }
 
@@ -868,72 +920,99 @@ EOF
   # almost always.
   if [ "$_run" -gt 0 ]; then _emit_cluster "$_run"; fi
 }
-build_window() {         # last resort: a window around current + edge counters
-  set --
+# _rec N -> _l, the Nth non-empty record (build_window loads _RL_1..).
+_rec() { eval "_l=\$_RL_$1"; }
+# _grow K -> _lo.._hi, the run of records around the current one that fits
+# with ages on the K most recent live sessions (K=0: none), growing right
+# then left in turn until neither side fits.
+_grow() {
+  _AGESET=' '; _avail=$((budget - MUX_BAR_EDGE))
+  if [ "$1" -gt 0 ]; then
+    _age_lines "$1"; _avail=$((budget - MUX_BAR_EDGE_AGED))
+  fi
+  _lo=$_ci _hi=$_ci
+  _rec "$_ci"; _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
+  _dn "$_nm"; _w=$((_dlen + 5))
+  case $_AGESET in *" $_ci "*) _w=$((_w + 4)) ;; esac
+  _stall=0 _side=r
+  while [ "$_stall" -lt 2 ]; do
+    _moved=0 _ni=0
+    if [ "$_side" = r ] && [ "$_hi" -lt "$_tot" ]; then _ni=$((_hi + 1))
+    elif [ "$_side" = l ] && [ "$_lo" -gt 1 ]; then _ni=$((_lo - 1))
+    fi
+    if [ "$_ni" -gt 0 ]; then
+      _rec "$_ni"; _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
+      _dn "$_nm"; _nw=$((_dlen + 5))
+      case $_AGESET in *" $_ni "*) _nw=$((_nw + 4)) ;; esac
+      if [ $((_w + _nw + 1)) -le "$_avail" ]; then
+        if [ "$_ni" -gt "$_hi" ]; then _hi=$_ni; else _lo=$_ni; fi
+        _w=$((_w + _nw + 1)); _moved=1
+      fi
+    fi
+    if [ "$_moved" -eq 1 ]; then _stall=0; else _stall=$((_stall + 1)); fi
+    if [ "$_side" = r ]; then _side=l; else _side=r; fi
+  done
+  return 0
+}
+build_window() {         # a window around current + edge counters, aged
+  _tot=0 _ci=1
   while IFS= read -r _l; do
     [ -n "$_l" ] || continue
-    set -- "$@" "$_l"
+    _tot=$((_tot + 1)); eval "_RL_$_tot=\$_l"
+    case $_l in "1 "*) _ci=$_tot ;; esac
   done <<EOF
 $_RECS
 EOF
-  _tot=$#
-  _ci=1 _k=0
-  for _l in "$@"; do
-    _k=$((_k + 1)); case $_l in "1 "*) _ci=$_k ;; esac
+  # AN AGE IS GIVEN UP ONLY FOR A CHIP. The target is as many chips as fit
+  # with no ages, capped at MUX_BAR_SCROLL_MIN; then the most ages that
+  # still reach it, dropping the OLDEST one at a time. An age that would buy
+  # no chip is kept.
+  _grow 0
+  _want=$((_hi - _lo + 1))
+  [ "$_want" -le "$MUX_BAR_SCROLL_MIN" ] || _want=$MUX_BAR_SCROLL_MIN
+  _kk=$_nlive
+  while [ "$_kk" -gt 0 ]; do
+    _grow "$_kk"
+    [ $((_hi - _lo + 1)) -lt "$_want" ] || break
+    _kk=$((_kk - 1))
   done
-  _avail=$((budget - 12))          # reserve for two edge counters + seps
-  _lo=$_ci _hi=$_ci
-  eval "_l=\${$_ci}"; _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
-  _dn "$_nm"; _w=$((_dlen + 5))
-  _stall=0 _side=r                 # grow alternately until neither fits
-  while [ "$_stall" -lt 2 ]; do
-    _moved=0
-    if [ "$_side" = r ] && [ "$_hi" -lt "$_tot" ]; then
-      eval "_l=\${$((_hi + 1))}"
-      _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
-      _dn "$_nm"; _nw=$((_dlen + 5))
-      if [ $((_w + _nw + 1)) -le "$_avail" ]; then
-        _hi=$((_hi + 1)); _w=$((_w + _nw + 1)); _moved=1
-      fi
-    elif [ "$_side" = l ] && [ "$_lo" -gt 1 ]; then
-      eval "_l=\${$((_lo - 1))}"
-      _r=${_l#* }; _r=${_r#* }; _nm=${_r#* }
-      _dn "$_nm"; _nw=$((_dlen + 5))
-      if [ $((_w + _nw + 1)) -le "$_avail" ]; then
-        _lo=$((_lo - 1)); _w=$((_w + _nw + 1)); _moved=1
-      fi
-    fi
-    [ "$_moved" -eq 1 ] && _stall=0 || _stall=$((_stall + 1))
-    [ "$_side" = r ] && _side=l || _side=r
-  done
+  [ "$_kk" -gt 0 ] || _grow 0
+  _amode=0; [ "$_kk" -eq 0 ] || _amode=p
   _reset
   if [ "$_lo" -gt 1 ]; then
-    _bl=0 _i=1
-    while [ "$_i" -lt "$_lo" ]; do
-      eval "_l=\${$_i}"; _s=${_l#* }; _s=${_s%% *}
-      [ "$_s" = blocked ] && { _bl=1; break; }
-      _i=$((_i + 1))
-    done
-    _emit_edge l $((_lo - 1)) "$_bl"
+    _edge_scan 1 $((_lo - 1))
+    _emit_edge l $((_lo - 1)) "$_bl" "$_ya"
   fi
   _i=$_lo
   while [ "$_i" -le "$_hi" ]; do
-    eval "_l=\${$_i}"
+    _rec "$_i"
     _c=${_l%% *}; _r=${_l#* }
     _s=${_r%% *}; _r=${_r#* }
     _a=${_r%% *}; _nm=${_r#* }
-    _emit_session "$_c" "$_s" "$_a" "$_nm" 0
+    _age_of "$_i" "$_amode"
+    _emit_session "$_c" "$_s" "$_a" "$_nm" "$_sa"
     _i=$((_i + 1))
   done
   if [ "$_hi" -lt "$_tot" ]; then
-    _bl=0 _i=$((_hi + 1))
-    while [ "$_i" -le "$_tot" ]; do
-      eval "_l=\${$_i}"; _s=${_l#* }; _s=${_s%% *}
-      [ "$_s" = blocked ] && { _bl=1; break; }
-      _i=$((_i + 1))
-    done
-    _emit_edge r $((_tot - _hi)) "$_bl"
+    _edge_scan $((_hi + 1)) "$_tot"
+    _emit_edge r $((_tot - _hi)) "$_bl" "$_ya"
   fi
+}
+# _edge_scan FROM TO -> _bl (1 when a hidden session is blocked) and _ya
+# (the newest hidden live session's age, empty while ages are off).
+_edge_scan() {
+  _bl=0 _ya= _ei=$1
+  while [ "$_ei" -le "$2" ]; do
+    _rec "$_ei"; _ei=$((_ei + 1))
+    _s=${_l#* }; _a=${_s#* }; _s=${_s%% *}; _a=${_a%% *}
+    [ "$_s" != blocked ] || _bl=1
+    [ "$_amode" = p ] || continue
+    case $_s in
+      blocked|working|idle|humming)
+        [ -n "$_ya" ] && [ "$_a" -ge "$_ya" ] || _ya=$_a ;;
+    esac
+  done
+  return 0
 }
 
 build_summary() {        # the floor: too narrow even to window; show a count
@@ -952,24 +1031,32 @@ EOF
   BS="$BS#[fg=colour244]·$nsess#[default]"; BW=$((BW + 1 + ${#nsess}))
 }
 
-# Pick the leanest layout that fits, cheapest first: the FULL strip (same as
-# before), then the most recent ages only, then fold agentless runs (again
-# with whatever ages the room allows), then a window around the current
-# session, then (at a width too small even for that) a bare "needs-you count
-# and total". A blocked session is never silently dropped: it survives as a
-# chip, a caution-marked edge count, or that summary count.
+# THE LADDER: what the bar gives up, in order, as room runs out. Each rung
+# is taken only when the one before cannot fit.
+#
+#   1  every session, every age            (build_plain 1)
+#   2  every session, the most recent ages, as many as fit  (_aged plain)
+#   3  agentless runs folded to ·N·, ages as before         (_aged collapse)
+#   4  scrolled around the current session, edge counts carrying the
+#      hidden sessions' newest age, every visible age kept  (build_window)
+#   5  the LEFT NAME goes (decided above, from the widest names, so it
+#      does not flicker): the strip gets its columns
+#   6  ages go one at a time, oldest first, to keep MUX_BAR_SCROLL_MIN
+#      chips in view; then fewer chips
+#   7  tight mode cuts every name (decided above); then a bare
+#      "needs-you count and total"                          (build_summary)
+#
+# While no session has an agent there is nothing to age, and rungs 2-3 are
+# their ageless forms. A blocked session is never silently dropped: it
+# survives as a chip, a caution-marked edge count, or the summary count.
 _fits() { [ "$BW" -le "$budget" ]; }
+_nlive=$(awk '$2 ~ /^(blocked|working|idle|humming)$/ { n++ }
+  END { print n + 0 }' <<EOF
+$_RECS
+EOF
+)
 build_plain 1
-if ! _fits; then
-  build_plain 0
-  if _fits; then
-    _with_ages build_plain
-  else
-    build_collapse 0
-    if _fits; then _with_ages build_collapse; fi
-  fi
-fi
-_fits || build_window
+_fits || _aged build_plain || _aged build_collapse || build_window
 _fits || build_summary
 
 # The view indicator, always, after a separator: two dimensions in one cell;

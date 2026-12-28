@@ -6273,19 +6273,7 @@ t mux-strip
 +           if (a[j] > a[b] || (a[j] == a[b] && l[j] < l[b])) b = j
 m not the most recent
 
-= ages-never-partial
-f libexec/mux-agent-state-render
-t mux-strip
--     _with_ages build_plain
-+     :
-m without padding
 
-= ages-never-in-the-fold
-f libexec/mux-agent-state-render
-t mux-strip
--     if _fits; then _with_ages build_collapse; fi
-+     :
-m the fold tier never keeps an age
 
 = ages-count-lines-unlike-the-builders
 f libexec/mux-agent-state-render
@@ -6299,7 +6287,7 @@ f libexec/mux-agent-state-render
 t mux-strip
 -       if ($2 ~ /^(blocked|working|idle|humming)$/) {
 +       if (1) {
-m without padding
+m every session drawn, and no age
 
 = ages-too-generous
 f libexec/mux-agent-state-render
@@ -6313,7 +6301,7 @@ f libexec/mux-agent-state-render
 t mux-strip
 -     _ln=$((_ln + 1))
 +     :
-m the fold tier never keeps an age
+m the fold dropped every age
 
 = glyph-speaks-for-a-worker
 f libexec/mux-agent-state-render
@@ -6440,3 +6428,109 @@ t mux-style
 - set_opt window-status-style "${tab:-default}"
 + set_opt window-status-style "$tab"
 m left a stale one
+
+= ages-never-partial
+f libexec/mux-agent-state-render
+t mux-strip
+-   "$1" p
++   :
+m and no age
+
+= ages-never-in-the-fold
+f libexec/mux-agent-state-render
+t mux-strip
+- _fits || _aged build_plain || _aged build_collapse || build_window
++ _fits || _aged build_plain || build_window
+m fold-agentless tier is never selected
+
+= ladder-accepts-an-ageless-strip
+f libexec/mux-agent-state-render
+t mux-strip
+-   [ "$_k" -gt 0 ] || return 1
++   [ "$_k" -gt 0 ] || return 0
+m and no age
+
+= ladder-ages-an-agentless-bar
+f libexec/mux-agent-state-render
+t mux-strip
+-   [ "$_nlive" -gt 0 ] || return 0
++   :
+m where its unpadded chips
+
+= scroll-drops-every-age
+f libexec/mux-agent-state-render
+t mux-strip
+-   _kk=$_nlive
++   _kk=0
+m a lone chip lost its age
+
+= scroll-never-trades-an-age
+f libexec/mux-agent-state-render
+t mux-strip
+-     [ $((_hi - _lo + 1)) -lt "$_want" ] || break
++     break
+m gave up an age to keep three
+
+= scroll-trades-ages-past-three
+f libexec/mux-agent-state-render
+t mux-strip
+-   [ "$_want" -le "$MUX_BAR_SCROLL_MIN" ] || _want=$MUX_BAR_SCROLL_MIN
++   :
+m kept three chips aged
+
+
+= edge-carries-no-age
+f libexec/mux-agent-state-render
+t mux-strip
+-     [ "$_amode" = p ] || continue
++     continue
+m never kept an age with the hidden
+
+= edge-age-not-the-newest
+f libexec/mux-agent-state-render
+t mux-strip
+-         [ -n "$_ya" ] && [ "$_a" -ge "$_ya" ] || _ya=$_a ;;
++         _ya=$_a ;;
+m the newest it hides
+
+= name-drops-under-status-right-length
+f libexec/mux-agent-state-render
+t mux-strip
+-   if [ "$_room" -lt "${_need:-0}" ] && [ $((_cmin - _held)) -lt "$budget" ]
++   if [ "$_room" -lt "${_need:-0}" ]
+m the name went anyway
+
+= name-measured-on-the-narrowest
+f libexec/mux-agent-state-render
+t mux-strip
+-         for (j = i + 1; j <= c; j++) if (l[j] > l[b]) b = j
++         for (j = i + 1; j <= c; j++) if (l[j] < l[b]) b = j
+m kept the name, but from
+
+= name-measured-without-ages
+f libexec/mux-agent-state-render
+t mux-strip
+-         t = l[i]; l[i] = l[b]; l[b] = t; w += l[i] + 9 }
++         t = l[i]; l[i] = l[b]; l[b] = t; w += l[i] + 5 }
+m kept the name, but from
+
+= name-never-drops
+f libexec/mux-agent-state-render
+t mux-strip
+-     _held=$((_held - _snpad)); _snw=0; _snpad=0
++     :
+m tight mode kept a cut left name
+
+= tight-mode-brings-the-name-back
+f libexec/mux-agent-state-render
+t mux-strip
+-     if [ "$_snpad" -gt 0 ]; then
++     if true; then
+m kept a cut left name
+
+= status-left-draws-a-dropped-name
+f share/mux.tmux
+t mux-orch
+- set -ga status-left '#{?#{==:#{@mux-sname-pad},0},,'
++ set -ga status-left '#{?#{==:#{@mux-sname-pad},none},,'
+m at pad 0

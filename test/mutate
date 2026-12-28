@@ -99,6 +99,10 @@ _parses() {   # <file>
     # that is perfectly good: the same false accusation the suffix-keyed
     # Python selector made before the shebang arm was added.
     *.rb) _pl=rb ;;
+    # A TMUX CONFIG has no parser short of a server, and `dash -n` rejects
+    # every one. Its records name a test that loads the mutated lines into
+    # a real tmux, which is the parse that counts.
+    *.tmux) _pl=tmux ;;
   esac
   case "$_pl" in
     py)
@@ -121,6 +125,7 @@ compile(src, sys.argv[1], "exec")' "$1" 2>/dev/null
       # is the direction that wastes the most time.
       command -v ruby >/dev/null 2>&1 || return 0
       ruby -c "$1" >/dev/null 2>&1 ;;
+    tmux) return 0 ;;
     *)    dash -n "$1" 2>/dev/null ;;
   esac
 }

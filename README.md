@@ -124,11 +124,13 @@ The whole point is the bar. A sketch of what you see (colour omitted):
   present: `✱` auto, `┻` floor, `┳` ceil. Shape is the mode you chose; colour is
   what is happening to *this* view.
 
-The strip is measured against the bar's width and **degrades in tiers** rather
+The strip is measured against the bar's width and **degrades in steps** rather
 than letting tmux truncate it: it keeps the age only on the sessions that
 changed state most recently (as many as fit), folds agentless sessions into
-a `·N·` cluster, then windows around the current session with edge counts. A
-session that needs you is never silently dropped.
+a `·N·` cluster, then scrolls around the current session with edge counts
+(which carry the hidden sessions' newest age), and only then gives up the
+left session name and, one at a time, the oldest ages. A session that needs
+you is never silently dropped.
 
 The text is the signal; colour is decoration.
 
