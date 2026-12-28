@@ -121,6 +121,33 @@ for _v in HOME XDG_RUNTIME_DIR MUX_STATE TMUX_PANE MUX_EMIT_LOG; do
   case $_read in *" $_v "*) ;; *) fail "the scrape no longer sees $_v" ;; esac
 done
 
+# --- HOME AND XDG_*_HOME ARE ONLY EVER FALLBACKS -------------------------
+# A launcher exports the printed lines, moves HOME and UNSETS the four
+# XDG_*_HOME (so git cannot read the human's config). That is safe only
+# while every read of them on the hook path, and in `mux setup`, sits
+# behind a variable the launcher has set: a MUX_* path printed absolute,
+# or CLAUDE_CONFIG_DIR. A read standing alone would follow the worker's
+# HOME silently; it belongs on the printed list instead.
+# shellcheck disable=SC2086   # the file list, split on purpose
+_hl=$(cd "$HERE" && grep -n 'HOME' $_files libexec/mux-setup \
+  libexec/mux-skill | grep -v '^[^:]*:[0-9]*:[[:space:]]*#' \
+  | grep -v '^lib/mux-hookenv_lib:[0-9]*:MUX_HOOKENV_BASE=' \
+  | grep -v '^lib/mux-hookenv_lib:[0-9]*:  XDG_CACHE_HOME MUX_SHARE' \
+  || true)
+_hn=0
+while IFS= read -r _h; do
+  [ -n "$_h" ] || continue
+  _hn=$((_hn + 1))
+  case $_h in
+    *'${MUX_DIR:'*|*'${MUX_STATE:'*|*'${MUX_CACHE:'*) ;;
+    *'${CLAUDE_CONFIG_DIR:'*) ;;
+    *) fail "a HOME read that is no fallback: $_h" ;;
+  esac
+done <<EOF
+$_hl
+EOF
+[ "$_hn" -ge 6 ] || fail "only $_hn HOME reads found: the scrape broke"
+
 # The flush gets every group but the pane's own.
 _fw=" $(mux_hookenv_forward | tr '\n' ' ')"
 for _v in HOME PATH MUX_STATE MUX_CACHE MUX_LOG MUX_AUDIT; do

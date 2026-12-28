@@ -6258,3 +6258,10 @@ t mux-hookenv
 - agent-hook contract 2
 + agent-hook contract 1
 m caps
+
+= hookenv-home-read-stands-alone
+f lib/mux-log_lib
+t mux-hookenv
+-     "${MUX_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/mux}"
++     "${XDG_STATE_HOME:-$HOME/.local/state}/mux"
+m a HOME read that is no fallback
