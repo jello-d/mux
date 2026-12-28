@@ -125,7 +125,8 @@ The whole point is the bar. A sketch of what you see (colour omitted):
   what is happening to *this* view.
 
 The strip is measured against the bar's width and **degrades in tiers** rather
-than letting tmux truncate it: it drops the age, folds agentless sessions into
+than letting tmux truncate it: it keeps the age only on the sessions that
+changed state most recently (as many as fit), folds agentless sessions into
 a `·N·` cluster, then windows around the current session with edge counts. A
 session that needs you is never silently dropped.
 

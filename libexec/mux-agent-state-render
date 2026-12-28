@@ -753,24 +753,74 @@ _emit_edge() {
 
 # Builders: each resets and lays out the whole strip one way; the caller keeps
 # the leanest that fits.
-build_plain() {          # SHOWAGE(1|0): every session as a chip
-  _reset
+# PARTIAL AGES. Between "every age" and "none", the K sessions whose state
+# changed MOST RECENTLY keep theirs: how long ago the busiest sessions moved
+# is the useful half of the field, and an age costs exactly 4 columns (a
+# space and a fixed 3), so K is ARITHMETIC on the ageless width, not a trial
+# per K. Only a live state carries an age, so only one takes a slot. The
+# slots follow the agents (a chip gains or loses its age as states change);
+# the strip's WIDTH moves only with K, i.e. with the budget or session set.
+#
+# _age_lines K -> _AGESET, " L1 L2 ... ": the record LINE numbers (counting
+# non-empty _RECS lines, as every builder's loop does) of the K youngest
+# live sessions; a tie goes to the earlier line, so the pick is stable.
+_age_lines() {
+  _AGESET=" $(awk -v k="$1" '
+    $1 != "" { n++
+      if ($2 ~ /^(blocked|working|idle|humming)$/) {
+        c++; a[c] = $3 + 0; l[c] = n } }
+    END {
+      for (i = 1; i <= c && i <= k; i++) {
+        b = i
+        for (j = i + 1; j <= c; j++)
+          if (a[j] < a[b] || (a[j] == a[b] && l[j] < l[b])) b = j
+        t = a[i]; a[i] = a[b]; a[b] = t; t = l[i]; l[i] = l[b]; l[b] = t
+        printf "%d ", l[i] } }' <<EOF
+$_RECS
+EOF
+)"
+}
+# _age_of LINE MODE -> _sa: 1 when that record shows its age. MODE 1 all,
+# 0 none, p the lines _age_lines chose.
+_age_of() {
+  case $2 in
+    p) case $_AGESET in *" $1 "*) _sa=1 ;; *) _sa=0 ;; esac ;;
+    *) _sa=$2 ;;
+  esac
+}
+# _with_ages BUILDER -> rebuild with as many ages as the room left over an
+# ageless build allows. Called only after that build FITS. The 4 must match
+# what _emit_session adds for an age; test/mux-strip.t fails on a miscount
+# (a strip thrown down a tier, or more ages at a narrower width).
+_with_ages() {
+  _k=$(((budget - BW) / 4))
+  [ "$_k" -gt 0 ] || return 0
+  _age_lines "$_k"
+  [ "$_AGESET" != ' ' ] || return 0
+  "$1" p
+}
+
+build_plain() {          # AGES(1|0|p): every session as a chip
+  _reset; _ln=0
   while read -r _c _s _a _nm; do
     [ -n "$_c" ] || continue
-    _emit_session "$_c" "$_s" "$_a" "$_nm" "$1"
+    _ln=$((_ln + 1)); _age_of "$_ln" "$1"
+    _emit_session "$_c" "$_s" "$_a" "$_nm" "$_sa"
   done <<EOF
 $_RECS
 EOF
 }
-build_collapse() {       # no age, runs of agentless sessions folded to ·N·
-  _reset; _run=0
+build_collapse() {       # AGES(0|p), runs of agentless sessions folded to ·N·
+  _reset; _run=0; _ln=0
   while read -r _c _s _a _nm; do
     [ -n "$_c" ] || continue
+    _ln=$((_ln + 1))
     if [ "$_c" -eq 0 ] && [ "$_s" = none ]; then
       _run=$((_run + 1)); continue
     fi
     [ "$_run" -gt 0 ] && { _emit_cluster "$_run"; _run=0; }
-    _emit_session "$_c" "$_s" "$_a" "$_nm" 0
+    _age_of "$_ln" "$1"
+    _emit_session "$_c" "$_s" "$_a" "$_nm" "$_sa"
   done <<EOF
 $_RECS
 EOF
@@ -868,15 +918,24 @@ EOF
 }
 
 # Pick the leanest layout that fits, cheapest first: the FULL strip (same as
-# before), then drop the age field, then fold agentless runs, then a window
-# around the current session, then (at a width too small even for that) a
-# bare "needs-you count · total". A blocked session is never silently dropped:
-# it survives as a chip, a caution-marked edge count, or that summary count.
+# before), then the most recent ages only, then fold agentless runs (again
+# with whatever ages the room allows), then a window around the current
+# session, then (at a width too small even for that) a bare "needs-you count
+# and total". A blocked session is never silently dropped: it survives as a
+# chip, a caution-marked edge count, or that summary count.
+_fits() { [ "$BW" -le "$budget" ]; }
 build_plain 1
-[ "$BW" -le "$budget" ] || build_plain 0
-[ "$BW" -le "$budget" ] || build_collapse
-[ "$BW" -le "$budget" ] || build_window
-[ "$BW" -le "$budget" ] || build_summary
+if ! _fits; then
+  build_plain 0
+  if _fits; then
+    _with_ages build_plain
+  else
+    build_collapse 0
+    if _fits; then _with_ages build_collapse; fi
+  fi
+fi
+_fits || build_window
+_fits || build_summary
 
 # The view indicator, always, after a separator: two dimensions in one cell;
 # SHAPE is the mode you chose, COLOUR is what is happening to this view. Fixed

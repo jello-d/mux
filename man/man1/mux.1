@@ -1366,7 +1366,10 @@ rest by index.
 .B the strip
 takes what is left of the client's width after the left side, the widest set
 of pinned windows in ANY session, and one slot for an unpinned current
-window. When its sessions do not fit, it keeps their order and scrolls
+window. When its sessions do not fit, ages go first, but not all at once:
+the sessions whose state changed most recently keep theirs, as many as the
+room allows. Then sessions with no agent fold into a count, again keeping
+what ages fit. Past that it keeps their order and scrolls
 around the current one, with a count of hidden sessions beside a small
 triangle at each edge; an edge turns red when a hidden session is blocked.
 .TP

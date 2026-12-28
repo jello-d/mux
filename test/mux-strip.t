@@ -6,8 +6,9 @@
 # measured against status-right-length and, when the full chips overflow, it
 # degrades in tiers rather than letting tmux truncate it blind:
 #
-#   full chips -> drop the age -> fold agentless runs -> window around the
-#   current session with edge counts -> a bare "needs-you count · total"
+#   full chips -> the K most recent ages -> no age -> fold agentless runs
+#   (with ages again as room allows) -> window around the current session
+#   with edge counts -> a bare "needs-you count · total"
 #
 # with ONE invariant across all of them: a session that needs you is never
 # silently dropped. It stays a chip, becomes a caution-marked edge count, or
@@ -223,6 +224,69 @@ while [ "$_w" -le 400 ]; do
   _prev=$_len
   _w=$((_w + 40))
 done
+
+# --- PARTIAL AGES: the most recent changes keep theirs --------------------
+# Between every age and none, the K sessions whose state changed most
+# recently keep their age, K being whatever the room allows. delta (2h)
+# changed after alpha (10h), and sits AFTER the agentless run, so the fold
+# tier's pick also proves the line count runs through folded sessions.
+# Hours, so a slow sweep cannot tick an age over.
+_now=$(date +%s)
+printf 'blocked 0 %%1 %s - alpha\n' $((_now - 36000)) \
+  >"$T/run/mux/agent-state/global/1"
+printf 'working 0 %%2 %s - delta\n' $((_now - 7300)) \
+  >"$T/run/mux/agent-state/global/2"
+_full=$(printf '%s' "$(vis "$(render delta 400)")" | wc -m | tr -d ' ')
+_saw_k2=0 _saw_k1=0 _saw_k0=0 _saw_fold_age=0 _prevk=9 _prevt=9
+_w=100
+while [ "$_w" -ge 1 ]; do
+  _r=$(vis "$(render delta "$_w")")
+  _len=$(printf '%s' "$_r" | wc -m | tr -d ' ')
+  _a=0 _d=0
+  case $_r in *'alpha 10h'*) _a=1 ;; esac
+  case $_r in *'delta  2h'*) _d=1 ;; esac
+  _k=$((_a + _d))
+  # An age K too generous would overflow. Measured in COLUMNS: a state
+  # glyph draws 2 whatever its character count, so each is widened to XX
+  # first. The render keeps one column of the budget back.
+  _cols=$(printf '%s' "$_r" | sed "s/$MUX_GLYPH_BLOCKED/XX/g; \
+    s/$MUX_GLYPH_WORKING/XX/g; s/$MUX_GLYPH_NONE/XX/g" | wc -m | tr -d ' ')
+  [ "$_w" -lt 16 ] || [ "$_cols" -lt "$_w" ] \
+    || fail "width $_w: ages overflowed the budget ($_cols): [$_r]"
+  # One age is always the most recent one's, in every tier.
+  [ "$_k" -ne 1 ] || [ "$_d" -eq 1 ] \
+    || fail "width $_w: one age kept, and not the most recent: [$_r]"
+  [ "$_k" -le "$_prevk" ] || case $_r in *'·2·'*) ;; *)
+    fail "width $_w: narrower, yet more ages than before: [$_r]" ;; esac
+  # Tiers only step DOWN as the width narrows: an age miscount must never
+  # throw a strip that fitted ageless into the window tier.
+  case $_r in
+    *'·2·'*) _t=2 ;; *'◂'*|*'▸'*) _t=1 ;; *alpha*) _t=3 ;; *) _t=0 ;;
+  esac
+  [ "$_t" -le "$_prevt" ] \
+    || fail "width $_w: a wider tier than a wider budget gave: [$_r]"
+  _prevt=$_t
+  case $_r in
+    *'·2·'*) [ "$_k" -eq 0 ] || _saw_fold_age=1 ;;
+    *'◂'*|*'▸'*) [ "$_k" -eq 0 ] || fail "width $_w: the window tier aged" ;;
+    *alpha*)
+      _prevk=$_k
+      case $_k in
+        2) [ "$_len" -ge "$_full" ] || _saw_k2=1 ;;
+        1) _saw_k1=1 ;;
+        0) _saw_k0=1 ;;
+      esac ;;
+  esac
+  _w=$((_w - 1))
+done
+# K=2 short of the full strip: both live sessions aged, the agentless ones
+# padded with no blank age field.
+[ "$_saw_k2" -eq 1 ] || fail "no width keeps every live age without padding"
+[ "$_saw_k1" -eq 1 ] || fail "no width keeps exactly the most recent age"
+[ "$_saw_k0" -eq 1 ] || fail "the no-age tier is no longer reachable"
+[ "$_saw_fold_age" -eq 1 ] || fail "the fold tier never keeps an age"
+st %1 blocked alpha
+st %2 working delta
 
 # --- the view indicator is FIXED FURNITURE at the right edge --------------
 # It is drawn by this script rather than as its own status-left segment so its

@@ -6265,3 +6265,52 @@ t mux-hookenv
 -     "${MUX_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/mux}"
 +     "${XDG_STATE_HOME:-$HOME/.local/state}/mux"
 m a HOME read that is no fallback
+
+= ages-keep-the-oldest
+f libexec/mux-agent-state-render
+t mux-strip
+-           if (a[j] < a[b] || (a[j] == a[b] && l[j] < l[b])) b = j
++           if (a[j] > a[b] || (a[j] == a[b] && l[j] < l[b])) b = j
+m not the most recent
+
+= ages-never-partial
+f libexec/mux-agent-state-render
+t mux-strip
+-     _with_ages build_plain
++     :
+m without padding
+
+= ages-never-in-the-fold
+f libexec/mux-agent-state-render
+t mux-strip
+-     if _fits; then _with_ages build_collapse; fi
++     :
+m the fold tier never keeps an age
+
+= ages-count-lines-unlike-the-builders
+f libexec/mux-agent-state-render
+t mux-strip
+-     $1 != "" { n++
++     $1 != "" && $2 != "none" { n++
+m not the most recent
+
+= ages-given-to-the-agentless
+f libexec/mux-agent-state-render
+t mux-strip
+-       if ($2 ~ /^(blocked|working|idle|humming)$/) {
++       if (1) {
+m without padding
+
+= ages-too-generous
+f libexec/mux-agent-state-render
+t mux-strip
+-   _k=$(((budget - BW) / 4))
++   _k=$(((budget - BW) / 3))
+m a wider tier than a wider budget gave
+
+= ages-fold-skips-folded-lines
+f libexec/mux-agent-state-render
+t mux-strip
+-     _ln=$((_ln + 1))
++     :
+m the fold tier never keeps an age
