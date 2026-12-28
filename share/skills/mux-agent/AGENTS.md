@@ -354,6 +354,24 @@ capabilities` if that matters to you.)
   names yours; another one is refused, because creating a session builds a
   server and so crosses harder than either sending or opening.
 
+## Pinning a window
+
+```sh
+mux agent pin api --window feed
+mux agent pin api --window @4 --off
+```
+
+Pins (or with `--off` unpins) an EXISTING window: pinned windows are drawn
+first on the human's bar and never scroll off. Nothing is opened or
+selected. Answers `window` (the id), `name` and `pinned`.
+
+- A session with NO pinned window treats its first window as pinned. Pin
+  any window and that implicit pin ends, so if the first window (say your
+  coordinator) should stay up front too, pin it explicitly as well.
+- Any window, an agent's or not. `--window` is a unique name or an `@id`;
+  a name shared by two windows is refused with both ids.
+- `mux agent open --pin` does the same for a window you are creating.
+
 ## Escalating a worker to the human
 
 ```sh

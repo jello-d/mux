@@ -82,7 +82,7 @@ _usage() {
   # and the guard that the status WORD is honoured is worth keeping killable.
   # Same move as the `untrusted` reason in mux-latch, for the same reason.
   _uv='status|stream|self|presence|peers|read|wait|send|open|ensure'
-  _uv="$_uv|class|interrupt|queue"
+  _uv="$_uv|class|interrupt|queue|pin"
   _out usage 2 "usage: mux agent <$_uv> ..."
 }
 
@@ -92,7 +92,7 @@ shift
 
 case $_verb in
   status|stream|self|presence|peers|read|wait|send|open|ensure|class) ;;
-  interrupt|queue) ;;
+  interrupt|queue|pin) ;;
   *) _out usage 2 "unknown agent verb: $_verb" ;;
 esac
 
@@ -1333,6 +1333,83 @@ human, which only a human may do")"
   exit "$MUX_EC_OK"
 fi
 
+
+if [ "$_verb" = pin ]; then
+  # --- pin -----------------------------------------------------------
+  # PIN OR UNPIN AN EXISTING WINDOW (vicus's R11): pinned windows are drawn
+  # first on the bar, outside the scrolling window list. `open --pin` pins
+  # only what it creates, and pinning ANY window ends the first window's
+  # implicit pin, so a caller that pins a second window must be able to pin
+  # the first one too. Nothing is opened, selected or switched.
+  #
+  # ANY WINDOW, NOT ONLY AN AGENT'S: a feed or a log is exactly what wants
+  # pinning. So the window is matched here against the session's live
+  # listing, by `@ID` or by a UNIQUE name (a name is never handed to tmux,
+  # whose own name resolution fails open), and the write is by id.
+  _pnsess= _pnwin= _pnpart= _pnoff=
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --partition) _pnpart=${2:-}; shift 2 || _usage ;;
+      --window)    _pnwin=${2:-}; shift 2 || _usage ;;
+      --off)       _pnoff=1; shift ;;
+      -*) _out usage 2 "unknown option: $1" ;;
+      *)  [ -z "$_pnsess" ] || _out usage 2 "one session, not two: $1"
+          _pnsess=$1; shift ;;
+    esac
+  done
+  [ -n "$_pnsess" ] && [ -n "$_pnwin" ] || _out usage 2 \
+    "usage: mux agent pin SESSION --window NAME|@ID [--off] [--partition P]"
+
+  _rp=$_pnpart
+  [ ! -r "$_lib/mux-context_lib" ] || . "$_lib/mux-context_lib"
+  [ -n "$_rp" ] || _rp=$(mux_ctx_mine)
+  if [ -r "$_lib/mux-context_lib" ]; then
+    mux_ctx_crossing "${_rp:-global}" 'pin a window across' || {
+      printf '{"status":%s,"reason":%s,"override":%s,"message":%s}\n' \
+        "$(mux_json_str refused)" \
+        "$(mux_json_str cross-partition)" \
+        "$(mux_json_str none)" \
+        "$(mux_json_str "refusing to pin in $_pnsess: $MUX_CTX_CROSS")"
+      exit "$MUX_EC_FAIL"
+    }
+  fi
+  _pnu="no session $_pnsess in partition ${_rp:-global}"
+  _tx has-session -t "=$_pnsess" 2>/dev/null || _out no-such-name 3 "$_pnu"
+
+  # One row per WINDOW (the listing is per pane), id and name.
+  _pnrows=$(_tx list-panes -s -t "=$_pnsess" \
+    -F '#{window_id}	#{window_name}	#{pane_id}' 2>/dev/null \
+    | awk -F'\t' '!seen[$1]++ { print $1 "\t" $2 }') || _pnrows=
+  _pnhits=$(printf '%s\n' "$_pnrows" | awk -F'\t' -v w="$_pnwin" \
+    '$1 != "" && ((w ~ /^@/) ? $1 == w : $2 == w) { print }')
+  _pnn=$(printf '%s' "$_pnhits" | awk 'NF { n++ } END { print n + 0 }')
+  if [ "$_pnn" -eq 0 ]; then
+    _out refused 1 "no window $_pnwin in $_pnsess"
+  fi
+  if [ "$_pnn" -gt 1 ]; then
+    _pnids=$(printf '%s\n' "$_pnhits" | cut -f1 | tr '\n' ' ')
+    _out refused 1 "'$_pnwin' names $_pnn windows in $_pnsess \
+(${_pnids% }); pass one of those ids instead"
+  fi
+  _pnwid=$(printf '%s' "$_pnhits" | cut -f1)
+  _pnname=$(printf '%s' "$_pnhits" | cut -f2-)
+
+  # A FAILED WRITE IS A REFUSAL: a caller told its window is pinned when it
+  # is not would build on a bar that is not there.
+  if [ -n "$_pnoff" ]; then set -- -wu -t "$_pnwid" @mux-pin; _pnst=false
+  else set -- -w -t "$_pnwid" @mux-pin 1; _pnst=true; fi
+  _pnf="could not set pinned=$_pnst on $_pnwid in $_pnsess"
+  _tx set-option "$@" 2>/dev/null || _out refused 1 "$_pnf"
+  mux_log agent "$_pnsess $_pnwid pinned=$_pnst via pin"
+
+  printf '{"status":%s,"partition":%s,"session":%s,"window":%s,' \
+    "$(mux_json_str ok)" \
+    "$(mux_json_str "${_rp:-global}")" \
+    "$(mux_json_str "$_pnsess")" \
+    "$(mux_json_str "$_pnwid")"
+  printf '"name":%s,"pinned":%s}\n' "$(mux_json_str "$_pnname")" "$_pnst"
+  exit "$MUX_EC_OK"
+fi
 
 if [ "$_verb" = self ]; then
   # --- self ----------------------------------------------------------

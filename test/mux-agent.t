@@ -152,7 +152,9 @@ case "$*" in
 # `set-option ... @mux-control agent` MENTIONS the option name, so the query
 # arm below would answer it and swallow the write. Most specific arm first,
 # which is this stub's own header rule, met again.
-*set-option*)    printf 'TMUX %s\n' "$*" >>"$CAPLOG" ;;
+# $SETFAIL makes the write fail, as a vanished window would.
+*set-option*)    printf 'TMUX %s\n' "$*" >>"$CAPLOG"
+  [ -z "${SETFAIL:-}" ] || exit 1 ;;
 # ATTENTION NEEDS ITS OWN ARM, and its absence made a whole case vacuous:
 # `class` reads the pane's CURRENT class to decide the direction, an
 # unanswered query falls back to `human`, so "escalate to human" was a
@@ -218,7 +220,7 @@ run() {   # <args...> -> stdout in $OUT, exit in $RC
     NEWWID="${NEWWID:-@3}" CLIENTSFILE="${CLIENTSFILE:-/dev/null}" \
     SESSFILE="${SESSFILE:-}" MODE="${MODE:-}" FROMID="${FROMID:-}" \
     TMUX_PANE="${TMUX_PANE:-}" MUX_SEND_POLICY_FILE="$T/etc/send-policy" \
-    PANEPID="${PANEPID:-}" \
+    PANEPID="${PANEPID:-}" SETFAIL="${SETFAIL:-}" \
     ${CALLER_TMUX:+TMUX="$CALLER_TMUX"} \
     "$HERE/bin/mux" agent "$@" 2>"$T/err") || RC=$?
 }
@@ -1892,5 +1894,82 @@ enrun
 eq ens-usage-rc "$RC" 2
 enrun alpha --bogus
 eq ens-bogus-rc "$RC" 2
+
+# --- pin: R11, pin or unpin an EXISTING window -----------------------------
+# Any window, an agent's or not; matched by @ID or a UNIQUE name against the
+# session's live listing; written by id; nothing opened or switched.
+_pinlog() { cat "$CAPLOG"; }
+# A session of its own: main (no agent), feed, worker. Every session
+# exists (the per-name answer is ensure's fixture).
+SESSFILE=
+cp "$PANESFILE" "$T/panes.keep"
+printf 'pinme\t@20\tmain\t%%20\tglobal\t0\npinme\t@21\tfeed\t%%21\tglobal\t1
+pinme\t@22\tworker\t%%22\tglobal\t2\n' >>"$PANESFILE"
+cp "$PANESFILE" "$T/panes.pin"
+: >"$CAPLOG"
+run pin pinme --window feed
+eq pin-rc "$RC" 0
+eq pin-status "$(jq 'd["status"]')" ok
+eq pin-window "$(jq 'd["window"]')" @21
+eq pin-name "$(jq 'd["name"]')" feed
+eq pin-pinned "$(jq 'd["pinned"]')" True
+case "$(_pinlog)" in
+  *'set-option -w -t @21 @mux-pin 1'*) ;;
+  *) fail "pin did not set @mux-pin on @21 by id: $(_pinlog)" ;;
+esac
+case "$(_pinlog)" in
+  *new-window*|*select-window*|*switch-client*) fail "pin opened or \
+switched something: $(_pinlog)" ;;
+esac
+: >"$CAPLOG"
+run pin pinme --window @20 --off
+eq pin-off-rc "$RC" 0
+eq pin-off-name "$(jq 'd["name"]')" main
+eq pin-off-pinned "$(jq 'd["pinned"]')" False
+case "$(_pinlog)" in
+  *'set-option -wu -t @20 @mux-pin'*) ;;
+  *) fail "pin --off did not unset @mux-pin on @20: $(_pinlog)" ;;
+esac
+# (No pane in pinme has an agent record: a feed is what wants pinning.)
+# Two panes in one window are ONE window, not an ambiguity.
+printf 'pinme\t@22\tworker\t%%23\tglobal\t2\n' >>"$PANESFILE"
+run pin pinme --window worker
+eq pin-twopanes-rc "$RC" 0
+eq pin-twopanes-window "$(jq 'd["window"]')" @22
+# Two WINDOWS by one name: refused, with the ids that resolve it.
+printf 'pinme\t@24\tworker\t%%24\tglobal\t3\n' >>"$PANESFILE"
+: >"$CAPLOG"
+run pin pinme --window worker
+eq pin-ambiguous-rc "$RC" 1
+case $OUT in *@22*@24*|*@24*@22*) ;;
+  *) fail "an ambiguous pin did not name both ids: $OUT" ;; esac
+eq pin-ambiguous-wrote "$(_pinlog)" ""
+cp "$T/panes.pin" "$PANESFILE"
+# Unknown name, stale id, an id from ANOTHER session: refused, nothing
+# written (a name is never handed to tmux, which would pin the current
+# window).
+for _w in nosuch @99 @1; do
+  : >"$CAPLOG"
+  run pin pinme --window "$_w"
+  eq "pin-unknown-$_w-rc" "$RC" 1
+  eq "pin-unknown-$_w-wrote" "$(_pinlog)" ""
+done
+NOSESSION=1 run pin ghost --window main; unset NOSESSION
+eq pin-nosession-rc "$RC" 3
+eq pin-nosession-status "$(jq 'd["status"]')" no-such-name
+: >"$CAPLOG"
+run pin wsess --window main --partition work
+eq pin-cross-rc "$RC" 1
+eq pin-cross-reason "$(jq 'd["reason"]')" cross-partition
+eq pin-cross-wrote "$(_pinlog)" ""
+# A write tmux refused is a refusal, never `pinned: true`.
+SETFAIL=1 run pin pinme --window feed; unset SETFAIL
+eq pin-writefail-rc "$RC" 1
+eq pin-writefail-status "$(jq 'd["status"]')" refused
+run pin pinme
+eq pin-usage-rc "$RC" 2
+run pin pinme --window feed --bogus
+eq pin-bogus-rc "$RC" 2
+cp "$T/panes.keep" "$PANESFILE"
 
 pass

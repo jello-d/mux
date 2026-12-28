@@ -1126,6 +1126,22 @@ Organisational rather than a sandbox, which is why every change is logged: an
 agent can set the option with tmux directly, and what this buys is that the
 dangerous direction is not the easy one and a bypass is visible.
 .TP
+.B mux agent pin \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR [\-\-off]
+Pin an EXISTING window, or with
+.B \-\-off
+unpin it (see
+.BR pin ),
+without opening or selecting anything; any window, an agent's or not. The
+window is a unique name or an id, matched against the session's listing as
+for
+.BR class .
+Pinning any window ends the first window's implicit pin, so a caller that
+wants both pins both. Answers
+.BR window ,
+.B name
+and
+.BR pinned .
+.TP
 .B mux window [[\fIPARTITION\fB::]\fISESSION\fB:]\fINAME\fR
 Open a window in a session that already EXISTS, and switch to it. The address
 is read from the RIGHT here, which is the one place mux's grammar is: this
@@ -2976,7 +2992,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 12" ,
+.BR "agent contract 13" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP

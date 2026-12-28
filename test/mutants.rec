@@ -6667,3 +6667,66 @@ t mux-click
 -   if -F '#{m:[spv]:*,#{mouse_status_range}}' {
 +   if -F '#{m:[sv]:*,#{mouse_status_range}}' {
 m the click binding sends range [p:r$7]
+
+= pin-by-name-to-tmux
+f libexec/mux-agent
+t mux-agent
+-   else set -- -w -t "$_pnwid" @mux-pin 1; _pnst=true; fi
++   else set -- -w -t "=$_pnsess:$_pnwin" @mux-pin 1; _pnst=true; fi
+m pin did not set @mux-pin on @21 by id
+
+= pin-off-pins
+f libexec/mux-agent
+t mux-agent
+-   if [ -n "$_pnoff" ]; then set -- -wu -t "$_pnwid" @mux-pin; _pnst=false
++   if [ -n "$_pnoff" ]; then set -- -w -t "$_pnwid" @mux-pin 1; _pnst=false
+m pin --off did not unset
+
+= pin-write-unchecked
+f libexec/mux-agent
+t mux-agent
+-   _tx set-option "$@" 2>/dev/null || _out refused 1 "$_pnf"
++   _tx set-option "$@" 2>/dev/null || :
+m pin-writefail-rc
+
+= pin-takes-the-first-of-two
+f libexec/mux-agent
+t mux-agent
+-   if [ "$_pnn" -gt 1 ]; then
++   if [ "$_pnn" -gt 9 ]; then
+m pin-ambiguous-rc
+
+= pin-counts-panes-not-windows
+f libexec/mux-agent
+t mux-agent
+-     | awk -F'\t' '!seen[$1]++ { print $1 "\t" $2 }') || _pnrows=
++     | awk -F'\t' '{ print $1 "\t" $2 }') || _pnrows=
+m pin-twopanes-rc
+
+= pin-without-a-match
+f libexec/mux-agent
+t mux-agent
+-   if [ "$_pnn" -eq 0 ]; then
++   if [ "$_pnn" -eq 9 ]; then
+m pin-unknown-nosuch-rc
+
+= pin-crosses-a-partition
+f libexec/mux-agent
+t mux-agent
+-     mux_ctx_crossing "${_rp:-global}" 'pin a window across' || {
++     mux_ctx_crossing "${_rp:-global}" 'pin a window across' || true || {
+m pin-cross-rc
+
+= pin-without-a-session
+f libexec/mux-agent
+t mux-agent
+-   _tx has-session -t "=$_pnsess" 2>/dev/null || _out no-such-name 3 "$_pnu"
++   _tx has-session -t "=$_pnsess" 2>/dev/null || :
+m pin-nosession-rc
+
+= pin-ignores-the-id-form
+f libexec/mux-agent
+t mux-agent
+-     '$1 != "" && ((w ~ /^@/) ? $1 == w : $2 == w) { print }')
++     '$1 != "" && $2 == w { print }')
+m pin-off-rc
