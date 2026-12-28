@@ -5894,8 +5894,8 @@ m pinned region is wrong
 = tab-name-never-cut
 f libexec/mux-status-banner
 t mux-click
--           f = substr(f, 1, i - 1) r substr(f, i + 2)
-+           break
+-       o = o substr(f, 1, i - 1) b; f = substr(f, i + length(a)) }
++       break }
 m not cut through @mux-win-w
 
 = tight-mode-decided-per-client
@@ -5986,8 +5986,8 @@ m blocked-first, then newest transition first
 f libexec/mux-agent-state-render
 t mux-strip
 # A worker owing attention to its supervisor is not the human's blocked.
--         if (st[$1] == "blocked" && $3 != "agent") blk[w] = 1 } }
-+         if (st[$1] == "blocked") blk[w] = 1 } }
+-         if (st[$1] == "blocked" && $3 != "agent") blk[w] = 1
++         if (st[$1] == "blocked") blk[w] = 1
 m blocked-first, then newest transition first
 
 = rank-ignores-the-epoch
@@ -6014,21 +6014,21 @@ m an explicit pin did not free the first window
 = rank-rewrites-a-steady-bar
 f libexec/mux-agent-state-render
 t mux-strip
--         if (cur[w] != ((w in want) ? want[w] : "")) print wid[w], want[w] }
-+         print wid[w], want[w] }
+-         if (cur[w] != ((w in want) ? want[w] : ""))
++         if (1)
 m unchanged ranks were written again
 
 = rank-leaves-a-stale-rank
 f libexec/mux-agent-state-render
 t mux-strip
--     _rank_set="$_rank_set set-option -wu -t $_rw @mux-rank ;"
+-     _rank_set="$_rank_set set-option -wu -t $_rw $_ro ;"
 +     :
 m no [-wu -t @44 @mux-rank]
 
 = rank-reads-no-records
 f libexec/mux-agent-state-render
 t mux-strip
--         _RREC="$_RREC$pane $st $ep
+-         _RREC="$_RREC$pane $_dst $ep
 +         _RREC="$_RREC
 m blocked-first, then newest transition first
 
@@ -6314,3 +6314,129 @@ t mux-strip
 -     _ln=$((_ln + 1))
 +     :
 m the fold tier never keeps an age
+
+= glyph-speaks-for-a-worker
+f libexec/mux-agent-state-render
+t mux-strip
+-         if (!(st[$1] == "blocked" && $3 == "agent") && rk[st[$1]] > wr[w])
++         if (rk[st[$1]] > wr[w])
+m a worker's or an agentless window drew
+
+= glyph-rewrites-a-steady-bar
+f libexec/mux-agent-state-render
+t mux-strip
+-         if (g != curg[w]) print "G", wid[w], g }
++         print "G", wid[w], g }
+m unchanged ranks were written again
+
+= glyph-never-hums
+f libexec/mux-agent-state-render
+t mux-strip
+-         if [ "$st" = idle ] && mux_agent_humming "$f"; then _dst=humming; fi
++         :
+m did not hum
+
+= glyph-no-plug
+f libexec/mux-agent-state-render
+t mux-strip
+-       if ($2 != "" && $3 != "agent") agp[w] = 1
++       x = 0
+m drew no plug
+
+= glyph-width-as-text
+f libexec/mux-agent-state-render
+t mux-strip
+-         t = substr(t, 1, gi - 1) substr(t, gi + length(g) + 1); gw = 3 }
++         gw = 0 }
+m was not held as 3 columns
+
+= glyph-width-two
+f libexec/mux-agent-state-render
+t mux-strip
+-         t = substr(t, 1, gi - 1) substr(t, gi + length(g) + 1); gw = 3 }
++         t = substr(t, 1, gi - 1) substr(t, gi + length(g) + 1); gw = 2 }
+m was not held as 3 columns
+
+= banner-tab-has-no-glyph
+f libexec/mux-status-banner
+t mux-click
+- _gly='#{?@mux-wglyph,#{@mux-wglyph} ,}'
++ _gly=''
+m not cut through @mux-win-w
+
+= banner-old-rewrite-gets-no-glyph
+f libexec/mux-status-banner
+t mux-click
+-     (*"$_cut"*) _from=$_cut ;;
++     (*"$_cut"*) continue ;;
+m an older rewrite did not gain
+
+= banner-glyph-added-twice
+f libexec/mux-status-banner
+t mux-click
+-     (*'@mux-wglyph'*) continue ;;
++     (*'@mux-wglyph-no'*) continue ;;
+m exactly once
+
+= themes-tab-never-derived
+f libexec/mux-themes
+t mux-tabs
+-       if [ -n "$_t" ]; then tmux "$@" set -g "@theme-$_name-tab" "$_t"
++       if false; then :
+m hex bar
+
+= themes-tab-left-stale
+f libexec/mux-themes
+t mux-tabs
+-       else tmux "$@" set -gu "@theme-$_name-tab"; fi
++       else :; fi
+m left a tab style
+
+= themes-own-tab-overwritten
+f libexec/mux-themes
+t mux-tabs
+-         tab) tmux "$@" set -g "@theme-$_name-tab" "$_v"; _tab=1 ;;
++         tab) tmux "$@" set -g "@theme-$_name-tab" "$_v" ;;
+m own tab key
+
+= themes-tab-mix-drifts
+f libexec/mux-themes
+t mux-tabs
+- TAB_MIX=0.2
++ TAB_MIX=0.3
+m hex bar
+
+= themes-tab-ignores-commas
+f libexec/mux-themes
+t mux-tabs
+-   printf '%s\n' "$1" | awk -F'[ ,]+' -v mix="$TAB_MIX" '
++   printf '%s\n' "$1" | awk -v mix="$TAB_MIX" '
+m indexed bar
+
+= themes-colour-cube-off-by-one
+f libexec/mux-themes
+t mux-tabs
+-         o[2] = lv[n % 6 + 1]; return 1 }
++         o[2] = lv[n % 6]; return 1 }
+m indexed bar
+
+= themes-hash-ignores-the-compiler
+f libexec/mux-themes
+t mux-tabs
+- $(cd "$(dirname "$0")" && pwd)/mux-themes"
++ "
+m a changed compiler left
+
+= style-tab-never-applied
+f libexec/mux-style
+t mux-style
+- set_opt window-status-style "${tab:-default}"
++ :
+m tab style was not applied
+
+= style-tab-left-stale
+f libexec/mux-style
+t mux-style
+- set_opt window-status-style "${tab:-default}"
++ set_opt window-status-style "$tab"
+m left a stale one

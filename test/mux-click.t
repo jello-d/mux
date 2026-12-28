@@ -251,12 +251,21 @@ case $(opt 'status-format[0]') in
   *) fail "a custom status-format was rewritten: [$(opt 'status-format[0]')]" ;;
 esac
 
-# --- tab names go through @mux-win-w, and only once -----------------------
+# --- tab names go through @mux-win-w with their glyph, and only once ------
+_tab='#I:#{?@mux-wglyph,#{@mux-wglyph} ,}#{=/#{@mux-win-w}/…:window_name}#F'
 : >"$OPTS"
 printf 'status-format[0]\tX\nwindow-status-format\t#I:#W#F\n' >"$OPTS"
 banner >/dev/null; banner >/dev/null
-[ "$(opt window-status-format)" = '#I:#{=/#{@mux-win-w}/…:window_name}#F' ] \
+[ "$(opt window-status-format)" = "$_tab" ] \
   || fail "the tab name is not cut through @mux-win-w exactly once: \
+[$(opt window-status-format)]"
+# A server an older mux already rewrote (the cut, no glyph) gains the glyph.
+: >"$OPTS"
+printf 'status-format[0]\tX\nwindow-status-format\t%s\n' \
+  '#I:#{=/#{@mux-win-w}/…:window_name}#F' >"$OPTS"
+banner >/dev/null; banner >/dev/null
+[ "$(opt window-status-format)" = "$_tab" ] \
+  || fail "an older rewrite did not gain the glyph once: \
 [$(opt window-status-format)]"
 
 pass

@@ -42,6 +42,8 @@ case "$1 $2" in
   @theme-purple-bar)    printf 'bg=colour54,fg=colour231\n' ;;
   @theme-purple-window) printf 'fg=colour16,bg=colour141\n' ;;
   @theme-purple-accent) printf 'fg=colour141\n' ;;
+  @theme-purple-tab)    [ -z "${NO_TAB:-}" ] \
+                          && printf 'bg=#772b9f fg=colour231\n' ;;
   esac
   exit 0 ;;
 esac
@@ -120,6 +122,15 @@ _o=$(CTX_TOKEN=work style -q proj $$)
 [ "$(opt @mux-prefix)" = "[WORK] " ] \
   || fail "-q skipped the side effects it exists to apply"
 [ -n "$(opt status-style)" ] || fail "-q did not apply the theme"
+# Every other window's tab takes the compiled tab style, so an inactive tab
+# never draws in the bar's own colour; with none compiled, tmux's default.
+[ "$(opt window-status-style)" = 'bg=#772b9f fg=colour231' ] \
+  || fail "the theme's tab style was not applied: \
+[$(opt window-status-style)]"
+NO_TAB=1 CTX_TOKEN=work style -q proj $$ >/dev/null; unset NO_TAB
+[ "$(opt window-status-style)" = default ] \
+  || fail "a theme with no tab style left a stale one: \
+[$(opt window-status-style)]"
 
 # --- no label: no banner, and the prefix is CLEARED ---------------------
 # Leaving a context must remove the marker, or the title keeps claiming it.

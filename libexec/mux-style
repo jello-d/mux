@@ -110,6 +110,10 @@ acc=$(gopt "@theme-$theme-accent")
 bord=$(gopt "@theme-$theme-border")
 sel=$(gopt "@theme-$theme-select")
 prompt=$(gopt "@theme-$theme-prompt")
+# Every other window's tab: compiled by mux-themes (derived from the bar when
+# the theme has no `tab`), so nothing is derived per tick here. Empty (a bar
+# in named colours, or a server not yet re-pushed) is tmux's default.
+tab=$(gopt "@theme-$theme-tab")
 if [ -z "$bar" ] || [ -z "$win" ]; then
   # Theme not defined yet (e.g. tmux.conf not reloaded since these options
   # were added). Fall back to the bootstrap bar rather than break the live
@@ -135,6 +139,7 @@ set_opt() {   # option value
 }
 set_opt status-style "$bar"
 set_opt window-status-current-style "$win"
+set_opt window-status-style "${tab:-default}"
 set_opt message-style "$bar"
 # The active pane border follows the theme accent (the vivid hue, matching the
 # current-window chip). Only when the theme defines one, so an old server that

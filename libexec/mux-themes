@@ -18,12 +18,15 @@
 #                     stamped. Run by the mux front end on every invocation: a
 #                     cheap no-op when nothing changed, so edits need no reload.
 #
-# A theme fragment themes/<name>.theme has up to six keys: `bar` (the status-bar
-# style), `window` (the current-window chip), `accent` (the ACTIVE pane border),
-# `border` (INACTIVE pane borders), `select` (copy-mode selection / mode-style),
-# and `prompt` (the command prompt, message-command-style). Only bar/window/
-# accent are required; mux-style derives border/select/prompt when a theme omits
-# them (dim border, select = the window chip, prompt = the bar). Which theme a
+# A theme fragment themes/<name>.theme has up to seven keys: `bar` (the
+# status-bar style), `window` (the current-window chip), `accent` (the ACTIVE
+# pane border), `border` (INACTIVE pane borders), `select` (copy-mode
+# selection / mode-style), `prompt` (the command prompt,
+# message-command-style) and `tab` (every OTHER window's tab). Only bar/
+# window/accent are required; mux-style derives border/select/prompt when a
+# theme omits them (dim border, select = the window chip, prompt = the bar),
+# and `tab` is derived HERE (theme_tab), once per compile rather than per
+# status tick. Which theme a
 # session gets is resolved by the front end from its context (see
 # mux-context_lib), not here: this only compiles the palette. Unknown keys fail
 # loud.
@@ -106,11 +109,62 @@ fi
 themes_hash() {
   _tf=$(theme_inputs)
   [ -n "$_tf" ] || { echo none; return 0; }
+  # THE COMPILER IS AN INPUT TOO: a mux that compiles a new key (`tab`) must
+  # push it to a server whose theme files did not change.
+  _tf="$_tf
+$(cd "$(dirname "$0")" && pwd)/mux-themes"
   # NO `xargs -r`: BSD xargs has no such flag, and the guard above already
   # returns on the empty set, so it was unportable AND redundant.
   # shellcheck disable=SC2086   # $_MUX_SHA is a command plus its flags
   printf '%s\n' "$_tf" | LC_ALL=C sort | xargs $_MUX_SHA \
     | $_MUX_SHA | cut -d' ' -f1
+}
+
+# theme_tab BARSTYLE -> the style for every window tab but the current one,
+# or nothing when the bar's colours cannot be read (a named colour). An
+# inactive tab drawn in the bar's own colour merges into the bar and into the
+# session name beside it, so it gets a tile of its own: the bar's background
+# mixed TAB_MIX of the way toward the bar's text, with that text on it. Both
+# ends come from the bar, so the pair stays readable in every theme, light or
+# dark, without an eighth key per theme; a theme that wants another sets
+# `tab`. Takes `#rrggbb` and `colourN` (the xterm 256 palette; 0-15 as xterm
+# draws them, which a terminal may remap).
+TAB_MIX=0.2
+theme_tab() {
+  printf '%s\n' "$1" | awk -F'[ ,]+' -v mix="$TAB_MIX" '
+    function rgb(c, o,   n, k, lv) {
+      if (length(c) == 7 && substr(c, 1, 1) == "#" \
+        && substr(c, 2) !~ /[^0123456789abcdefABCDEF]/) {
+        for (k = 0; k < 3; k++) o[k] = hex(substr(c, 2 + 2 * k, 2))
+        return 1 }
+      if (c !~ /^colou?r[0123456789]+$/) return 0
+      sub(/^colou?r/, "", c); n = c + 0
+      if (n < 16) { split(SYS[n], o, " ")
+        o[0] = o[1]; o[1] = o[2]; o[2] = o[3]; return 1 }
+      if (n < 232) { n -= 16; split("0 95 135 175 215 255", lv, " ")
+        o[0] = lv[int(n / 36) + 1]; o[1] = lv[int(n / 6) % 6 + 1]
+        o[2] = lv[n % 6 + 1]; return 1 }
+      if (n < 256) { o[0] = o[1] = o[2] = 8 + 10 * (n - 232); return 1 }
+      return 0 }
+    function hex(h,   i, v) { v = 0; h = tolower(h)
+      for (i = 1; i <= 2; i++)
+        v = v * 16 + index("0123456789abcdef", substr(h, i, 1)) - 1
+      return v }
+    BEGIN {
+      SYS[0] = "0 0 0"; SYS[1] = "205 0 0"; SYS[2] = "0 205 0"
+      SYS[3] = "205 205 0"; SYS[4] = "0 0 238"; SYS[5] = "205 0 205"
+      SYS[6] = "0 205 205"; SYS[7] = "229 229 229"; SYS[8] = "127 127 127"
+      SYS[9] = "255 0 0"; SYS[10] = "0 255 0"; SYS[11] = "255 255 0"
+      SYS[12] = "92 92 255"; SYS[13] = "255 0 255"; SYS[14] = "0 255 255"
+      SYS[15] = "255 255 255" }
+    { bg = ""; fg = ""
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^bg=/) bg = substr($i, 4)
+        if ($i ~ /^fg=/) fg = substr($i, 4) }
+      if (!rgb(bg, b) || !rgb(fg, f)) exit
+      printf "bg=#%02x%02x%02x fg=%s\n", b[0] + mix * (f[0] - b[0]) + 0.5,
+        b[1] + mix * (f[1] - b[1]) + 0.5, b[2] + mix * (f[2] - b[2]) + 0.5,
+        fg }'
 }
 
 # Push every fragment's styles as @theme-<name>-bar/-window, plus the per-mode
@@ -133,7 +187,9 @@ push_palette() {
     _name=${_f##*/}
     _name=${_name%.theme}
     mux_conf_clean < "$_f" > "$_ct"
+    _tab=0 _bar=
     while read -r _k _v; do
+      [ "$_k" != bar ] || _bar=$_v
       case $_k in
         bar) tmux "$@" set -g "@theme-$_name-bar" "$_v" ;;
         window) tmux "$@" set -g "@theme-$_name-window" "$_v" ;;
@@ -141,11 +197,17 @@ push_palette() {
         border) tmux "$@" set -g "@theme-$_name-border" "$_v" ;;
         select) tmux "$@" set -g "@theme-$_name-select" "$_v" ;;
         prompt) tmux "$@" set -g "@theme-$_name-prompt" "$_v" ;;
+        tab) tmux "$@" set -g "@theme-$_name-tab" "$_v"; _tab=1 ;;
         *)
           echo "mux-themes: $_f: bad key: $_k" >&2
           exit "$MUX_EC_FAIL" ;;
       esac
     done <"$_ct"
+    if [ "$_tab" = 0 ]; then
+      _t=$(theme_tab "$_bar")
+      if [ -n "$_t" ]; then tmux "$@" set -g "@theme-$_name-tab" "$_t"
+      else tmux "$@" set -gu "@theme-$_name-tab"; fi
+    fi
   done <"$_fl"
   rm -f "$_fl"
   rm -f "$_ct"

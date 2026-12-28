@@ -607,7 +607,8 @@ export SETLOG CLIENTW RANKLOG
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
 case "$*" in
-*set-option*@mux-rank*) printf '%s\n' "$*" >>"$RANKLOG" ;;
+*set-option*@mux-rank*|*set-option*@mux-wglyph*)
+  printf '%s\n' "$*" >>"$RANKLOG" ;;
 *set-option*)    printf '%s\n' "$*" >>"$SETLOG" ;;
 *'-F #{client_width}') cat "$CLIENTW" 2>/dev/null ;;
 *session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
@@ -670,6 +671,27 @@ _after=$(cols "$(rw delta 140 8/8/ 0)")
 [ "$_after" -lt "$_before" ] \
   || fail "a long pinned window elsewhere did not narrow the strip \
 ($_after vs $_before)"
+# A TAB'S STATE GLYPH is held as exactly 3 columns (2 drawn and a space),
+# whatever its byte or character count: the same room as `XX ` would take,
+# at every client width. Both a 1-character glyph and a 2-character one.
+grep -v '^%99' "$PANES" >"$T/panes.base"
+for _g in "$MUX_GLYPH_WORKING" "$MUX_GLYPH_BLOCKED"; do
+  _w=60
+  while [ "$_w" -le 160 ]; do
+    { cat "$T/panes.base"
+      printf '%%99\t\t\t1\t1\t1:XX log\tlog\t@9\t\tgolf\n'; } >"$PANES"
+    _plain=$(rw delta "$_w" 8/8/ 0)
+    { cat "$T/panes.base"
+      printf '%%99\t\t\t1\t1\t1:%s log\tlog\t@9\t/%s\tgolf\n' "$_g" "$_g"
+    } >"$PANES"
+    [ "$(rw delta "$_w" 8/8/ 0)" = "$_plain" ] || fail "width $_w: a tab \
+glyph [$_g] was not held as 3 columns"
+    _w=$((_w + 7))
+  done
+done
+{ cat "$T/panes.base"
+  printf '%%99\t\t\t1\t1\t1:a-very-long-log-window-name\t%s\t@9\t\tgolf\n' \
+    a-very-long-log-window-name; } >"$PANES"
 
 # --- the LEFT NAME is the shortest prefix that keeps names distinct --------
 # Written as @mux-sname-w (characters kept) and @mux-sname-pad (columns, one
@@ -798,15 +820,42 @@ done
 grep -q -- '@40 @mux-rank [0-9]' "$RANKLOG" \
   && fail "the pinned first window was ranked: \
 [$(cat "$RANKLOG")]"
-# A STEADY BAR WRITES NOTHING: every rank already in place, no tmux call.
-sed -e 's/@41\t\t/@41\t4\t/' -e 's/@42\t\t/@42\t2\t/' \
-  -e 's/@43\t\t/@43\t1\t/' -e 's/@45\t\t/@45\t3\t/' \
-  -e 's/@44\t2\t/@44\t\t/' "$PANES" >"$PANES.n"
+# THE TAB GLYPH, same pass: each agent window's worst state. Window 5's
+# worker is blocked toward its supervisor, so its tab never says blocked
+# (the strip's rule) and, having nothing else, draws nothing; window 4 has
+# no agent at all.
+GB=$MUX_GLYPH_BLOCKED GW=$MUX_GLYPH_WORKING GI=$MUX_GLYPH_IDLE
+for _want in "@40 @mux-wglyph $GW" "@41 @mux-wglyph $GI" \
+    "@42 @mux-wglyph $GW" "@43 @mux-wglyph $GB"; do
+  grep -q -- "$_want" "$RANKLOG" || fail "tab glyph: no [$_want] in \
+[$(cat "$RANKLOG")]"
+done
+grep -q -- '-w -t @4[45] @mux-wglyph' "$RANKLOG" \
+  && fail "a worker's or an agentless window drew a glyph: \
+[$(cat "$RANKLOG")]"
+# A STEADY BAR WRITES NOTHING: every rank and glyph already in place, no
+# tmux call. The current values ride as RANK/GLYPH.
+sed -e "s|@40\t\t|@40\t/$GW\t|" -e "s|@41\t\t|@41\t4/$GI\t|" \
+  -e "s|@42\t\t|@42\t2/$GW\t|" -e "s|@43\t\t|@43\t1/$GB\t|" \
+  -e 's|@45\t\t|@45\t3/\t|' -e 's|@44\t2\t|@44\t/\t|' \
+  "$PANES" >"$PANES.n"
 mv -f "$PANES.n" "$PANES"
 : >"$RANKLOG"
 rw rank 200 8/8/ 0 >/dev/null
 [ ! -s "$RANKLOG" ] || fail "unchanged ranks were written again: [$(cat \
 "$RANKLOG")]"
+# HUMMING IS DERIVED for the tab as for the chip: idle plus a live tracked
+# job. And an agent pane with no record draws the plug.
+printf '%s\n' "$$" >"$_ad/41.hum"
+printf '%%46\t1\t\t6\t\t6:new\tnew\t@46\t/\trank\n' >>"$PANES"
+: >"$RANKLOG"
+rw rank 200 8/8/ 0 >/dev/null
+grep -q -- "@41 @mux-wglyph $MUX_GLYPH_HUMMING" "$RANKLOG" \
+  || fail "an idle window with a live job did not hum: [$(cat "$RANKLOG")]"
+grep -q -- "@46 @mux-wglyph $MUX_GLYPH_UNWIRED" "$RANKLOG" \
+  || fail "an agent pane with no record drew no plug: [$(cat "$RANKLOG")]"
+rm -f "$_ad/41.hum"
+grep -v '^%46' "$PANES" >"$PANES.n"; mv -f "$PANES.n" "$PANES"
 # AN EXPLICIT PIN takes the place of the first window: window 2 pinned, so
 # window 0 ranks and window 2 loses its rank.
 sed 's/^\(%42\t1\t\t2\t\)\t/\11\t/' "$PANES" >"$PANES.n"

@@ -98,12 +98,13 @@ bind ? display-popup -E -w 62 -h 18 "mux keys; read -r _"
 # --- colour themes ---------------------------------------------------------
 # THE COLOUR IS NOT THE BOUNDARY (see mux-style). It is cosmetic: a default that
 # any session may override with a `theme` directive in its layout. A theme names
-# up to six styles: the bar (status-style/message-style), the current-window
+# up to seven styles: the bar (status-style/message-style), the current-window
 # chip (window-status-current-style), the ACTIVE pane border (pane-active-
 # border-style), the INACTIVE pane borders (pane-border-style), the copy-mode
-# selection (mode-style), and the command prompt (message-command-style). Only
-# bar/window/accent are required; mux-style derives the other three when a theme
-# omits them.
+# selection (mode-style), the command prompt (message-command-style), and the
+# other windows' tabs (window-status-style). Only bar/window/accent are
+# required; mux-style derives border/select/prompt when a theme omits them,
+# and mux-themes derives the tab from the bar.
 #
 # The palette itself lives as data in $MUX_DIR/themes/*.theme (single source),
 # compiled into @theme-* options by mux-themes. run-shell loads it at server
@@ -118,6 +119,7 @@ run-shell "mux themes load"
 # authoritative within a tick.
 set -g status-style                'bg=colour54 fg=colour189'
 set -g window-status-current-style 'fg=colour232 bg=colour141 bold'
+set -g window-status-style         'bg=#772b9f fg=colour189'
 set -g message-style               'bg=colour54 fg=colour189'
 set -g pane-active-border-style    'fg=colour141'
 set -g pane-border-style           'fg=colour238'

@@ -465,10 +465,12 @@ mapping from event to state, so wiring an agent up says only what happened.
 
 ### Themes
 
-The palette is **data**: `share/themes/<name>.theme`, each naming up to six
+The palette is **data**: `share/themes/<name>.theme`, each naming up to seven
 styles: `bar`, `window` (the current-window chip), `accent` (active border),
-`border` (inactive), `select` (copy-mode), `prompt`. Only `bar`/`window`/
-`accent` are required; mux derives the rest.
+`border` (inactive), `select` (copy-mode), `prompt`, `tab` (the other
+windows' tabs). Only `bar`/`window`/`accent` are required; mux derives the
+rest (a tab is the bar mixed a fifth of the way toward its text, so it never
+blends into the bar).
 
 ```
 # share/themes/orange.theme

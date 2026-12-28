@@ -1207,8 +1207,11 @@ to work.
 .SH THEMES
 The palette is data:
 .IR $MUX_SHARE/themes/<name> .theme,
-each naming up to six styles (bar, current-window chip, active/inactive borders,
-copy-mode selection, prompt; only bar/window/accent are required). It is
+each naming up to seven styles (bar, current-window chip, active/inactive
+borders, copy-mode selection, prompt, and the other windows' tabs; only
+bar/window/accent are required). An omitted tab style is derived from the
+bar: its background mixed a fifth of the way toward its text, so an
+inactive tab never draws in the bar's own colour. It is
 compiled into tmux
 .B @theme-*
 options by
@@ -1346,6 +1349,18 @@ and
 or when it is a session's first window and nothing in that session is
 pinned. The remaining windows scroll, behind small left and right triangle
 markers.
+.TP
+.B window tabs
+are tiles: the current window in the theme's window colour, every other
+in its tab colour (see
+.BR THEMES ),
+never the bar's own. A window holding an agent shows its state glyph before
+its name, the same glyphs and the same worst-pane rule as the strip, with
+humming derived; a worker whose attention is owed to its supervisor never
+makes a tab read blocked, and an agent that has never reported shows the
+plug. The glyph is drawn, not written into the window's name, so
+.B mux save
+and window addresses never see it.
 .TP
 .B window order
 of the scrolling windows is

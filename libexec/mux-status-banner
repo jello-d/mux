@@ -127,17 +127,26 @@ tmux set -g "status-format[0]" "$def$banner"
 # THE TAB'S NAME IS CUT ONLY IN TIGHT MODE. `mux agent-render` sets
 # @mux-win-w when even the bar's reserve cannot fit the client (very long
 # names on a small terminal) and unsets it otherwise; unset, this draws the
-# full name. `#W` is replaced where it appears, so a customised format keeps
-# everything else, and a second run finds no `#W` left to replace.
+# full name. AND THE NAME CARRIES ITS AGENT'S STATE GLYPH, `@mux-wglyph`,
+# which the render writes on a window holding an agent pane (2 columns and a
+# space; nothing on a window without one). `#W` is replaced where it
+# appears, so a customised format keeps everything else, and a second run
+# finds no `#W` left to replace. A format an older mux already rewrote
+# (the cut, no glyph) gains the glyph in front of the cut.
+_cut='#{=/#{@mux-win-w}/…:window_name}'
+_gly='#{?@mux-wglyph,#{@mux-wglyph} ,}'
 for _o in window-status-format window-status-current-format; do
   _f=$(tmux show -gqv "$_o")
   case $_f in
-    (*'#W'*)
-      _f=$(F=$_f awk 'BEGIN { f = ENVIRON["F"]
-        r = "#{=/#{@mux-win-w}/…:window_name}"
-        while ((i = index(f, "#W")) > 0)
-          f = substr(f, 1, i - 1) r substr(f, i + 2)
-        printf "%s", f }')
-      tmux set -g "$_o" "$_f" ;;
+    (*'@mux-wglyph'*) continue ;;
+    (*'#W'*) _from='#W' ;;
+    (*"$_cut"*) _from=$_cut ;;
+    (*) continue ;;
   esac
+  _f=$(F=$_f FROM=$_from TO="$_gly$_cut" awk 'BEGIN { f = ENVIRON["F"]
+    a = ENVIRON["FROM"]; b = ENVIRON["TO"]; o = ""
+    while ((i = index(f, a)) > 0) {
+      o = o substr(f, 1, i - 1) b; f = substr(f, i + length(a)) }
+    printf "%s", o f }')
+  tmux set -g "$_o" "$_f"
 done

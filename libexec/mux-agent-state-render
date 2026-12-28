@@ -145,7 +145,7 @@ dir=$(mux_agent_dir)
 _panes=$(tmux list-panes -a -F "$(printf '%s\t' '#{pane_id}' \
   '#{@mux-agent}' '#{@mux-attention}' '#{window_index}' '#{@mux-pin}' \
   '#{T:window-status-format}' '#{window_name}' '#{window_id}' \
-  '#{@mux-rank}')#{session_name}" \
+  '#{@mux-rank}/#{@mux-wglyph}')#{session_name}" \
   2>/dev/null || true)
 # EMPTY MUST STAY EMPTY. `printf '%s\n' ""` emits a NEWLINE, which `tr` turns
 # into a space, which makes `live` non-empty, and the prune below is guarded
@@ -250,7 +250,10 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
     read -r st win pane ep nid ss <"$f" || continue
     case "$live" in
       *" $pane "*)
-        _RREC="$_RREC$pane $st $ep
+        # Humming DERIVED here as every reader must: the tab glyph reads it.
+        _dst=$st
+        if [ "$st" = idle ] && mux_agent_humming "$f"; then _dst=humming; fi
+        _RREC="$_RREC$pane $_dst $ep
 "
         [ "$st" = blocked ] && _unblock "$f"; continue ;;
     esac
@@ -286,21 +289,45 @@ fi
 # a LIVE pane's, which is all this needs. Ranks are written for every session
 # whatever its order, only where one changed, so switching an order is
 # instant and a steady bar costs no tmux call.
+#
+# THE TAB GLYPH RIDES THE SAME PASS: `@mux-wglyph` on every window holding
+# an agent pane is its worst state's glyph (the strip's rank, humming
+# derived above), so the tab says what the window is doing. A pane whose
+# attention is owed to its supervisor never makes a tab read blocked, the
+# rule the strip keeps; an agent pane with no record draws the plug. The
+# glyph itself is written, not a state word, so the characters live once,
+# in mux-agent-state_lib. The current value rides in the rank field
+# (`RANK/GLYPH`) rather than a new field: widening this query's fields is
+# how its parsers have gone quietly wrong before.
 _rank_windows() {
-  printf '%s\n' "$_panes" | RREC=$_RREC awk -F'\t' '
+  printf '%s\n' "$_panes" | RREC=$_RREC \
+    GB=$MUX_GLYPH_BLOCKED GW=$MUX_GLYPH_WORKING GH=$MUX_GLYPH_HUMMING \
+    GI=$MUX_GLYPH_IDLE GU=$MUX_GLYPH_UNWIRED awk -F'\t' '
     BEGIN { n = split(ENVIRON["RREC"], r, "\n")
       for (i = 1; i <= n; i++) {
         if (split(r[i], f, " ") < 3) continue
-        st[f[1]] = f[2]; ep[f[1]] = f[3] + 0 } }
+        st[f[1]] = f[2]; ep[f[1]] = f[3] + 0 }
+      rk["idle"] = 1; rk["humming"] = 2; rk["working"] = 3; rk["blocked"] = 4
+      gl[1] = ENVIRON["GI"]; gl[2] = ENVIRON["GH"]
+      gl[3] = ENVIRON["GW"]; gl[4] = ENVIRON["GB"] }
     NF < 10 { next }
     { s = $10; w = s SUBSEP $4
-      if (!(w in wid)) { wid[w] = $8; cur[w] = $9; ws[w] = s; ix[w] = $4 + 0
+      if (!(w in wid)) { wid[w] = $8; ws[w] = s; ix[w] = $4 + 0
+        c9 = index($9, "/"); cur[w] = $9; curg[w] = ""
+        if (c9 > 0) { cur[w] = substr($9, 1, c9 - 1)
+          curg[w] = substr($9, c9 + 1) }
         if (!(s in lo) || $4 + 0 < lo[s]) lo[s] = $4 + 0 }
       if ($5 != "") { pin[w] = 1; haspin[s] = 1 }
+      if ($2 != "" && $3 != "agent") agp[w] = 1
       if ($1 in st) { has[w] = 1
         if (ep[$1] > key[w]) key[w] = ep[$1]
-        if (st[$1] == "blocked" && $3 != "agent") blk[w] = 1 } }
+        if (st[$1] == "blocked" && $3 != "agent") blk[w] = 1
+        if (!(st[$1] == "blocked" && $3 == "agent") && rk[st[$1]] > wr[w])
+          wr[w] = rk[st[$1]] } }
     END {
+      for (w in wid) {
+        g = (w in wr) ? gl[wr[w]] : ((w in agp) ? ENVIRON["GU"] : "")
+        if (g != curg[w]) print "G", wid[w], g }
       for (w in wid) {
         s = ws[w]
         if ((s in haspin) ? (w in pin) : (ix[w] == lo[s])) continue
@@ -313,19 +340,21 @@ _rank_windows() {
           t = m[s, i]; m[s, i] = m[s, b]; m[s, b] = t
           want[m[s, i]] = i } }
       for (w in wid)
-        if (cur[w] != ((w in want) ? want[w] : "")) print wid[w], want[w] }
+        if (cur[w] != ((w in want) ? want[w] : ""))
+          print "R", wid[w], want[w] }
     function before(x, y) {
       if ((x in blk) != (y in blk)) return (x in blk)
       if (key[x] != key[y]) return key[x] > key[y]
       return ix[x] < ix[y] }'
 }
 _rank_set=
-while read -r _rw _rr; do
+while read -r _rk _rw _rr; do
   case $_rw in @[0-9]*) ;; *) continue ;; esac
+  case $_rk in R) _ro=@mux-rank ;; G) _ro=@mux-wglyph ;; *) continue ;; esac
   if [ -n "$_rr" ]; then
-    _rank_set="$_rank_set set-option -w -t $_rw @mux-rank $_rr ;"
+    _rank_set="$_rank_set set-option -w -t $_rw $_ro $_rr ;"
   else
-    _rank_set="$_rank_set set-option -wu -t $_rw @mux-rank ;"
+    _rank_set="$_rank_set set-option -wu -t $_rw $_ro ;"
   fi
 done <<EOF
 $(_rank_windows || true)
@@ -538,7 +567,13 @@ _pinned_width() {
       if (k in seen) next
       seen[k] = 1
       t = $6; gsub(/#\[[^]]*\]/, "", t)
-      w = length(t) + 1; L = length($7)
+      # The state glyph draws 2 columns plus its space, which length()
+      # counts as bytes in one awk and characters in another: cut it out
+      # and count it as exactly 3.
+      g = ""; gw = 0; if (index($9, "/")) g = substr($9, index($9, "/") + 1)
+      if (g != "" && (gi = index(t, g " ")) > 0) {
+        t = substr(t, 1, gi - 1) substr(t, gi + length(g) + 1); gw = 3 }
+      w = length(t) + 1 + gw; L = length($7)
       if (on != "" && L > on + 0) w = w - (on + 1) + L
       tw = w; if (L > cut + 0) tw = w - L + cut + 1
       if ($5 != "") { pf[$10] += w; pt[$10] += tw; haspin[$10] = 1 }
