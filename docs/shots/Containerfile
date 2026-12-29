@@ -1,0 +1,20 @@
+# docs/shots/Containerfile - a box to run docs/shots/build in.
+#
+# The scene starts real tmux servers, a compositor and an attached terminal,
+# so it runs here rather than on a working desktop. Pick the base to match
+# the tmux and kitty you want pictured: emoji widths differ between versions.
+#
+#   podman build -t mux-shots docs/shots
+#   podman run --rm --hostname northgate --userns=keep-id --user 1000 \
+#     -v "$PWD":/repo:ro -v "$PWD/docs/img":/out \
+#     mux-shots sh /repo/docs/shots/build /out
+#
+# pip fetches the notifier's dependencies, so the run needs network.
+FROM docker.io/library/ubuntu:26.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+  sway kitty kitty-terminfo grim tmux jq waybar mako-notifier dbus \
+  dbus-bin systemd python3 python3-venv python3-pip python3-pil vim gawk \
+  procps fonts-dejavu-core fonts-noto-color-emoji fonts-freefont-ttf \
+  libgl1-mesa-dri libegl1 ca-certificates >/dev/null \
+  && rm -rf /var/lib/apt/lists/*

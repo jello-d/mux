@@ -5,7 +5,8 @@
 #
 # Run by hand when the look changes; not part of `test/run`. Needs sway,
 # kitty, grim, tmux and jq, and draws nothing on your screen: sway runs
-# HEADLESS, the way test/lab runs it.
+# HEADLESS, the way test/lab runs it. Run it in the container beside this
+# file (see Containerfile), not on a desktop you are working in.
 #
 # THE SCENE IS REAL MUX AGAINST INVENTED CONTENT. Four sessions built by
 # `mux go`, each running docs/shots/agent, which prints a fixed transcript
@@ -34,6 +35,14 @@ for _t in $_tools; do
   command -v "$_t" >/dev/null 2>&1 || _miss="$_miss $_t"
 done
 [ -z "$_miss" ] || { echo "build: missing:$_miss" >&2; exit 1; }
+# THE TRAY ASKS THE KERNEL, not `hostname`: the notifier tints its tile by
+# socket.gethostname(), which no PATH stub reaches. So the box itself must be
+# called northgate (`podman run --hostname northgate`), or the tile wears
+# a colour hashed from the build box's real name.
+_kh=$(python3 -c 'import socket; print(socket.gethostname())')
+[ "$_kh" = northgate ] || {
+  echo "build: the kernel hostname is [$_kh], not northgate: run it in" \
+    "the container (see Containerfile)" >&2; exit 1; }
 mkdir -p -- "$_out"
 
 S=$(mktemp -d /var/tmp/mux-shots.XXXXXX)
@@ -91,7 +100,7 @@ chmod +x "$S/bin/hostname"
 # The file the editor shows is the one the agent says it wrote.
 mkdir -p "$S/home/src/upload"
 cp "$_here/limits.go" "$S/home/src/upload/limits.go"
-printf 'syntax on\nset bg=dark nu ls=2 ru ts=4 sw=4\n' \
+printf 'syntax on\nset bg=dark nu ls=2 ru ts=4 sw=4 shm+=F\n' \
   >"$S/vimrc"
 printf 'session-mode hybrid\n' >"$S/cfg/config"
 printf 'go %s/agent\n' "$_here" >"$S/cfg/agents/scene.agent"
@@ -298,7 +307,9 @@ _agent_fits() {
 _still() {   # FILE COLS ROWS
   _switch api
   _frame "$2" "$3"
-  _agent_fits || { echo "build: the agent pane is under 80x24" >&2
+  # Polled: the bottom pane's height is restored by a resize hook, after
+  # the client already reports its new size.
+  _until 50 "the agent pane stayed under 80x24" _agent_fits || {
     _run tmux -S "$_sock" list-panes -t '=api:' >&2; exit 1; }
   sleep 3
   _shot "$1" 0 "$_bar" "$_w" "$_h"
