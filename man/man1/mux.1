@@ -2784,7 +2784,20 @@ types it in mid\-turn instead.
 lists what is waiting (id, session, window, sender, bytes, age), and
 .B mux agent queue \-\-drop " " \fIID\fR
 cancels one, so an instruction overtaken by events need not arrive after
-them. The queue lives in the runtime directory and dies with its pane.
+them.
+.B mux agent queue \-\-id " " \fIID\fR
+says what became of one:
+.B state
+is
+.BR queued ,
+.B delivered
+or
+.BR dropped ,
+and
+.B at
+the epoch it settled (null while queued); an id mux has no fate for is
+.BR no\-such\-name .
+The queue lives in the runtime directory and dies with its pane.
 .IP
 A DRAFT IS SET ASIDE, never merged. A paste lands where the cursor is, so a
 message sent while the human was typing used to be appended to the draft and
@@ -3005,7 +3018,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 14" ,
+.BR "agent contract 15" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP

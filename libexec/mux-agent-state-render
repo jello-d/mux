@@ -278,7 +278,7 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
       case ${_qp##*/} in ''|*[!0-9]*) continue ;; esac
       case "$live" in *" %${_qp##*/} "*) continue ;; esac
       rm -f "${_qp:?}"/* "$_qp/.seq" "$_qp/.new" "$_qp/.sending" \
-        "$_qp.lock/at" 2>/dev/null || true
+        "$_qp/.done" "$_qp.lock/at" 2>/dev/null || true
       rmdir "$_qp" "$_qp.lock" 2>/dev/null || true
     done
   fi

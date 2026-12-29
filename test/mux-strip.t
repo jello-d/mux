@@ -604,6 +604,19 @@ render delta 400 >/dev/null
 # ... and a LIVE pane's file is untouched.
 [ -f "$T/run/mux/agent-state/global/1" ] || fail "pruned a live pane's state"
 
+# A QUEUE DIES WITH ITS PANE, every file in it: the messages, the counter,
+# and the record of what became of them (`.done`, mux agent queue --id).
+# One left behind keeps the directory, and nothing would ever collect it.
+_qr=$T/run/mux/send-queue/global
+mkdir -p "$_qr/9" "$_qr/1"
+for _qx in 3 .seq .done; do
+  : >"$_qr/9/$_qx"; : >"$_qr/1/$_qx"
+done
+render delta 400 >/dev/null
+[ ! -e "$_qr/9" ] \
+  || fail "a dead pane's queue survived: [$(ls -A "$_qr/9" | tr '\n' ' ')]"
+[ -f "$_qr/1/.done" ] || fail "pruned a live pane's queue"
+
 # --- the render KEEPS NO SCRATCH, and that is a bug fix -------------------
 # It has to measure the strip's WIDTH before drawing it, so the records exist
 # before the output does. Two earlier shapes both failed:

@@ -480,10 +480,35 @@ _queue_drop() {
     "no queued message $_qdrop in partition ${_rp:-global}"
   mux_dlv_lock "$_qd" || _out refused 1 "the queue for %${_qdrop%-*} is busy"
   rm -f "$_qf"
+  mux_dlv_done "$_qd" "${_qdrop#*-}" dropped
   mux_dlv_unlock "$_qd"
   mux_log send "queued $_qdrop dropped (${_rp:-global})"
   printf '{"status":"ok","partition":%s,"dropped":%s}\n' \
     "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_qdrop")"
+  exit "$MUX_EC_OK"
+}
+
+# _queue_fate: what became of one message, by the id `send` answered:
+# still `queued` (in flight counts), `delivered` or `dropped`, with `at` the
+# epoch it settled (null while queued). A READ, so it may look across a
+# partition like `queue` does. An id mux has no fate for is no-such-name:
+# never issued here, its pane gone, or settled too long ago to remember.
+_queue_fate() {
+  case $_qid in
+    *[!0-9-]*|-*|*-|*-*-*) _qid= ;;
+    *-*) ;;
+    *) _qid= ;;
+  esac
+  [ -n "$_qid" ] \
+    || _out usage 2 "--id wants an ID like 12-3, as mux agent send answered"
+  _qft=$(mux_dlv_fate "$_qroot/${_qid%-*}" "${_qid#*-}")
+  [ -n "$_qft" ] || _out no-such-name 3 \
+    "mux knows no fate for message $_qid in partition ${_rp:-global}"
+  _qat=null
+  [ "${_qft% *}" = "$_qft" ] || _qat=$(mux_json_num "${_qft#* }")
+  printf '{"status":"ok","partition":%s,"id":%s,"state":%s,"at":%s}\n' \
+    "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_qid")" \
+    "$(mux_json_str "${_qft%% *}")" "$_qat"
   exit "$MUX_EC_OK"
 }
 
@@ -938,7 +963,8 @@ if [ "$_verb" = queue ]; then
   #
   #   mux agent queue [SESSION] [--partition NAME]     list
   #   mux agent queue --drop ID [--partition NAME]     cancel one
-  _qpart= _qsess= _qdrop=
+  #   mux agent queue --id ID [--partition NAME]       what became of one
+  _qpart= _qsess= _qdrop= _qid=
   while [ $# -gt 0 ]; do
     case $1 in
       --partition) shift
@@ -949,6 +975,10 @@ if [ "$_verb" = queue ]; then
           _qdrop=${1:-}
           [ -n "$_qdrop" ] || _out usage 2 "--drop needs an ID"
           shift ;;
+      --id) shift
+          _qid=${1:-}
+          [ -n "$_qid" ] || _out usage 2 "--id needs an ID"
+          shift ;;
       -*) _out usage 2 "unknown option: $1" ;;
       *)  [ -z "$_qsess" ] || _out usage 2 "queue takes one SESSION"
           _qsess=$1; shift ;;
@@ -956,6 +986,8 @@ if [ "$_verb" = queue ]; then
   done
   [ -z "$_qdrop" ] || [ -z "$_qsess" ] \
     || _out usage 2 "usage: mux agent queue --drop ID"
+  [ -z "$_qid" ] || { [ -z "$_qsess" ] && [ -z "$_qdrop" ]; } \
+    || _out usage 2 "usage: mux agent queue --id ID"
   _rp=$_qpart
   if [ -z "$_rp" ] && [ -r "$_lib/mux-context_lib" ]; then
     . "$_lib/mux-context_lib"
@@ -964,6 +996,7 @@ if [ "$_verb" = queue ]; then
   [ -z "$_qsess" ] || _resolve "$_qsess" "$_rp"
   _qroot=$(mux_agent_queue_root "${_rp:-global}")
   [ -z "$_qdrop" ] || _queue_drop
+  [ -z "$_qid" ] || _queue_fate
   _queue_list
 fi
 

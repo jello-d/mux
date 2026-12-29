@@ -186,6 +186,32 @@ eq q-only-one "$(grep -c -- '^--$' "$TX/submitted" || true)" 1
 eq q-draft-back "$(box)" 'typing at the bell'
 [ ! -e "$QD/1" ] || fail "the delivered message is still queued"
 [ -e "$QD/2" ] || fail "the second message was lost"
+# Each has a FATE a sender can ask for (mux agent queue --id).
+case $(mux_dlv_fate "$QD" 1) in
+  'delivered '[0-9]*) ;;
+  *) fail "the delivered message's fate: [$(mux_dlv_fate "$QD" 1)]" ;;
+esac
+eq q-fate-waiting "$(mux_dlv_fate "$QD" 2)" queued
+eq q-fate-never "$(mux_dlv_fate "$QD" 9)" ''
+# In flight (renamed to .sending) is still queued, but an id past the
+# counter was never issued, in flight or not.
+mv "$QD/2" "$QD/.sending"
+eq q-fate-flight "$(mux_dlv_fate "$QD" 2)" queued
+eq q-fate-unissued "$(mux_dlv_fate "$QD" 9)" ''
+mv "$QD/.sending" "$QD/2"
+# The record is capped: the oldest fates go, the newest stay.
+cp "$QD/.done" "$T/done.keep"
+_i=0
+while [ "$_i" -lt "$MUX_DLV_DONE_KEEP" ]; do
+  _i=$((_i + 1)); printf '%s dropped 5\n' "$((_i + 100))"
+done >>"$QD/.done"
+mux_dlv_done "$QD" 999 dropped
+eq q-fate-capped "$(wc -l <"$QD/.done" | tr -d ' ')" "$MUX_DLV_DONE_KEEP"
+eq q-fate-aged-out "$(mux_dlv_fate "$QD" 1)" ''
+case $(mux_dlv_fate "$QD" 999) in
+  'dropped '[0-9]*) ;; *) fail "the newest fate was not kept" ;;
+esac
+cp "$T/done.keep" "$QD/.done"
 # The send left its mark, and the turn it started claims it.
 [ -f "$REC.sent" ] || fail "no .sent mark after a delivery"
 TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \

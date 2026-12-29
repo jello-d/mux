@@ -85,6 +85,7 @@ _agent=$(mux_dlv_agent "$_ns" "$_pane")
 
 if mux_dlv_send "$_ns" "$_pane" "$_agent" "$_text"; then
   rm -f "$_sf"
+  mux_dlv_done "$_qd" "$_seq" delivered
   mux_dlv_mark "$_ns" "$_pane" "${_from:--}"
   _stash=
   [ "$MUX_DLV_STASHED" -eq 0 ] || _stash=", draft set aside"

@@ -805,10 +805,28 @@ eq ql-session "$(jq 'd["queued"][0]["session"]')" bravo
 eq ql-pane "$(jq 'd["queued"][0]["pane"]')" %2
 run queue alpha
 eq ql-other "$(jq 'len(d["queued"])')" 0
+# --id: what became of one message, by the id send answered.
+run queue --id "$_qid"
+eq qi-rc "$RC" 0
+eq qi-state "$(jq 'd["state"]')" queued
+eq qi-at "$(jq 'd["at"]')" None
+eq qi-id "$(jq 'd["id"]')" "$_qid"
 run queue --drop "$_qid"
 eq qd-rc "$RC" 0
 eq qd-dropped "$(jq 'd["dropped"]')" "$_qid"
 [ ! -e "$_qf" ] || fail "--drop left the entry: $_qf"
+run queue --id "$_qid"
+eq qi-dropped "$(jq 'd["state"]')" dropped
+case $(jq 'd["at"]') in
+  [0-9]*) ;; *) fail "a dropped message has no settle time: $OUT" ;;
+esac
+run queue --id 2-999
+eq qi-unknown-rc "$RC" 3
+eq qi-unknown "$(jq 'd["status"]')" no-such-name
+run queue --id junk
+eq qi-junk-rc "$RC" 2
+run queue bravo --id "$_qid"
+eq qi-with-session-rc "$RC" 2
 run queue --drop 2-999
 eq qd-unknown-rc "$RC" 3
 run queue --drop junk

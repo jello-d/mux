@@ -6807,3 +6807,59 @@ t mux-strip
 -         if (nw[x] > ((x in haspin) ? np[x] : 1)) un = 1
 +         if (nw[x] > ((x in haspin) ? np[x] : 0)) un = 1
 m an unpinned window held no slot
+
+= queue-prune-keeps-the-fates
+f libexec/mux-agent-state-render
+t mux-strip
+-         "$_qp/.done" "$_qp.lock/at" 2>/dev/null || true
++         "$_qp.lock/at" 2>/dev/null || true
+m a dead pane's queue survived
+
+= fate-never-recorded-on-delivery
+f libexec/mux-agent-flush
+t mux-agent-deliver
+-   mux_dlv_done "$_qd" "$_seq" delivered
++   :
+m the delivered message's fate
+
+= fate-never-recorded-on-drop
+f libexec/mux-agent
+t mux-agent
+-   mux_dlv_done "$_qd" "${_qdrop#*-}" dropped
++   :
+m qi-dropped
+
+= fate-forgets-in-flight
+f lib/mux-deliver_lib
+t mux-agent-deliver
+-   [ ! -f "$1/.sending" ] || [ "$2" -gt "$_dfs" ] || printf 'queued'
++   :
+m q-fate-flight
+
+= fate-in-flight-claims-unissued
+f lib/mux-deliver_lib
+t mux-agent-deliver
+-   [ ! -f "$1/.sending" ] || [ "$2" -gt "$_dfs" ] || printf 'queued'
++   [ ! -f "$1/.sending" ] || printf 'queued'
+m q-fate-unissued
+
+= fate-uncapped
+f lib/mux-deliver_lib
+t mux-agent-deliver
+-   { { tail -n "$((MUX_DLV_DONE_KEEP - 1))" "$1/.done" 2>/dev/null || true
++   { { cat "$1/.done" 2>/dev/null || true
+m q-fate-capped
+
+= fate-at-always-null
+f libexec/mux-agent
+t mux-agent
+-   [ "${_qft% *}" = "$_qft" ] || _qat=$(mux_json_num "${_qft#* }")
++   :
+m a dropped message has no settle time
+
+= fate-id-with-session
+f libexec/mux-agent
+t mux-agent
+-   [ -z "$_qid" ] || { [ -z "$_qsess" ] && [ -z "$_qdrop" ]; } \
++   true || { [ -z "$_qsess" ] && [ -z "$_qdrop" ]; } \
+m qi-with-session-rc

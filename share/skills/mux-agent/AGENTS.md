@@ -262,6 +262,19 @@ Each entry has `id`, `session`, `window`, `from`, `bytes` and `age`
 (seconds). Drop yours when events overtake it, so a stale instruction does
 not arrive after the fact. A queue dies with its pane.
 
+To learn whether one went in, ask by its id (agent contract 15):
+
+```sh
+mux agent queue --id 12-3
+{"status":"ok","partition":"global","id":"12-3","state":"delivered",
+ "at":1798503511}
+```
+
+`state` is `queued` (in flight counts), `delivered` (typed in at a turn end)
+or `dropped`; `at` is the epoch it settled, null while queued. An id mux has
+no fate for answers `no-such-name`: never issued, its pane gone, or settled
+long ago.
+
 ## Stopping a peer's turn
 
 ```sh

@@ -253,3 +253,40 @@ mux_dlv_mark() {   # <sock> <pane> <from>
     || rm -f "$_dmd/${2#%}.sent.$$" 2>/dev/null || true
   return 0
 }
+
+# THE FATE OF A QUEUED MESSAGE, so a sender can ask later whether its id went
+# in. `.done` in the pane's queue dir holds one line per settled message,
+# `SEQ delivered|dropped EPOCH`, the newest MUX_DLV_DONE_KEEP kept; it is
+# written under the queue's lock, and dies with the queue (the render's
+# prune). A message in flight has been renamed to `.sending` and is still
+# QUEUED: it either goes in or is renamed back.
+MUX_DLV_DONE_KEEP=200
+
+# mux_dlv_done QDIR SEQ STATE -> record SEQ's fate. Best effort: a failed
+# write loses an answer to a later question, never the message.
+mux_dlv_done() {   # <qdir> <seq> <delivered|dropped>
+  { { tail -n "$((MUX_DLV_DONE_KEEP - 1))" "$1/.done" 2>/dev/null || true
+      printf '%s %s %s\n' "$2" "$3" "$(date +%s)"; } >"$1/.done.$$" \
+    && mv -f "$1/.done.$$" "$1/.done"; } 2>/dev/null \
+    || rm -f "$1/.done.$$" 2>/dev/null || true
+  return 0
+}
+
+# mux_dlv_fate QDIR SEQ -> prints `queued`, `delivered EPOCH` or
+# `dropped EPOCH`; nothing when mux knows no such message (never queued
+# here, or settled so long ago its line was dropped).
+mux_dlv_fate() {   # <qdir> <seq>
+  if [ -f "$1/$2" ]; then printf 'queued'; return 0; fi
+  _dfl=
+  [ -r "$1/.done" ] && _dfl=$(awk -v s="$2" '$1 == s { l = $2 " " $3 }
+    END { if (l != "") print l }' "$1/.done")
+  if [ -n "$_dfl" ]; then printf '%s' "$_dfl"; return 0; fi
+  # Not settled and not waiting: the one in flight, if any. Only the
+  # oldest is ever in flight, and every older one is settled above; an id
+  # past the counter was never issued.
+  _dfs=0
+  read -r _dfs 2>/dev/null <"$1/.seq" || true
+  case $_dfs in ''|*[!0-9]*) _dfs=0 ;; esac
+  [ ! -f "$1/.sending" ] || [ "$2" -gt "$_dfs" ] || printf 'queued'
+  return 0
+}
