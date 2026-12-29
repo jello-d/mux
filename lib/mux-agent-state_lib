@@ -49,12 +49,20 @@ MUX_PGLYPH_WORKING='↻' ; MUX_PGLYPH_IDLE='✓' ; MUX_PGLYPH_FAILED='✗'
 # tray), so one rule decides it. `agent` (its supervisor's) and `passive`
 # (nobody's) are AWAY from the human: their records never speak for the
 # session.
-MUX_ATTN_FMT='#{@mux-attention}'
-MUX_ATTN_AWAY_RE='^(agent|passive)$'
+#
+# A COORDINATOR SESSION (`@mux-coordinator`, a session option holding one
+# window id, set by `mux agent coordinate`) is one where only that window
+# may call the human: every pane in any OTHER window reads passive, whatever
+# its own class. It reads `passive@ID`, naming the coordinator, so the
+# render can see when that window is gone and clear the option: a killed
+# coordinator must not leave its whole session silent.
+MUX_ATTN_CO='#{&&:#{@mux-coordinator},#{!=:#{@mux-coordinator},#{window_id}}}'
+MUX_ATTN_FMT="#{?$MUX_ATTN_CO,passive@#{@mux-coordinator},#{@mux-attention}}"
+MUX_ATTN_AWAY_RE='^(agent$|passive)'
 # mux_attn_away WORD -> 0 when that attention keeps a pane off human surfaces.
 mux_attn_away() {
   case ${1:-} in
-    agent|passive) return 0 ;;
+    agent|passive|passive@*) return 0 ;;
   esac
   return 1
 }

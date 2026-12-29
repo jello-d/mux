@@ -82,7 +82,7 @@ _usage() {
   # and the guard that the status WORD is honoured is worth keeping killable.
   # Same move as the `untrusted` reason in mux-latch, for the same reason.
   _uv='status|stream|self|presence|peers|read|wait|send|open|ensure'
-  _uv="$_uv|class|interrupt|queue|pin|state"
+  _uv="$_uv|class|interrupt|queue|pin|state|coordinate"
   _out usage 2 "usage: mux agent <$_uv> ..."
 }
 
@@ -92,7 +92,7 @@ shift
 
 case $_verb in
   status|stream|self|presence|peers|read|wait|send|open|ensure|class) ;;
-  interrupt|queue|pin|state) ;;
+  interrupt|queue|pin|state|coordinate) ;;
   *) _out usage 2 "unknown agent verb: $_verb" ;;
 esac
 
@@ -271,7 +271,7 @@ WSEOF
 }
 
 case $_verb in
-  read|wait|send|class|stream|interrupt|queue|pin|state)
+  read|wait|send|class|stream|interrupt|queue|pin|state|coordinate)
     . "$_lib/mux-paths_lib"
     . "$_lib/mux-agent-state_lib" ;;
 esac
@@ -1478,7 +1478,8 @@ if [ "$_verb" = state ]; then
   # window's own tab and NOWHERE else: no strip chip, banner, tray or
   # next-blocked, because a passive window owes nobody an answer.
   #
-  # ONLY A PASSIVE WINDOW (a pane in it has attention `passive`): a window
+  # ONLY A PASSIVE WINDOW (a pane in it reads `passive`, its own class or a
+  # coordinator session's worker, `passive@ID`): a window
   # whose attention is the human's speaks through its records, and letting
   # a caller paint it would be a second, forgeable voice for the same pane.
   _stsess= _stwin= _stpart= _stval=
@@ -1517,7 +1518,7 @@ if [ "$_verb" = state ]; then
   fi
   _window_match "$_stsess" "$_stwin"
   case $_wmattn in
-    *' passive '*) ;;
+    *' passive'*) ;;
     *) printf '{"status":%s,"reason":%s,"override":%s,"message":%s}\n' \
          "$(mux_json_str refused)" \
          "$(mux_json_str not-passive)" \
@@ -1540,6 +1541,89 @@ if [ "$_verb" = state ]; then
     "$(mux_json_str "$_wmid")"
   _stj=null; [ "$_stval" = none ] || _stj=$(mux_json_str "$_stval")
   printf '"name":%s,"state":%s}\n' "$(mux_json_str "$_wmname")" "$_stj"
+  exit "$MUX_EC_OK"
+fi
+
+if [ "$_verb" = coordinate ]; then
+  # --- coordinate ----------------------------------------------------
+  # MAKE A SESSION A COORDINATOR SESSION: ONE window (typically its pinned
+  # main, an interactive agent driving workers) may call the human; every
+  # pane in any other window reads passive, whatever its class (see
+  # MUX_ATTN_FMT). Stored as the session option @mux-coordinator, a window
+  # id. `--off` clears it.
+  #
+  # SETTING IT MOVES THE OTHER WINDOWS AWAY FROM THE HUMAN, which is the
+  # one direction only a human may take (the rule `class` keeps): so it
+  # needs a terminal AND --yes, and is audited. Clearing it moves them back
+  # and is always allowed.
+  _cosess= _cowin= _copart= _cooff= _coyes=
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --partition) _copart=${2:-}; shift 2 || _usage ;;
+      --window)    _cowin=${2:-}; shift 2 || _usage ;;
+      --off)       _cooff=1; shift ;;
+      --yes)       _coyes=1; shift ;;
+      -*) _out usage 2 "unknown option: $1" ;;
+      *)  [ -z "$_cosess" ] || _out usage 2 "one session, not two: $1"
+          _cosess=$1; shift ;;
+    esac
+  done
+  _cou="usage: mux agent coordinate SESSION --window NAME|@ID [--yes]"
+  _cou="$_cou | --off [--partition P]"
+  [ -n "$_cosess" ] || _out usage 2 "$_cou"
+  if [ -n "$_cooff" ]; then
+    [ -z "$_cowin" ] || _out usage 2 "$_cou"
+  else
+    [ -n "$_cowin" ] || _out usage 2 "$_cou"
+  fi
+
+  _rp=$_copart
+  [ ! -r "$_lib/mux-context_lib" ] || . "$_lib/mux-context_lib"
+  [ -n "$_rp" ] || _rp=$(mux_ctx_mine)
+  if [ -r "$_lib/mux-context_lib" ]; then
+    mux_ctx_crossing "${_rp:-global}" 'declare a coordinator across' || {
+      printf '{"status":%s,"reason":%s,"override":%s,"message":%s}\n' \
+        "$(mux_json_str refused)" \
+        "$(mux_json_str cross-partition)" \
+        "$(mux_json_str none)" \
+        "$(mux_json_str "refusing to touch $_cosess: $MUX_CTX_CROSS")"
+      exit "$MUX_EC_FAIL"
+    }
+  fi
+
+  if [ -n "$_cooff" ]; then
+    _cou="no session $_cosess in partition ${_rp:-global}"
+    _tx has-session -t "=$_cosess" 2>/dev/null \
+      || _out no-such-name 3 "$_cou"
+    _tx set-option -u -t "=$_cosess:" @mux-coordinator 2>/dev/null \
+      || _out refused 1 "could not clear the coordinator of $_cosess"
+    mux_log agent "$_cosess coordinator cleared via coordinate"
+    printf '{"status":%s,"partition":%s,"session":%s,' \
+      "$(mux_json_str ok)" "$(mux_json_str "${_rp:-global}")" \
+      "$(mux_json_str "$_cosess")"
+    printf '"coordinator":null,"name":null}\n'
+    exit "$MUX_EC_OK"
+  fi
+
+  _window_match "$_cosess" "$_cowin"
+  if [ ! -t 0 ] || [ -z "$_coyes" ]; then
+    printf '{"status":%s,"reason":%s,"override":%s,"message":%s}\n' \
+      "$(mux_json_str refused)" \
+      "$(mux_json_str relax)" \
+      "$(mux_json_str 'a human at a terminal with --yes')" \
+      "$(mux_json_str "a coordinator makes every other window of \
+$_cosess passive, AWAY from the human, which only a human may do")"
+    exit "$MUX_EC_FAIL"
+  fi
+  _tx set-option -t "=$_cosess:" @mux-coordinator "$_wmid" 2>/dev/null \
+    || _out refused 1 "could not make $_wmid the coordinator of $_cosess"
+  mux_audit agent "$_cosess coordinator $_wmid ($_wmname) via coordinate"
+
+  printf '{"status":%s,"partition":%s,"session":%s,' \
+    "$(mux_json_str ok)" "$(mux_json_str "${_rp:-global}")" \
+    "$(mux_json_str "$_cosess")"
+  printf '"coordinator":%s,"name":%s}\n' "$(mux_json_str "$_wmid")" \
+    "$(mux_json_str "$_wmname")"
   exit "$MUX_EC_OK"
 fi
 

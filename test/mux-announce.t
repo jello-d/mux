@@ -142,6 +142,10 @@ FAKE_ALWAYS= FAKE_ATTN=
 FAKE_VIS=0 FAKE_ATTN=passive
 [ -z "$(ann 'global working api' 'global blocked api')" ] \
   || fail "a passive pane rang the human"
+# ... and a coordinator session's worker (passive@ the coordinator's id).
+FAKE_ATTN=passive@@3
+[ -z "$(ann 'global working api' 'global blocked api')" ] \
+  || fail "a coordinator's worker rang the human"
 FAKE_ATTN=
 
 # `hybrid` MEANS BOTH, so it announces: a pane the human may also be asked

@@ -6874,7 +6874,7 @@ m a blocked passive worker painted its session
 = passive-tab-in-emoji
 f libexec/mux-agent-state-render
 t mux-strip
--         if ($3 == "passive") {
+-         if ($3 ~ /^passive/) {
 +         if (0) {
 m passive tab: no
 
@@ -6916,15 +6916,15 @@ m away-agent
 = away-rule-forgets-passive
 f lib/mux-agent-state_lib
 t mux-agent-summary
-- MUX_ATTN_AWAY_RE='^(agent|passive)$'
-+ MUX_ATTN_AWAY_RE='^(agent)$'
+- MUX_ATTN_AWAY_RE='^(agent$|passive)'
++ MUX_ATTN_AWAY_RE='^(agent$)'
 m away-passive
 
 = banner-rings-for-passive
 f lib/mux-agent-state_lib
 t mux-announce
--     agent|passive) return 0 ;;
-+     agent) return 0 ;;
+-     agent|passive|passive@*) return 0 ;;
++     agent|passive@*) return 0 ;;
 m a passive pane rang the human
 
 = next-blocked-offers-passive
@@ -6958,7 +6958,7 @@ m control passive was accepted
 = state-paints-any-window
 f libexec/mux-agent
 t mux-agent
--     *' passive '*) ;;
+-     *' passive'*) ;;
 +     *) ;;
 m st-notpassive-rc
 
@@ -6982,3 +6982,80 @@ t mux-save
 -       agent|hybrid|passive) printf 'attention %s\n' "$_pn" ;;
 +       agent|hybrid) printf 'attention %s\n' "$_pn" ;;
 m 'attention passive' was dropped
+
+= coordinator-workers-keep-their-class
+f lib/mux-agent-state_lib
+t mux-strip
+- MUX_ATTN_FMT="#{?$MUX_ATTN_CO,passive@#{@mux-coordinator},#{@mux-attention}}"
++ MUX_ATTN_FMT="#{?$MUX_ATTN_CO,#{@mux-attention},#{@mux-attention}}"
+m attention format: no [co:w1=passive@
+
+= coordinator-silences-itself
+f lib/mux-agent-state_lib
+t mux-strip
+- MUX_ATTN_CO='#{&&:#{@mux-coordinator},#{!=:#{@mux-coordinator},#{window_id}}}'
++ MUX_ATTN_CO='#{@mux-coordinator}'
+m attention format: no [co:main=agent]
+
+= away-rule-misses-coordinator-workers
+f lib/mux-agent-state_lib
+t mux-agent-summary
+- MUX_ATTN_AWAY_RE='^(agent$|passive)'
++ MUX_ATTN_AWAY_RE='^(agent|passive)$'
+m away-passive@@7
+
+= banner-rings-for-coordinator-workers
+f lib/mux-agent-state_lib
+t mux-announce
+-     agent|passive|passive@*) return 0 ;;
++     agent|passive) return 0 ;;
+m a coordinator's worker rang the human
+
+= dead-coordinator-kept
+f libexec/mux-agent-state-render
+t mux-strip
+-   tmux set-option -u -t "=$_sc:" @mux-coordinator 2>/dev/null || true
++   :
+m a dead coordinator was not cleared
+
+= live-coordinator-cleared
+f libexec/mux-agent-state-render
+t mux-strip
+-   END { for (s in co) if (!((s SUBSEP co[s]) in has)) print s }')
++   END { for (s in co) print s }')
+m a live coordinator was cleared
+
+= coordinator-worker-tab-in-emoji
+f libexec/mux-agent-state-render
+t mux-strip
+-         if ($3 ~ /^passive/) {
++         if ($3 == "passive") {
+m coordinator's worker tab: no passive mark
+
+= state-refuses-coordinator-workers
+f libexec/mux-agent
+t mux-agent
+-     *' passive'*) ;;
++     *' passive '*) ;;
+m st-co-worker-rc
+
+= coordinate-yes-without-a-terminal
+f libexec/mux-agent
+t mux-agent
+-   if [ ! -t 0 ] || [ -z "$_coyes" ]; then
++   if [ -z "$_coyes" ]; then
+m co-notty-[--yes]-rc
+
+= coordinate-without-yes
+f libexec/mux-agent
+t mux-agent
+-   if [ ! -t 0 ] || [ -z "$_coyes" ]; then
++   if [ ! -t 0 ]; then
+m a terminal alone set a coordinator
+
+= coordinate-off-takes-a-window
+f libexec/mux-agent
+t mux-agent
+-     [ -z "$_cowin" ] || _out usage 2 "$_cou"
++     :
+m co-off-window-rc

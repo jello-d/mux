@@ -183,6 +183,22 @@ $(printf '%s\n' "$_panes" \
 _notours=$(printf '%s\n' "$_panes" \
   | awk -F'\t' -v away="$MUX_ATTN_AWAY_RE" '$3 ~ away { print $1 }' \
   | tr '\n' ' ')
+# A COORDINATOR WHOSE WINDOW IS GONE is cleared, here because this runs on
+# a timer and already holds every window: a pane reading `passive@ID` names
+# its session's coordinator, and when no window of that session has that id,
+# every remaining window would stay passive and the session silent. Failing
+# toward the human means dropping the option, so the session's windows are
+# owed to the human again from the next redraw. Written only when stale.
+_stale_co=$(printf '%s\n' "$_panes" | awk -F'\t' 'NF >= 10 {
+    has[$10 SUBSEP $8] = 1
+    if ($3 ~ /^passive@/) co[$10] = substr($3, 9) }
+  END { for (s in co) if (!((s SUBSEP co[s]) in has)) print s }')
+while IFS= read -r _sc; do
+  [ -n "$_sc" ] || continue
+  tmux set-option -u -t "=$_sc:" @mux-coordinator 2>/dev/null || true
+done <<EOF
+$_stale_co
+EOF
 # _has_agent_pane SESSION -> did mux build an agent pane in it?
 _has_agent_pane() {
   case $_agented in
@@ -339,7 +355,7 @@ _rank_windows() {
       if ($2 != "" && $3 !~ away) agp[w] = 1
       if ($1 in st) { has[w] = 1
         if (ep[$1] > key[w]) key[w] = ep[$1]
-        if ($3 == "passive") {
+        if ($3 ~ /^passive/) {
           # PASSIVE: its own tab, in the passive marks, never blocked (it
           # owes nobody an answer); any live turn reads as working.
           p = (st[$1] == "idle") ? 1 : 2; if (p > pr[w]) pr[w] = p }

@@ -1251,6 +1251,35 @@ grep -q -- "@63 @mux-wglyph $MUX_PGLYPH_IDLE" "$RANKLOG" || fail "an idle \
 passive window: no [$MUX_PGLYPH_IDLE] in [$(cat "$RANKLOG")]"
 grep -v '^%6[0-4]' "$PANES" >"$PANES.n"; mv -f "$PANES.n" "$PANES"
 rm -f "$_ad/60" "$_ad/62" "$_ad/63"
+# A COORDINATOR SESSION: its workers read `passive@ID` (MUX_ATTN_FMT names
+# the coordinator), and are passive like any other: the blocked worker in
+# window 1 neither paints the chip nor draws an emoji.
+printf 'rank\ncoord\n' >"$SESSIONS"
+{ printf '%%70\t1\t\t0\t\t0:main\tmain\t@70\t\tcoord\n'
+  printf '%%71\t1\tpassive@@70\t1\t\t1:w1\tw1\t@71\t\tcoord\n'
+} >>"$PANES"
+agent_rec "$_ad/70" idle %70 900 coord
+agent_rec "$_ad/71" blocked %71 950 coord
+: >"$RANKLOG"; : >"$SETLOG"
+_o=$(vis "$(rw coord 300 8/8/ 0)")
+case $_o in
+  *"$GI coord"*) ;;
+  *) fail "a coordinator session's blocked worker painted it: [$_o]" ;;
+esac
+grep -q -- "@71 @mux-wglyph $MUX_PGLYPH_WORKING" "$RANKLOG" || fail "a \
+coordinator's worker tab: no passive mark in [$(cat "$RANKLOG")]"
+grep -q 'mux-coordinator' "$SETLOG" && fail "a live coordinator was \
+cleared: [$(cat "$SETLOG")]"
+# ITS WINDOW GONE (the workers name @79, which the session no longer has),
+# the option is cleared, so the session is owed to the human again.
+sed 's|passive@@70|passive@@79|' "$PANES" >"$PANES.n"
+mv -f "$PANES.n" "$PANES"
+: >"$SETLOG"
+rw coord 300 8/8/ 0 >/dev/null
+grep -q -- '-u -t =coord: @mux-coordinator' "$SETLOG" || fail "a dead \
+coordinator was not cleared: [$(cat "$SETLOG")]"
+grep -v '^%7[01]' "$PANES" >"$PANES.n"; mv -f "$PANES.n" "$PANES"
+rm -f "$_ad/70" "$_ad/71"
 printf 'rank\n' >"$SESSIONS"
 # AN EXPLICIT PIN takes the place of the first window: window 2 pinned, so
 # window 0 ranks and window 2 loses its rank.
@@ -1263,5 +1292,31 @@ grep -q -- '-wu -t @42 @mux-rank' "$RANKLOG" \
   || fail "an explicit pin did not free the first window to rank: [$(cat \
 "$RANKLOG")]"
 rm -f "$_ad"/*
+
+# --- THE ATTENTION FORMAT, on a real tmux -----------------------------------
+# Every surface above is fed field values by a stub, so the FORMAT that
+# produces them is held here, against the server: a coordinator window keeps
+# its own class, every other window of that session reads passive@ID, and
+# another session is untouched.
+. "$HERE/lib/mux-agent-state_lib"
+_realtmux=$(PATH=$(printf '%s' "$PATH" | sed "s|$T/bin:||") command -v tmux)
+_so=$(tmux_fresh_socket muxattn)
+_rt() { "$_realtmux" -L "$_so" -f /dev/null "$@"; }
+_rt new-session -d -s co -n main 'sleep 60'
+_rt new-window -d -t co: -n w1 'sleep 60'
+_rt new-session -d -s plain -n main 'sleep 60'
+_rt new-window -d -t plain: -n p1 'sleep 60'
+_cw=$(_rt display -p -t co:main '#{window_id}')
+_rt set-option -t co: @mux-coordinator "$_cw"
+_rt set-option -p -t co:main @mux-attention agent
+_rt set-option -p -t co:w1 @mux-attention human
+_rt set-option -p -t plain:p1 @mux-attention passive
+_af=$(_rt list-panes -a -F "#{session_name}:#{window_name}=$MUX_ATTN_FMT")
+tmux_drop_socket "$_so"
+for _want in co:main=agent "co:w1=passive@$_cw" plain:main= \
+    plain:p1=passive; do
+  printf '%s\n' "$_af" | grep -qx -- "$_want" || fail "attention format: \
+no [$_want] in [$(printf '%s' "$_af" | tr '\n' ' ')]"
+done
 
 pass

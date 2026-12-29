@@ -124,12 +124,14 @@ case "$*" in
 # the live server instead of from a record's window field, which is a
 # recyclable INDEX. The -s arm comes first, since both match *list-panes*.
 # The window matcher (pin, state) asks id, EFFECTIVE attention, name;
-# PASSIVE lists the window ids whose pane is passive.
+# PASSIVE lists the window ids whose pane is passive; COWIN is a coordinator
+# window, making every OTHER window of the session read passive@COWIN.
 *list-panes*-s*'@mux-attention'*)
   _j=$*; _ss=${_j##*-t =}; _ss=${_ss%% *}
   awk -F'\t' -v s="$_ss" -v k="$_sock" -v pa=" ${PASSIVE:-} " \
-    '$1 == s && $5 == k {
+    -v co="${COWIN:-}" '$1 == s && $5 == k {
        a = index(pa, " " $2 " ") ? "passive" : ""
+       if (co != "" && $2 != co) a = "passive@" co
        print $2 "\t" a "\t" $3 }' "${PANESFILE:-/dev/null}" ;;
 *list-panes*-s*)
   [ -z "${NOSERVER:-}" ] || exit 1
@@ -224,7 +226,7 @@ run() {   # <args...> -> stdout in $OUT, exit in $RC
     WINNAME="${WINNAME:-main}" MUX_LOG="$T/log" \
     CLASS1="${CLASS1:-}" CLASS2="${CLASS2:-}" \
     NOSERVER="${NOSERVER:-}" NOSESSION="${NOSESSION:-}" ATTN="${ATTN:-}" \
-    PASSIVE="${PASSIVE:-}" \
+    PASSIVE="${PASSIVE:-}" COWIN="${COWIN:-}" \
     NEWIDX="${NEWIDX:-3}" PANESFILE="${PANESFILE:-/dev/null}" \
     NEWWID="${NEWWID:-@3}" CLIENTSFILE="${CLIENTSFILE:-/dev/null}" \
     SESSFILE="${SESSFILE:-}" MODE="${MODE:-}" FROMID="${FROMID:-}" \
@@ -2100,6 +2102,77 @@ eq st-unknown-rc "$RC" 1
 SETFAIL=1 run state pinme --window worker idle; unset SETFAIL
 eq st-writefail-status "$(jq 'd["status"]')" refused
 unset PASSIVE
+# A COORDINATOR SESSION's workers are passive whatever their own class, so
+# their loops may say what they do; the coordinator window itself may not.
+COWIN=@20; export COWIN
+run state pinme --window worker working
+eq st-co-worker-rc "$RC" 0
+run state pinme --window main working
+eq st-co-main-reason "$(jq 'd["reason"]')" not-passive
+unset COWIN
+
+# --- coordinate: one window may call the human, the rest are passive -----
+# Setting it moves every other window AWAY from the human, so a pipe (no
+# terminal) is refused even with --yes, and nothing is written.
+cp "$T/panes.pin" "$PANESFILE"
+for _y in '' --yes; do
+  : >"$CAPLOG"
+  run coordinate pinme --window main $_y
+  eq "co-notty-[$_y]-rc" "$RC" 1
+  eq "co-notty-[$_y]-reason" "$(jq 'd["reason"]')" relax
+  eq "co-notty-[$_y]-wrote" "$(_pinlog)" ""
+done
+# Clearing it moves them back toward the human: always allowed.
+: >"$CAPLOG"
+run coordinate pinme --off
+eq co-off-rc "$RC" 0
+eq co-off-coordinator "$(jq 'd["coordinator"]')" None
+case "$(_pinlog)" in
+  *'set-option -u -t =pinme: @mux-coordinator'*) ;;
+  *) fail "coordinate --off did not clear the session option: $(_pinlog)" ;;
+esac
+run coordinate pinme
+eq co-usage-rc "$RC" 2
+run coordinate pinme --off --window main
+eq co-off-window-rc "$RC" 2
+run coordinate pinme --window nosuch --yes
+eq co-unknown-rc "$RC" 1
+NOSESSION=1 run coordinate ghost --off; unset NOSESSION
+eq co-nosession-rc "$RC" 3
+: >"$CAPLOG"
+run coordinate wsess --window main --partition work --yes
+eq co-cross-reason "$(jq 'd["reason"]')" cross-partition
+eq co-cross-wrote "$(_pinlog)" ""
+# WITH A TERMINAL AND --yes it goes through, written by window id on the
+# session, and the answer names it.
+if [ "$T_PTY" = none ]; then
+  printf 'note %s: no script(1), coordinate-allowed path unchecked\n' "$_name"
+else
+  : >"$CAPLOG"
+  t_pty "$T/pty.log" "env -u TMUX -u MUX_SHARE MUX_DIR='$MUX_DIR' \
+MUX_CACHE='$MUX_CACHE' XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' \
+PATH='$T/bin:$PATH' CAPLOG='$CAPLOG' MUX_LOG='$T/log' SESSFILE= \
+PANESFILE='$PANESFILE' \
+'$HERE/bin/mux' agent coordinate pinme --window main --yes" >/dev/null 2>&1
+  case "$(cat "$CAPLOG")" in
+    *'set-option -t =pinme: @mux-coordinator @20'*) ;;
+    *) fail "with a terminal AND --yes no coordinator was set: $(cat \
+"$CAPLOG")" ;;
+  esac
+  grep -q '"coordinator":"@20","name":"main"' "$T/pty.log" \
+    || fail "the coordinate answer did not name @20: $(cat "$T/pty.log")"
+  # A terminal ALONE is not consent: --yes is the explicit word.
+  : >"$CAPLOG"
+  t_pty "$T/pty.log" "env -u TMUX -u MUX_SHARE MUX_DIR='$MUX_DIR' \
+MUX_CACHE='$MUX_CACHE' XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' \
+PATH='$T/bin:$PATH' CAPLOG='$CAPLOG' MUX_LOG='$T/log' SESSFILE= \
+PANESFILE='$PANESFILE' \
+'$HERE/bin/mux' agent coordinate pinme --window main" >/dev/null 2>&1
+  case "$(cat "$CAPLOG")" in
+    *@mux-coordinator*) fail "a terminal alone set a coordinator: $(cat \
+"$CAPLOG")" ;;
+  esac
+fi
 cp "$T/panes.keep" "$PANESFILE"
 
 pass

@@ -1169,6 +1169,33 @@ and
 (null after
 .BR none ).
 .TP
+.B mux agent coordinate \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR \
+[\-\-yes] | \-\-off
+Make the session a COORDINATOR session: only that window (typically its
+pinned main, an agent driving workers) may call the human, and every pane in
+any other window reads
+.B passive
+(see
+.BR attention ),
+whatever its own class. Stored as the session option
+.BR @mux\-coordinator .
+Setting it moves those windows AWAY from the human, so like
+.B mux agent class
+it needs a terminal and
+.BR \-\-yes ,
+else
+.BR "reason: relax" ,
+and it is audited.
+.B \-\-off
+clears it, always allowed. If the coordinator window goes, the status bar
+clears the option, so the session is owed to the human again rather than
+silent. Answers
+.B coordinator
+(the window id, null after
+.BR \-\-off )
+and
+.BR name .
+.TP
 .B mux window [[\fIPARTITION\fB::]\fISESSION\fB:]\fINAME\fR
 Open a window in a session that already EXISTS, and switch to it. The address
 is read from the RIGHT here, which is the one place mux's grammar is: this
@@ -1228,7 +1255,9 @@ records, or as its loop declares with
 .BR "mux agent state" )
 and never on the strip, a banner, the tray or
 .BR "mux next\-blocked" ;
-it never reads blocked. It has no meaning for
+it never reads blocked. In a coordinator session (see
+.BR "mux agent coordinate" )
+every window but the coordinator is passive. It has no meaning for
 .BR control .
 Ranked with
 .BR agent ,
@@ -3062,7 +3091,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 16" ,
+.BR "agent contract 17" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP

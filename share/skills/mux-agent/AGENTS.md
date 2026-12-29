@@ -414,6 +414,28 @@ in the session but should never be called for.
 - A hooked agent in a passive window needs no `state` calls: its records
   draw its tab (any live turn as working). A declared state wins over them.
 
+## A coordinator session
+
+```sh
+mux agent coordinate api --window main --yes    # at a terminal
+mux agent coordinate api --off
+```
+
+Makes ONE window (the session's main, an agent driving its workers) the
+only one that may call the human: every pane in any other window reads
+`passive`, whatever its class, so its state shows on its own tab and never
+on the strip, banners, tray or `next-blocked`. Answers `coordinator` (the
+window id) and `name`.
+
+- SETTING IT NEEDS A HUMAN: it moves every other window away from the
+  human, so it is refused (`reason: relax`) without a terminal and
+  `--yes`, as `class` is. Run it from a command the human types, not from
+  an agent. `--off` is always allowed.
+- Workers in a coordinator session take `mux agent state` without being
+  opened `--attention passive`.
+- If the coordinator window goes, mux clears the option on the next
+  redraw: the session is owed to the human again, never left silent.
+
 ## Escalating a worker to the human
 
 ```sh

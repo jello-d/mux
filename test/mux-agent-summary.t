@@ -65,7 +65,7 @@ eq headless "$(sum)" "blocked 1"
 # THE TRAY IS A HUMAN SURFACE: a pane owed to its supervisor (`agent`) or
 # to nobody (`passive`) never colours it, the strip's rule. alpha's blocked
 # pane gone, bravo's working one is what is left.
-for _a in agent passive; do
+for _a in agent passive passive@@7; do
   PANES_ATTN=$(printf '%%1\t%s\n%%2\t\n' "$_a")
   eq "away-$_a" "$(sum)" "working 1"
 done
