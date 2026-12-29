@@ -598,17 +598,20 @@ _pinned_width() {
       w = length(t) + 1 + gw; L = length($7)
       if (on != "" && L > on + 0) w = w - (on + 1) + L
       tw = w; if (L > cut + 0) tw = w - L + cut + 1
-      if ($5 != "") { pf[$10] += w; pt[$10] += tw; haspin[$10] = 1 }
+      nw[$10]++
+      if ($5 != "") {
+        pf[$10] += w; pt[$10] += tw; haspin[$10] = 1; np[$10]++ }
       if (!($10 in lo) || $4 + 0 < lo[$10]) {
         lo[$10] = $4 + 0; zf[$10] = w; zt[$10] = tw }
       sess[$10] = 1 }
-    END { mf = 0; mt = 0
+    END { mf = 0; mt = 0; un = 0
       for (x in sess) {
         f = (x in haspin) ? pf[x] : zf[x]
         u = (x in haspin) ? pt[x] : zt[x]
+        if (nw[x] > ((x in haspin) ? np[x] : 1)) un = 1
         if (f > mf) mf = f
         if (u > mt) mt = u }
-      print mf + 0, mt + 0 }'
+      print mf + 0, mt + 0, un }'
 }
 
 # Width budget: columns status-right may fill (status-right-length), less the
@@ -628,8 +631,9 @@ budget=$((budget - 1))
 #   left    mux-style's banner and host chip ($5, #{@mux-left-w}), then the
 #           session name as status-left draws it (see @mux-sname-pad)
 #   windows the widest set of PINNED tabs in any session (a window with
-#           @mux-pin, or its FIRST window where none has it), one slot for an
-#           unpinned current window, and tmux's two scroll markers
+#           @mux-pin, or its FIRST window where none has it), and, while
+#           any session has a window beyond those, one slot for an unpinned
+#           current window and tmux's two scroll markers
 #
 # Widest across ALL sessions, not this one: sized per session the strip
 # would breathe like an accordion as you switch, moving every chip out from
@@ -641,9 +645,13 @@ if [ -n "$_cw" ] && [ -z "${MUX_STRIP_WIDTH:-}" ]; then
   _lw=${5:-0}
   case $_lw in ''|*[!0-9]*) _lw=0 ;; esac
   _pw=$(_pinned_width)
-  _pf=${_pw% *}; _pt=${_pw#* }
-  _held=$((_lw + MUX_BAR_MODE_W + _snpad + 1 + _pf + MUX_BAR_WINDOW_SLOT \
-    + 2 + 1))
+  _pf=${_pw%% *}; _pt=${_pw#* }; _un=${_pt#* }; _pt=${_pt%% *}
+  # THE SLOT AND tmux's TWO SCROLL MARKERS are held only while some session
+  # has a window outside its pinned set: with none, nothing ever draws there,
+  # and holding them left 18 columns of bar empty while the strip shed ages.
+  _slot=$MUX_BAR_WINDOW_SLOT; _tslot=$MUX_BAR_TIGHT_SLOT; _scm=2
+  [ "$_un" = 1 ] || { _slot=0; _tslot=0; _scm=0; }
+  _held=$((_lw + MUX_BAR_MODE_W + _snpad + 1 + _pf + _slot + _scm + 1))
   # TIGHT MODE IS DECIDED BY THE NARROWEST ATTACHED CLIENT, not this one.
   # Its cuts are tmux options and every client draws them, so per-client
   # decisions fought: measured, a 60- and a 140-column client toggled the
@@ -688,8 +696,7 @@ EOF
       [ "$_snw" -le "$MUX_BAR_TIGHT_NAME" ] || _snw=$MUX_BAR_TIGHT_NAME
       _snpad=$_snw; [ "${_snmx:-0}" -le "$_snw" ] || _snpad=$((_snw + 1))
     fi
-    _held=$((_lw + MUX_BAR_MODE_W + _snpad + 1 + _pt + MUX_BAR_TIGHT_SLOT \
-      + 2 + 1))
+    _held=$((_lw + MUX_BAR_MODE_W + _snpad + 1 + _pt + _tslot + _scm + 1))
     _chipcut=$MUX_BAR_TIGHT_CHIP
   fi
   _fit=$((_cw - _held))

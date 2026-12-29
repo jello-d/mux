@@ -876,9 +876,25 @@ _lw30=$(cols "$(rw delta 140 8/8/ 30)")
 [ "$_lw30" -lt "$_lw" ] \
   || fail "a 30-column left side did not narrow the strip ($_lw30 vs $_lw)"
 
+# --- the unpinned SLOT is held only while some window needs it -------------
+# Every session above has one window, which counts as pinned: nothing can
+# draw in the slot or the scroll markers, so the strip takes them (on one
+# such bar, 18 columns stood empty while the strip shed its ages). A second
+# window in ANY session brings them back, in every session.
+cp "$PANES" "$T/panes.one"
+_np=$(cols "$(rw delta 140 8/8/ 0)")
+printf '%%98\t\t\t1\t\t1:worker\tworker\t@8\t\talpha\n' >>"$PANES"
+_un=$(cols "$(rw delta 140 8/8/ 0)")
+[ "$_un" -lt "$_np" ] || fail "an unpinned window held no slot, or a bar \
+without one held it anyway ($_un vs $_np columns)"
+cp "$T/panes.one" "$PANES"
+
 # --- a PINNED window is held room for, across every session ----------------
 # Widest pinned set in ANY session, so the strip is one width wherever you
 # are: give one other session a long pinned window and this one narrows too.
+# An unpinned window holds the slot in BOTH measures, or pinning golf's
+# second window (leaving its first unpinned) would narrow it by that alone.
+printf '%%98\t\t\t1\t\t1:worker\tworker\t@8\t\talpha\n' >>"$PANES"
 _before=$(cols "$(rw delta 140 8/8/ 0)")
 printf '%%99\t\t\t1\t1\t1:a-very-long-log-window-name\t%s\t@9\t\tgolf\n' \
   a-very-long-log-window-name >>"$PANES"
@@ -941,9 +957,12 @@ grep -q '@mux-sname-pad 5' "$SETLOG" \
 # so the cut it causes cannot end it: no flapping between redraws.
 printf 'a-long-session-one\na-long-session-two\n' >"$SESSIONS"
 _lw=a-supervisor-main-window-name
+# A second, unpinned window in one session: the bar holds its slot, as
+# every multi-window session does (with none, nothing is held for it).
+_wk() { printf '%%33\t\t\t1\t\t1:w\tw\t@8\t\ta-long-session-one\n'; }
 { printf '%%31\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-one\n' "$_lw" "$_lw"
   printf '%%32\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-two\n' \
-    "$_lw" "$_lw"; } \
+    "$_lw" "$_lw"; _wk; } \
   >"$PANES"
 rm -f "$T"/run/mux/agent-state/global/*
 : >"$SETLOG"
@@ -969,7 +988,7 @@ grep -q -- '-gu @mux-win-w' "$SETLOG" \
 _cut='a-supervi…'
 { printf '%%31\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-one\n' "$_cut" "$_lw"
   printf '%%32\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-two\n' \
-    "$_cut" "$_lw"; } \
+    "$_cut" "$_lw"; _wk; } \
   >"$PANES"
 : >"$SETLOG"
 rw a-long-session-one 74 0/0/10 0 >/dev/null
@@ -983,7 +1002,7 @@ rw a-long-session-one 74 0/0/10 0 >/dev/null
 printf 'a-long-session-one\na-long-session-two\n' >"$SESSIONS"
 { printf '%%31\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-one\n' "$_lw" "$_lw"
   printf '%%32\t\t\t0\t\t0:%s*\t%s\t@9\t\ta-long-session-two\n' \
-    "$_lw" "$_lw"; } \
+    "$_lw" "$_lw"; _wk; } \
   >"$PANES"
 printf '400\n70\n' >"$CLIENTW"
 : >"$SETLOG"

@@ -5803,8 +5803,8 @@ m did not scroll eight sessions
 = strip-holds-no-room-for-pins
 f libexec/mux-agent-state-render
 t mux-strip
--       if ($5 != "") { pf[$10] += w; pt[$10] += tw; haspin[$10] = 1 }
-+       if ($5 != "") { haspin[$10] = 1 }
+-         pf[$10] += w; pt[$10] += tw; haspin[$10] = 1; np[$10]++ }
++         haspin[$10] = 1; np[$10]++ }
 m did not narrow the strip
 
 = strip-ignores-the-left-width
@@ -6786,3 +6786,24 @@ t mux-click
 -   tail = substr(rest, end + 1)
 +   tail = substr(rest, end + 1) "#{?0," sprintf("%17000s", "") ",}"
 m tmux refused the banner built from its own default
+
+= slot-held-without-unpinned-windows
+f libexec/mux-agent-state-render
+t mux-strip
+-   [ "$_un" = 1 ] || { _slot=0; _tslot=0; _scm=0; }
++   true || { _slot=0; _tslot=0; _scm=0; }
+m an unpinned window held no slot
+
+= slot-dropped-with-unpinned-windows
+f libexec/mux-agent-state-render
+t mux-strip
+-   [ "$_un" = 1 ] || { _slot=0; _tslot=0; _scm=0; }
++   { _slot=0; _tslot=0; _scm=0; }
+m an unpinned window held no slot
+
+= slot-counts-the-first-window
+f libexec/mux-agent-state-render
+t mux-strip
+-         if (nw[x] > ((x in haspin) ? np[x] : 1)) un = 1
++         if (nw[x] > ((x in haspin) ? np[x] : 0)) un = 1
+m an unpinned window held no slot
