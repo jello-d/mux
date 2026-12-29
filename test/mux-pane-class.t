@@ -219,9 +219,20 @@ grep -q 'set-option -w -t proj:0 @mux-pin 1' "$TMUXLOG" \
   || fail "pin parsed and did not pin the window: $(grep 'mux-pin' \
 "$TMUXLOG" || echo '(no call at all)')"
 r "'pin' before 'window'" 'pin'
-r "'pin' takes no argument" 'window main
+# A POSITION, 1 to 8 (what `mux agent pin --at` writes), so a saved
+# session rebuilds in its pinned order; anything else is a typo.
+: >"$TMUXLOG"
+_o=$(build 'window main
 pane
-pin yes'
+pin 3') || fail "a layout with 'pin 3' failed: [$_o]"
+grep -q 'set-option -w -t proj:0 @mux-pin 3' "$TMUXLOG" \
+  || fail "pin 3 did not pin at position 3: $(grep 'mux-pin' \
+"$TMUXLOG" || echo '(no call at all)')"
+for _bad in yes 9 0 12; do
+  r "'pin' takes a position 1 to 8: $_bad" "window main
+pane
+pin $_bad"
+done
 
 # --- `window-order` is a PROFILE directive: the session's own bar order ----
 printf 'window main\npane\n' >"$T/conf/layouts/t.layout"

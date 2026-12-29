@@ -45,7 +45,8 @@
 #     mux-build_lib      mux_attach  expand_profile  bottom_spec
 #                        pane_process  _session_geometry  _find_agent
 #                        expand_tilde
-#     mux-class_lib      mux_class_valid
+#     mux-class_lib      mux_class_valid_for  mux_class_words
+#     mux-window_lib     MUX_PIN_CLASS  MUX_PIN_POSITIONS
 #     mux-data_lib       mux_data_find
 #     mux-mode_lib       mux_mode_for
 #     mux-orch_lib       mux_orch_has  mux_orch_clear
@@ -438,16 +439,21 @@ _go_validate() {
         ;;
       pin)
         # QUALIFIES THE WINDOW JUST DECLARED, so it may sit anywhere inside
-        # it (even after `bottom`: it names the window, not a pane). Takes no
-        # argument: a pin is a yes, and a stray word is a typo to refuse.
+        # it (even after `bottom`: it names the window, not a pane). Takes
+        # at most its POSITION among pinned windows (1 when absent), the
+        # same digit `mux agent pin --at` writes, so `mux save` can write
+        # the order back; any other word is a typo to refuse.
         [ "$v_win" = 1 ] || {
           echo "mux: 'pin' before 'window' in $profile" >&2
           exit "$MUX_EC_FAIL"
         }
-        [ -z "$rest" ] || {
-          echo "mux: 'pin' takes no argument: $rest" >&2
-          exit "$MUX_EC_FAIL"
-        }
+        # shellcheck disable=SC2254  # the class IS a glob: one digit
+        case $rest in
+          ''|$MUX_PIN_CLASS) ;;
+          *) echo "mux: 'pin' takes a position 1 to $MUX_PIN_POSITIONS:" \
+               "$rest in $profile" >&2
+             exit "$MUX_EC_FAIL" ;;
+        esac
         ;;
       include)
         echo "mux: 'include' was replaced by 'layout <name>' in a" \
@@ -655,7 +661,7 @@ _go_build() {
       pin)
         # The strip's reserve and the banner's pinned region read this
         # (`mux-agent-state-render`, `mux-status-banner`).
-        tm set-option -w -t "$name:$win" @mux-pin 1
+        tm set-option -w -t "$name:$win" @mux-pin "${rest:-1}"
         ;;
       bottom)
         # N pins the height; MIN-MAX tracks the window between those

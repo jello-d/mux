@@ -1280,14 +1280,17 @@ or
 .B hybrid
 relaxes it.
 .TP
-.B pin
+.B pin " [" \fIN\fR ]
 Pin the window declared above, so the status bar draws it first and never
 scrolls it off (see
 .BR "THE STATUS BAR" ).
-It names the window, not a pane, so it may sit anywhere inside it, and it
-takes no argument.
+It names the window, not a pane, so it may sit anywhere inside it.
+.I N
+is its position among pinned windows, 1 (the default) to 8, as
+.B mux agent pin \-\-at
+sets it.
 .B mux save
-writes it back for every pinned window.
+writes it back, position included, for every pinned window.
 .TP
 .B bottom \fIN\fR | \fIMIN\-MAX\fR " [" \fICOMMAND\fR ]
 A full-width bottom pane, with a fixed or bounded height in lines. With no

@@ -25,6 +25,7 @@
 #                        mux_prof_replace
 #     mux-resolve_lib    mux_resolve_hash_theme
 #     mux-sessions_lib   mux_sess_sanitise
+#     mux-window_lib     MUX_PIN_CLASS
 #
 # CALLER INPUTS: `name_arg` (what to call the saved profile; defaults to the
 # live session's name) and `force` (overwrite an existing layout). Both are
@@ -130,12 +131,20 @@ _save_capture() {
   sv_tmp=$(mktemp) || { echo "mux: mktemp failed" >&2; exit "$MUX_EC_FAIL"; }
   trap 'rm -f "$sv_tmp"' EXIT
   tm list-windows -t "=$sv_sess" \
-    -F '#{window_index} #{?@mux-pin,1,0} #{window_name}' \
+    -F '#{window_index} #{?@mux-pin,#{@mux-pin},-} #{window_name}' \
   | while read -r _wi _wp _wn; do
     printf 'window  %s\n' "$_wn"
-    # A PINNED window round-trips as one: a save-then-build cycle that
-    # dropped it would let the window scroll off the bar it was pinned to.
-    [ "$_wp" = 0 ] || printf 'pin\n'
+    # A PINNED window round-trips as one, WITH ITS POSITION: a save-then-
+    # build cycle that dropped either would let the window scroll off the
+    # bar, or reorder the pinned ones. Position 1 is the bare `pin`; a value
+    # no layout could write (set by hand) is kept as a plain pin.
+    # shellcheck disable=SC2254  # the class IS a glob: one digit
+    case $_wp in
+      -) ;;
+      1) printf 'pin\n' ;;
+      $MUX_PIN_CLASS) printf 'pin %s\n' "$_wp" ;;
+      *) printf 'pin\n' ;;
+    esac
     emit_window "=$sv_sess:$_wi"
   done >"$sv_tmp"
   [ -s "$sv_tmp" ] || {

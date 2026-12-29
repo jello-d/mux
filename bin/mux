@@ -286,8 +286,8 @@ fi
 # ksh), so it cannot locate a sibling to source. mux-resolve_lib comes LAST
 # because it calls into mux-data_lib, mux-scan_lib and mux-sessions_lib.
 for _l in mux-paths_lib mux-data_lib mux-profiles_lib mux-scan_lib \
-    mux-sessions_lib mux-class_lib mux-mode_lib mux-orch_lib mux-log_lib \
-    mux-resolve_lib; do
+    mux-sessions_lib mux-class_lib mux-window_lib mux-mode_lib mux-orch_lib \
+    mux-log_lib mux-resolve_lib; do
   [ -r "$MUX_LIB/$_l" ] || {
     echo "mux: $MUX_LIB/$_l missing (incomplete install)" >&2
     exit "$MUX_EC_FAIL"; }

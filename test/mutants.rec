@@ -5933,7 +5933,7 @@ m a window opened without --pin was pinned
 = layout-pin-sets-nothing
 f lib/mux-go_lib
 t mux-pane-class
--         tm set-option -w -t "$name:$win" @mux-pin 1
+-         tm set-option -w -t "$name:$win" @mux-pin "${rest:-1}"
 +         :
 m pin parsed and did not pin the window
 
@@ -5947,16 +5947,16 @@ m 'pin' before 'window'
 = layout-pin-takes-a-word
 f lib/mux-go_lib
 t mux-pane-class
--         [ -z "$rest" ] || {
-+         [ 1 = 1 ] || {
+-           ''|$MUX_PIN_CLASS) ;;
++           *) ;;
 m pin yes] was accepted
 
 = save-drops-the-pin
 f lib/mux-save_lib
 t mux-save
 # A save-then-build cycle that loses the pin lets the window scroll off.
--     [ "$_wp" = 0 ] || printf 'pin\n'
-+     :
+-       1) printf 'pin\n' ;;
++       1) ;;
 m should carry
 
 = agent-open-drops-pin
@@ -7116,3 +7116,24 @@ t mux-agent
 +   :
 m st-bad-[]-rc
 
+
+= layout-pin-drops-the-position
+f lib/mux-go_lib
+t mux-pane-class
+-         tm set-option -w -t "$name:$win" @mux-pin "${rest:-1}"
++         tm set-option -w -t "$name:$win" @mux-pin 1
+m pin 3 did not pin at position 3
+
+= save-drops-the-pin-position
+f lib/mux-save_lib
+t mux-save
+-       $MUX_PIN_CLASS) printf 'pin %s\n' "$_wp" ;;
++       $MUX_PIN_CLASS) printf 'pin\n' ;;
+m did not save [pin
+
+= save-copies-a-hand-set-pin
+f lib/mux-save_lib
+t mux-save
+-       *) printf 'pin\n' ;;
++       *) printf 'pin %s\n' "$_wp" ;;
+m window feed did not save [pin]

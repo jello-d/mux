@@ -45,7 +45,7 @@ chmod +x "$T/bin/tmux"
 TMUXLOG=$T/log; PROJDIR=$T/proj; WINDOWS=$T/win; PANES=$T/panes; THEMEF=$T/theme
 export TMUXLOG PROJDIR WINDOWS PANES THEMEF
 PATH=$T/bin:$PATH; export PATH
-printf '0 0 main\n' >"$WINDOWS"
+printf '0 - main\n' >"$WINDOWS"
 # index|bottom|agent|control|attention|command: the middle pane is the agent,
 # the last the full-width bottom, i.e. exactly the shipped default
 # arrangement. No pane declares either class, so the default arrangement
@@ -87,7 +87,7 @@ esac
 : >"$THEMEF"
 
 # --- an extra window IS a deviation: a layout file, and a row naming it -----
-printf '0 0 main\n1 0 extra\n' >"$WINDOWS"
+printf '0 - main\n1 - extra\n' >"$WINDOWS"
 _o=$(save) || fail "save with an extra window failed: $_o"
 [ -f "$T/conf/layouts/proj.layout" ] || fail "no layout written for a change"
 case "$(row)" in *layout=proj*) ;; *) fail "the row does not name the layout" ;;
@@ -108,7 +108,7 @@ case $_o in
 esac
 
 # --- but a further change will not clobber the file without --force --------
-printf '0 0 main\n1 0 extra\n2 0 third\n' >"$WINDOWS"
+printf '0 - main\n1 - extra\n2 - third\n' >"$WINDOWS"
 _o=$(save) && fail "save should refuse to overwrite a layout"
 case $_o in *"use --force"*) ;; *) fail "unhelpful overwrite error: [$_o]" ;;
 esac
@@ -164,7 +164,7 @@ grep -qE '^control|^attention' "$T/conf/layouts/proj.layout" \
 
 # --- A PINNED WINDOW ROUND-TRIPS, and an unpinned one writes no `pin`: the
 # directive follows its own window, so the second window carries it.
-printf '0 0 main\n1 1 logs\n' >"$WINDOWS"
+printf '0 - main\n1 1 logs\n' >"$WINDOWS"
 save --force >/dev/null || fail "save with a pinned window failed"
 _pl=$(sed -n '/^window[[:space:]]*logs/,/^window/p' \
   "$T/conf/layouts/proj.layout" | grep -c '^pin$' || true)
@@ -172,7 +172,19 @@ _pa=$(grep -c '^pin$' "$T/conf/layouts/proj.layout" || true)
 [ "$_pl" = 1 ] && [ "$_pa" = 1 ] || fail "pinned window 'logs' should carry
 exactly one pin and the file exactly one ($_pl, $_pa): $(cat \
 "$T/conf/layouts/proj.layout")"
-printf '0 0 main\n' >"$WINDOWS"
+# AND ITS POSITION: position 3 writes `pin 3` (1 is the bare `pin`), so a
+# rebuilt session keeps the pinned order; a value no layout can write (set
+# by hand) is kept as a plain pin rather than dropped or copied.
+printf '0 2 main\n1 3 logs\n2 x feed\n' >"$WINDOWS"
+save --force >/dev/null || fail "save with pin positions failed"
+_lay=$(cat "$T/conf/layouts/proj.layout")
+for _want in 'main:pin 2' 'logs:pin 3' 'feed:pin'; do
+  _wn=${_want%%:*}; _wd=${_want#*:}
+  sed -n "/^window[[:space:]]*$_wn\$/,/^window/p" \
+    "$T/conf/layouts/proj.layout" | grep -qx "$_wd" \
+    || fail "window $_wn did not save [$_wd]: $_lay"
+done
+printf '0 - main\n' >"$WINDOWS"
 
 # --- THE VERB IS A LAZILY SOURCED LIB (2026-10-05) ------------------------
 # 132 lines moved to lib/mux-save_lib, which also needs bin/mux's own `tm`
