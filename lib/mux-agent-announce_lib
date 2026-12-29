@@ -50,12 +50,12 @@ mux_announce_gate() {
   _galw=$(tmux -L "$_gp" display-message -p -t "$_gpane" \
     '#{@mux-notify-always}' 2>/dev/null || true)
   _gatt=$(tmux -L "$_gp" display-message -p -t "$_gpane" \
-    '#{@mux-attention}' 2>/dev/null || true)
-  # `agent` ALONE SUPPRESSES, and it overrides `notify always`: that directive
-  # answers "even when I am looking at it", about VISIBILITY, while this
-  # answers whether the banner is addressed to this human at all. `hybrid`
-  # means both, so it announces.
-  [ "$_gatt" != agent ] || return 1
+    "$MUX_ATTN_FMT" 2>/dev/null || true)
+  # `agent` and `passive` SUPPRESS, and override `notify always`: that
+  # directive answers "even when I am looking at it", about VISIBILITY, while
+  # this answers whether the banner is addressed to this human at all.
+  # `hybrid` means both, so it announces.
+  ! mux_attn_away "$_gatt" || return 1
   [ "$_galw" = 1 ] || [ "$_gvis" != 1 ]
 }
 

@@ -262,7 +262,7 @@ Each entry has `id`, `session`, `window`, `from`, `bytes` and `age`
 (seconds). Drop yours when events overtake it, so a stale instruction does
 not arrive after the fact. A queue dies with its pane.
 
-To learn whether one went in, ask by its id (agent contract 15):
+To learn whether one went in, ask by its id:
 
 ```sh
 mux agent queue --id 12-3
@@ -314,7 +314,8 @@ It answers with the window it made:
   reachable by `mux agent send`, and without the flag the pane takes its
   session's mode (`human`, refused to every sender, or `hybrid`).
 - `--attention` says whose attention it is OWED. `agent` keeps it off the
-  human's status strip, their notifications and their `next-blocked`, which
+  human's status strip, their notifications, the tray and `next-blocked`,
+  and `passive` (below) is owed to nobody at all. Either
   is what stops one worker waiting on you from painting a whole session
   blocked. Leave it off and the human sees the worker as their own.
 - `--pin` keeps the window on the human's status bar: pinned windows are
@@ -388,6 +389,30 @@ selected. Answers `window` (the id), `name`, `pinned` and `at`.
   first, equal positions in window order. Without it every pin ties at 1
   and they draw in creation order, so declare the order you want.
 - `mux agent open --pin` pins a window you are creating, at position 1.
+
+## A worker nobody needs to watch (passive)
+
+```sh
+mux agent open api --name w1 --cmd './loop' --attention passive
+mux agent state api --window w1 working
+mux agent state api --window w1 failed
+```
+
+`--attention passive` is owed to NOBODY: the window's state shows on its
+own tab, in plain marks (`↻` working, `✓` idle, `✗` failed), and never on
+the human's strip, banners, tray or `next-blocked`. It never reads
+blocked. Use it for a worker the human may glance at when
+in the session but should never be called for.
+
+- A worker run HEADLESS (one non-interactive turn per message) fires no
+  hooks, so mux cannot know what it is doing. Its loop says so with
+  `mux agent state SESSION --window W working|idle|failed|none`; `none`
+  clears it. Answers `window`, `name` and `state`.
+- `state` refuses a window with no passive pane (`reason: not-passive`):
+  a window the human is owed speaks through its own records, and a second
+  voice for it would be forgeable.
+- A hooked agent in a passive window needs no `state` calls: its records
+  draw its tab (any live turn as working). A declared state wins over them.
 
 ## Escalating a worker to the human
 

@@ -1109,7 +1109,9 @@ Change a LIVE pane's class, with
 .B \-\-control
 and
 .B \-\-attention
-taking one of the three words and
+taking one of the three words (attention also
+.BR passive )
+and
 .BI \-\-window " NAME" \fR| @\fIID\fR
 naming one worker (required where the session holds several; see
 .B The agent contract
@@ -1147,6 +1149,25 @@ first. Answers
 and
 .B at
 (null when unpinned).
+.TP
+.B mux agent state \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR \
+working|idle|failed|none
+Say what a PASSIVE window is doing (see
+.BR attention ):
+a worker run headless fires no hooks, so the loop driving it declares its
+state here. It shows on that window's own tab, in the passive marks, and
+nowhere else.
+.B none
+clears it. Refused with
+.B reason: not\-passive
+for a window with no passive pane, which speaks through its records.
+Answers
+.BR window ,
+.B name
+and
+.B state
+(null after
+.BR none ).
 .TP
 .B mux window [[\fIPARTITION\fB::]\fISESSION\fB:]\fINAME\fR
 Open a window in a session that already EXISTS, and switch to it. The address
@@ -1186,11 +1207,11 @@ way to reclassify a pane somebody else created. Refused after
 .BR bottom ,
 and refused with no pane above it, because the directive is positional.
 .TP
-.B attention human | agent | hybrid
+.B attention human | agent | hybrid | passive
 Declare whose ATTENTION the pane declared immediately above is owed. The
 default is
 .BR human ,
-so the status strip, the notification path and
+so the status strip, the notification path, the tray and
 .B mux next\-blocked
 report it. An
 .B agent
@@ -1201,6 +1222,21 @@ never going to make. A SEPARATE question from
 .BR control ,
 and separate on purpose: an escalation moves attention to the human while the
 supervisor keeps the write access it needs to go on nudging.
+.B passive
+is owed to NOBODY: a window whose state shows on its own tab (from its
+records, or as its loop declares with
+.BR "mux agent state" )
+and never on the strip, a banner, the tray or
+.BR "mux next\-blocked" ;
+it never reads blocked. It has no meaning for
+.BR control .
+Ranked with
+.BR agent ,
+so moving a pane there from
+.B human
+or
+.B hybrid
+relaxes it.
 .TP
 .B pin
 Pin the window declared above, so the status bar draws it first and never
@@ -1391,7 +1427,15 @@ never the bar's own. A window holding an agent shows its state glyph before
 its name, the same glyphs and the same worst-pane rule as the strip, with
 humming derived; a worker whose attention is owed to its supervisor never
 makes a tab read blocked, and an agent that has never reported shows the
-plug. Glyphs show only in a session with two or more agent windows: with
+plug. A PASSIVE window draws plain marks in the tab's own colour, never the
+state emoji:
+.B \[u21BB]
+working,
+.B \[u2713]
+idle,
+.B \[u2717]
+failed. Glyphs show only in a session with two or more agent or passive
+windows: with
 one, its chip in the strip already says its state. The glyph is drawn, not
 written into the window's name, so
 .B mux save
@@ -3018,7 +3062,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 15" ,
+.BR "agent contract 16" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP

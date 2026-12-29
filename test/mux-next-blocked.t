@@ -217,6 +217,14 @@ case $_got in
 That is the inversion R2 exists to prevent, and this surface is the one it
 names first." ;;
 esac
+# PASSIVE is skipped the same way: owed to nobody, so never offered.
+MUX_NB_PANES=$(printf '%%1\t\n%%9\tpassive\n')
+export MUX_NB_PANES
+_got=$(run '/dev/pts/7')
+case $_got in
+  *'=bravo'*) ;;
+  *) fail "a passive pane was offered to the human: [$_got]" ;;
+esac
 
 # AND WITH EVERY BLOCKED PANE OWED ELSEWHERE, there is NO jump and silence:
 # not a fallback to the least-bad candidate, which would be the same bug

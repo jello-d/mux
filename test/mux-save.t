@@ -144,6 +144,14 @@ grep -qE '^attention[[:space:]]+agent' "$T/conf/layouts/proj.layout" \
 to the human's strip, notifications and next-blocked: the inversion R2 exists
 to prevent. $(cat "$T/conf/layouts/proj.layout")"
 
+# PASSIVE round-trips too: a headless worker's window comes back owed to
+# nobody, not handed to the human's surfaces.
+printf '0|||||bash\n1||1||passive|bash\n2|5-10||||bash\n' >"$PANES"
+save --force >/dev/null || fail "save with a passive pane failed"
+grep -qE '^attention[[:space:]]+passive' "$T/conf/layouts/proj.layout" \
+  || fail "'attention passive' was dropped: $(cat \
+"$T/conf/layouts/proj.layout")"
+
 # AND `human` IS OMITTED, because a layout holds only what OVERRIDES: an
 # explicit `control human` is indistinguishable from the absence of the line,
 # so writing it would read as a decision somebody made.

@@ -87,6 +87,19 @@ fi
 _NL='
 '
 
+# _away NS -> the panes on that server whose attention is not the human's
+# (`agent`, `passive`), space-separated, for mux_agent_state_skip. The tray
+# is a HUMAN surface like the strip and the banners, so a worker owed to its
+# supervisor (or to nobody) never colours it. ASKED ONLY WHEN THERE ARE
+# RECORDS, and a server that does not answer skips nothing: this verb must
+# still answer headless, and failing toward the human cannot hide an agent.
+_away() {   # <ns>
+  [ -n "$_sessions" ] || return 0
+  tmux -L "$1" list-panes -a -F "#{pane_id}	$MUX_ATTN_FMT" 2>/dev/null \
+    | awk -F'\t' -v away="$MUX_ATTN_AWAY_RE" '$2 ~ away { print $1 }' \
+    | tr '\n' ' '
+}
+
 # _summarise DIR -> "<state> <count>": the worst live state in that namespace
 # and how many sessions sit in it, else "none 0".
 #
@@ -109,11 +122,12 @@ _summarise() {   # <dir> <prefix>
     done
   fi
   _sessions=${_sessions#"$_NL"}
+  _skip=$(_away "${_sd##*/}")
 
   _worst= _wr=-1 _count=0
   while IFS= read -r _s; do
     [ -n "$_s" ] || continue
-    _state=$(mux_agent_state "$_sd" "$_s")
+    _state=$(mux_agent_state_skip "$_sd" "$_s" "$_skip")
     _state=${_state%% *}
     [ -n "$_state" ] || continue
     # --sessions: the same walk, reported per session instead of collapsed.

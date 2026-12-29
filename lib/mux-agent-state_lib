@@ -36,6 +36,29 @@ MUX_GLYPH_HUMMING='⚙️'
 # Not a state an agent can emit, and never in a record.
 MUX_GLYPH_UNWIRED='🔌'
 
+# PASSIVE windows (attention `passive`) say what they are doing on their own
+# tab and NOWHERE else: no strip chip, banner or tray. Their glyphs are
+# deliberately not the emoji above, which mean "an agent you may owe a
+# look": plain single-width marks drawn in the tab's own colour, so they
+# recede. Width 1 in every locale (east-asian width N); a tab holds a
+# passive glyph as 2 columns with its space, where an emoji takes 3.
+MUX_PGLYPH_WORKING='↻' ; MUX_PGLYPH_IDLE='✓' ; MUX_PGLYPH_FAILED='✗'
+
+# WHOSE ATTENTION A PANE IS OWED, as a tmux format every human surface asks
+# in the query it already makes (the strip, next-blocked, the banners, the
+# tray), so one rule decides it. `agent` (its supervisor's) and `passive`
+# (nobody's) are AWAY from the human: their records never speak for the
+# session.
+MUX_ATTN_FMT='#{@mux-attention}'
+MUX_ATTN_AWAY_RE='^(agent|passive)$'
+# mux_attn_away WORD -> 0 when that attention keeps a pane off human surfaces.
+mux_attn_away() {
+  case ${1:-} in
+    agent|passive) return 0 ;;
+  esac
+  return 1
+}
+
 # A literal newline, as a constant: the one delimiter a session name cannot
 # contain, so it is what separates a set of them.
 MUX_AGENT_NL='

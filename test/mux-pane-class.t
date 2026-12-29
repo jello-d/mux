@@ -189,9 +189,26 @@ grep -q '@mux-attention human' "$TMUXLOG" \
 # 'control' for an `attention` mistake sends the reader to the wrong line.
 r "'attention' with no pane" 'window main
 attention agent'
-r "'attention' wants human|agent|hybrid" 'window main
+r "'attention' wants human|agent|hybrid|passive" 'window main
 pane
 attention supervisor'
+# PASSIVE is attention's own fourth word: owed to nobody. It means nothing
+# for control, so control still refuses it.
+_o=$(build 'window main
+pane
+pane
+attention passive') || fail "an attention passive directive failed: [$_o]"
+grep -q 'set-option -p -t %2 @mux-attention passive' "$TMUXLOG" \
+  || fail "attention passive did not land: $(grep 'mux-attention' \
+"$TMUXLOG" || echo '(no call at all)')"
+_o=$(build 'window main
+pane
+control passive') && fail "control passive was accepted: it means nothing \
+for who may type"
+case $_o in
+  *"'control' wants human|agent|hybrid: passive"*) ;;
+  *) fail "control passive was refused without saying why: [$_o]" ;;
+esac
 
 # --- `pin` QUALIFIES THE WINDOW, so it is legal after `bottom` -------------
 _o=$(build 'window main

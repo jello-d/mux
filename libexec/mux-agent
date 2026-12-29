@@ -82,7 +82,7 @@ _usage() {
   # and the guard that the status WORD is honoured is worth keeping killable.
   # Same move as the `untrusted` reason in mux-latch, for the same reason.
   _uv='status|stream|self|presence|peers|read|wait|send|open|ensure'
-  _uv="$_uv|class|interrupt|queue|pin"
+  _uv="$_uv|class|interrupt|queue|pin|state"
   _out usage 2 "usage: mux agent <$_uv> ..."
 }
 
@@ -92,7 +92,7 @@ shift
 
 case $_verb in
   status|stream|self|presence|peers|read|wait|send|open|ensure|class) ;;
-  interrupt|queue|pin) ;;
+  interrupt|queue|pin|state) ;;
   *) _out usage 2 "unknown agent verb: $_verb" ;;
 esac
 
@@ -271,7 +271,7 @@ WSEOF
 }
 
 case $_verb in
-  read|wait|send|class|stream|interrupt|queue)
+  read|wait|send|class|stream|interrupt|queue|pin|state)
     . "$_lib/mux-paths_lib"
     . "$_lib/mux-agent-state_lib" ;;
 esac
@@ -1276,10 +1276,10 @@ if [ "$_verb" = class ]; then
   [ -n "$_clsess" ] || _out usage 2 "$_clu"
   [ -n "$_clctl$_clattn" ] || _out usage 2 \
     "nothing to change: give --control and/or --attention"
-  for _c in "$_clctl" "$_clattn"; do
-    [ -z "$_c" ] && continue
-    mux_class_valid "$_c" \
-      || _out usage 2 "a class is human|agent|hybrid, not: $_c"
+  for _c in control:"$_clctl" attention:"$_clattn"; do
+    case $_c in *:) continue ;; esac
+    mux_class_valid_for "${_c%%:*}" "${_c#*:}" || _out usage 2 \
+      "${_c%%:*} is $(mux_class_words "${_c%%:*}"), not: ${_c#*:}"
   done
 
   _resolve "$_clsess" "$_clpart"
@@ -1323,7 +1323,7 @@ if [ "$_verb" = class ]; then
         2>/dev/null || true)
       _was=$(mux_class_effective "$_was" "$_clmode")
     fi
-    mux_class_valid "$_was" || _was=human
+    mux_class_valid_for "$_mk" "$_was" || _was=human
     _clrelax=0
     if [ "$(mux_class_rank "$_mv")" -lt "$(mux_class_rank "$_was")" ]; then
       _clrelax=1
@@ -1366,6 +1366,39 @@ human, which only a human may do")"
   exit "$MUX_EC_OK"
 fi
 
+
+# _window_match SESSION WINDOW -> _wmid, _wmname: ANY window of SESSION (an
+# agent's or not), by `@ID` or by a UNIQUE name, matched here against the
+# session's live listing: a name is never handed to tmux, whose own name
+# resolution fails open. Refuses (exits) on no session, no such window, or a
+# name several windows share. Also leaves _wmattn: the window's panes'
+# effective attentions (MUX_ATTN_FMT), space-separated.
+_window_match() {   # <session> <window>
+  _wmu="no session $1 in partition ${_rp:-global}"
+  _tx has-session -t "=$1" 2>/dev/null || _out no-such-name 3 "$_wmu"
+  # One row per WINDOW (the listing is per pane), id and name; the
+  # attentions of all its panes ride along, gathered per window.
+  _wmrows=$(_tx list-panes -s -t "=$1" \
+    -F "#{window_id}	$MUX_ATTN_FMT	#{window_name}" 2>/dev/null \
+    | awk -F'\t' '{ k = $1; if (!(k in nm)) { o[++n] = k; nm[k] = $3 }
+        at[k] = at[k] " " $2 }
+      END { for (i = 1; i <= n; i++)
+        print o[i] "\t" nm[o[i]] "\t" at[o[i]] " " }') || _wmrows=
+  _wmhits=$(printf '%s\n' "$_wmrows" | awk -F'\t' -v w="$2" \
+    '$1 != "" && ((w ~ /^@/) ? $1 == w : $2 == w) { print }')
+  _wmn=$(printf '%s' "$_wmhits" | awk 'NF { n++ } END { print n + 0 }')
+  if [ "$_wmn" -eq 0 ]; then
+    _out refused 1 "no window $2 in $1"
+  fi
+  if [ "$_wmn" -gt 1 ]; then
+    _wmids=$(printf '%s\n' "$_wmhits" | cut -f1 | tr '\n' ' ')
+    _out refused 1 "'$2' names $_wmn windows in $1 \
+(${_wmids% }); pass one of those ids instead"
+  fi
+  _wmid=$(printf '%s' "$_wmhits" | cut -f1)
+  _wmname=$(printf '%s' "$_wmhits" | cut -f2)
+  _wmattn=$(printf '%s' "$_wmhits" | cut -f3)
+}
 
 if [ "$_verb" = pin ]; then
   # --- pin -----------------------------------------------------------
@@ -1415,26 +1448,8 @@ if [ "$_verb" = pin ]; then
       exit "$MUX_EC_FAIL"
     }
   fi
-  _pnu="no session $_pnsess in partition ${_rp:-global}"
-  _tx has-session -t "=$_pnsess" 2>/dev/null || _out no-such-name 3 "$_pnu"
-
-  # One row per WINDOW (the listing is per pane), id and name.
-  _pnrows=$(_tx list-panes -s -t "=$_pnsess" \
-    -F '#{window_id}	#{window_name}	#{pane_id}' 2>/dev/null \
-    | awk -F'\t' '!seen[$1]++ { print $1 "\t" $2 }') || _pnrows=
-  _pnhits=$(printf '%s\n' "$_pnrows" | awk -F'\t' -v w="$_pnwin" \
-    '$1 != "" && ((w ~ /^@/) ? $1 == w : $2 == w) { print }')
-  _pnn=$(printf '%s' "$_pnhits" | awk 'NF { n++ } END { print n + 0 }')
-  if [ "$_pnn" -eq 0 ]; then
-    _out refused 1 "no window $_pnwin in $_pnsess"
-  fi
-  if [ "$_pnn" -gt 1 ]; then
-    _pnids=$(printf '%s\n' "$_pnhits" | cut -f1 | tr '\n' ' ')
-    _out refused 1 "'$_pnwin' names $_pnn windows in $_pnsess \
-(${_pnids% }); pass one of those ids instead"
-  fi
-  _pnwid=$(printf '%s' "$_pnhits" | cut -f1)
-  _pnname=$(printf '%s' "$_pnhits" | cut -f2-)
+  _window_match "$_pnsess" "$_pnwin"
+  _pnwid=$_wmid _pnname=$_wmname
 
   # A FAILED WRITE IS A REFUSAL: a caller told its window is pinned when it
   # is not would build on a bar that is not there.
@@ -1452,6 +1467,79 @@ if [ "$_verb" = pin ]; then
   _pnpos=null; [ "$_pnst" = false ] || _pnpos=$_pnat
   printf '"name":%s,"pinned":%s,"at":%s}\n' "$(mux_json_str "$_pnname")" \
     "$_pnst" "$_pnpos"
+  exit "$MUX_EC_OK"
+fi
+
+if [ "$_verb" = state ]; then
+  # --- state ---------------------------------------------------------
+  # SAY WHAT A PASSIVE WINDOW IS DOING. A worker run headless (a loop
+  # starting one non-interactive turn per message) fires no hooks, so
+  # nothing else can know; its loop says so here. The state shows on that
+  # window's own tab and NOWHERE else: no strip chip, banner, tray or
+  # next-blocked, because a passive window owes nobody an answer.
+  #
+  # ONLY A PASSIVE WINDOW (a pane in it has attention `passive`): a window
+  # whose attention is the human's speaks through its records, and letting
+  # a caller paint it would be a second, forgeable voice for the same pane.
+  _stsess= _stwin= _stpart= _stval=
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --partition) _stpart=${2:-}; shift 2 || _usage ;;
+      --window)    _stwin=${2:-}; shift 2 || _usage ;;
+      -*) _out usage 2 "unknown option: $1" ;;
+      *)  if [ -z "$_stsess" ]; then _stsess=$1
+          elif [ -z "$_stval" ]; then _stval=$1
+          else _out usage 2 "one session and one state, not: $1"; fi
+          shift ;;
+    esac
+  done
+  _stu="usage: mux agent state SESSION --window NAME|@ID"
+  _stu="$_stu working|idle|failed|none [--partition P]"
+  [ -n "$_stsess" ] && [ -n "$_stwin" ] && [ -n "$_stval" ] \
+    || _out usage 2 "$_stu"
+  case $_stval in
+    working|idle|failed|none) ;;
+    *) _out usage 2 "a state is working|idle|failed|none, not: $_stval" ;;
+  esac
+
+  _rp=$_stpart
+  [ ! -r "$_lib/mux-context_lib" ] || . "$_lib/mux-context_lib"
+  [ -n "$_rp" ] || _rp=$(mux_ctx_mine)
+  if [ -r "$_lib/mux-context_lib" ]; then
+    mux_ctx_crossing "${_rp:-global}" 'set a window state across' || {
+      printf '{"status":%s,"reason":%s,"override":%s,"message":%s}\n' \
+        "$(mux_json_str refused)" \
+        "$(mux_json_str cross-partition)" \
+        "$(mux_json_str none)" \
+        "$(mux_json_str "refusing to set a state in $_stsess: $MUX_CTX_CROSS")"
+      exit "$MUX_EC_FAIL"
+    }
+  fi
+  _window_match "$_stsess" "$_stwin"
+  case $_wmattn in
+    *' passive '*) ;;
+    *) printf '{"status":%s,"reason":%s,"override":%s,"message":%s}\n' \
+         "$(mux_json_str refused)" \
+         "$(mux_json_str not-passive)" \
+         "$(mux_json_str none)" \
+         "$(mux_json_str "$_wmid in $_stsess is not passive: open it with \
+--attention passive")"
+       exit "$MUX_EC_FAIL" ;;
+  esac
+
+  if [ "$_stval" = none ]; then set -- -wu -t "$_wmid" @mux-wstate
+  else set -- -w -t "$_wmid" @mux-wstate "$_stval"; fi
+  _tx set-option "$@" 2>/dev/null \
+    || _out refused 1 "could not set state $_stval on $_wmid in $_stsess"
+  mux_log agent "$_stsess $_wmid state=$_stval via state"
+
+  printf '{"status":%s,"partition":%s,"session":%s,"window":%s,' \
+    "$(mux_json_str ok)" \
+    "$(mux_json_str "${_rp:-global}")" \
+    "$(mux_json_str "$_stsess")" \
+    "$(mux_json_str "$_wmid")"
+  _stj=null; [ "$_stval" = none ] || _stj=$(mux_json_str "$_stval")
+  printf '"name":%s,"state":%s}\n' "$(mux_json_str "$_wmname")" "$_stj"
   exit "$MUX_EC_OK"
 fi
 

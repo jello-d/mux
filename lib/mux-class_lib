@@ -26,6 +26,23 @@ mux_class_valid() {
   return 1
 }
 
+# mux_class_valid_for MARKER CLASS -> 0 when CLASS is valid FOR that marker.
+# ATTENTION HAS A FOURTH WORD, `passive`: owed to nobody, a window whose
+# state shows on its own tab and nowhere else (no strip, banner, tray or
+# next-blocked). It has no meaning for CONTROL (who may type), so the two
+# markers no longer share one list. Ranked with `agent` (furthest from the
+# human), so moving a pane there from `human` or `hybrid` relaxes.
+mux_class_valid_for() {
+  [ "${1:-}" = attention ] && [ "${2:-}" = passive ] && return 0
+  mux_class_valid "${2:-}"
+}
+
+# mux_class_words MARKER -> the words that marker takes, for a refusal.
+mux_class_words() {
+  if [ "${1:-}" = attention ]; then echo 'human|agent|hybrid|passive'
+  else echo 'human|agent|hybrid'; fi
+}
+
 # mux_class_rank CLASS -> 0 agent, 1 hybrid, 2 human. Higher is CLOSER TO THE
 # HUMAN, the single direction the one-way rule turns on for both markers:
 #

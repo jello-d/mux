@@ -151,9 +151,9 @@ dir=$(mux_agent_dir)
 # guessing from `window-status-format`'s default would not be. The window id
 # and `@mux-rank` serve the window ORDER (`_rank_windows`, below).
 _panes=$(tmux list-panes -a -F "$(printf '%s\t' '#{pane_id}' \
-  '#{@mux-agent}' '#{@mux-attention}' '#{window_index}' '#{@mux-pin}' \
+  '#{@mux-agent}' "$MUX_ATTN_FMT" '#{window_index}' '#{@mux-pin}' \
   '#{T:window-status-format}' '#{window_name}' '#{window_id}' \
-  '#{@mux-rank}/#{@mux-wglyph}')#{session_name}" \
+  '#{@mux-rank}/#{@mux-wglyph}/#{@mux-wstate}')#{session_name}" \
   2>/dev/null || true)
 # EMPTY MUST STAY EMPTY. `printf '%s\n' ""` emits a NEWLINE, which `tr` turns
 # into a space, which makes `live` non-empty, and the prune below is guarded
@@ -168,7 +168,8 @@ live=" "
 # `api-2`, which is the bug this codebase has shipped four times.
 _agented="
 $(printf '%s\n' "$_panes" \
-  | awk -F'\t' '$2 != "" && $3 != "agent" { print $10 }')
+  | awk -F'\t' -v away="$MUX_ATTN_AWAY_RE" \
+    '$2 != "" && $3 !~ away { print $10 }')
 "
 # THE PANES THIS STRIP MUST NOT SPEAK FOR: attention declared to the agent
 # side. Space-padded by the consumer, one id per line here.
@@ -180,7 +181,8 @@ $(printf '%s\n' "$_panes" \
 # leave a worker-only session drawing a plug forever, which is the loudest
 # glyph on the strip announcing a worker the human was told to ignore.
 _notours=$(printf '%s\n' "$_panes" \
-  | awk -F'\t' '$3 == "agent" { print $1 }' | tr '\n' ' ')
+  | awk -F'\t' -v away="$MUX_ATTN_AWAY_RE" '$3 ~ away { print $1 }' \
+  | tr '\n' ' ')
 # _has_agent_pane SESSION -> did mux build an agent pane in it?
 _has_agent_pane() {
   case $_agented in
@@ -307,36 +309,54 @@ fi
 # says the one agent's state, and a tab repeating it spends columns on
 # nothing. The glyph itself is written, not a state word, so the characters
 # live once, in mux-agent-state_lib. The current value rides in the rank field
-# (`RANK/GLYPH`) rather than a new field: widening this query's fields is how
-# its parsers have gone quietly wrong before.
+# (`RANK/GLYPH/WSTATE`) rather than a new field: widening this query's fields
+# is how its parsers have gone quietly wrong before. WSTATE is a PASSIVE
+# window's declared state (`@mux-wstate`, mux agent state): a loop driving a
+# headless worker has no hooks, so it says what the worker is doing, and only
+# this tab shows it.
 _rank_windows() {
   printf '%s\n' "$_panes" | RREC=$_RREC \
     GB=$MUX_GLYPH_BLOCKED GW=$MUX_GLYPH_WORKING GH=$MUX_GLYPH_HUMMING \
-    GI=$MUX_GLYPH_IDLE GU=$MUX_GLYPH_UNWIRED awk -F'\t' '
+    GI=$MUX_GLYPH_IDLE GU=$MUX_GLYPH_UNWIRED PW=$MUX_PGLYPH_WORKING \
+    PI=$MUX_PGLYPH_IDLE PF=$MUX_PGLYPH_FAILED awk -F'\t' \
+    -v away="$MUX_ATTN_AWAY_RE" '
     BEGIN { n = split(ENVIRON["RREC"], r, "\n")
       for (i = 1; i <= n; i++) {
         if (split(r[i], f, " ") < 3) continue
         st[f[1]] = f[2]; ep[f[1]] = f[3] + 0 }
       rk["idle"] = 1; rk["humming"] = 2; rk["working"] = 3; rk["blocked"] = 4
       gl[1] = ENVIRON["GI"]; gl[2] = ENVIRON["GH"]
-      gl[3] = ENVIRON["GW"]; gl[4] = ENVIRON["GB"] }
+      gl[3] = ENVIRON["GW"]; gl[4] = ENVIRON["GB"]
+      pgl["idle"] = ENVIRON["PI"]; pgl["working"] = ENVIRON["PW"]
+      pgl["failed"] = ENVIRON["PF"] }
     NF < 10 { next }
     { s = $10; w = s SUBSEP $4
       if (!(w in wid)) { wid[w] = $8; ws[w] = s; ix[w] = $4 + 0
-        c9 = index($9, "/"); cur[w] = $9; curg[w] = ""
-        if (c9 > 0) { cur[w] = substr($9, 1, c9 - 1)
-          curg[w] = substr($9, c9 + 1) }
+        split($9, p9, "/"); cur[w] = p9[1]; curg[w] = p9[2]
+        if (p9[3] in pgl) wst[w] = p9[3]
         if (!(s in lo) || $4 + 0 < lo[s]) lo[s] = $4 + 0 }
       if ($5 != "") { pin[w] = 1; haspin[s] = 1 }
-      if ($2 != "" && $3 != "agent") agp[w] = 1
+      if ($2 != "" && $3 !~ away) agp[w] = 1
       if ($1 in st) { has[w] = 1
         if (ep[$1] > key[w]) key[w] = ep[$1]
-        if (st[$1] == "blocked" && $3 != "agent") blk[w] = 1
-        if (!(st[$1] == "blocked" && $3 == "agent") && rk[st[$1]] > wr[w])
-          wr[w] = rk[st[$1]] } }
+        if ($3 == "passive") {
+          # PASSIVE: its own tab, in the passive marks, never blocked (it
+          # owes nobody an answer); any live turn reads as working.
+          p = (st[$1] == "idle") ? 1 : 2; if (p > pr[w]) pr[w] = p }
+        else {
+          if (st[$1] == "blocked" && $3 !~ away) blk[w] = 1
+          if (!(st[$1] == "blocked" && $3 == "agent") && rk[st[$1]] > wr[w])
+            wr[w] = rk[st[$1]] } } }
     END {
       for (w in wid) {
-        g = (w in wr) ? gl[wr[w]] : ((w in agp) ? ENVIRON["GU"] : "")
+        # An agent the human may owe a look wins the tab; then a passive
+        # window, the state its loop declared (mux agent state) over what its
+        # records say; the plug only for an agent mux started.
+        g = ""
+        if (w in wr) g = gl[wr[w]]
+        else if (w in wst) g = pgl[wst[w]]
+        else if (w in pr) g = (pr[w] == 1) ? pgl["idle"] : pgl["working"]
+        else if (w in agp) g = ENVIRON["GU"]
         want_g[w] = g; if (g != "") na[ws[w]]++ }
       for (w in wid) {
         g = (na[ws[w]] >= 2) ? want_g[w] : ""
@@ -583,7 +603,8 @@ _dn() {
 # decides, or cutting the names would make everything fit and end the mode.
 _pinned_width() {
   printf '%s\n' "$_panes" | awk -F'\t' -v cut="$MUX_BAR_TIGHT_WIN" \
-    -v on="${_winw_cur:-}" '
+    -v on="${_winw_cur:-}" \
+    -v pg=" $MUX_PGLYPH_WORKING $MUX_PGLYPH_IDLE $MUX_PGLYPH_FAILED " '
     NF < 10 { next }
     { k = $10 SUBSEP $4
       if (k in seen) next
@@ -591,10 +612,11 @@ _pinned_width() {
       t = $6; gsub(/#\[[^]]*\]/, "", t)
       # The state glyph draws 2 columns plus its space, which length()
       # counts as bytes in one awk and characters in another: cut it out
-      # and count it as exactly 3.
-      g = ""; gw = 0; if (index($9, "/")) g = substr($9, index($9, "/") + 1)
+      # and count it as exactly 3 (a passive glyph, 1 column: 2).
+      g = ""; gw = 0; if (split($9, p9, "/") >= 2) g = p9[2]
       if (g != "" && (gi = index(t, g " ")) > 0) {
-        t = substr(t, 1, gi - 1) substr(t, gi + length(g) + 1); gw = 3 }
+        t = substr(t, 1, gi - 1) substr(t, gi + length(g) + 1)
+        gw = (index(pg, " " g " ") > 0) ? 2 : 3 }
       w = length(t) + 1 + gw; L = length($7)
       if (on != "" && L > on + 0) w = w - (on + 1) + L
       tw = w; if (L > cut + 0) tw = w - L + cut + 1

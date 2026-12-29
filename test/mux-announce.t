@@ -138,6 +138,11 @@ FAKE_ALWAYS=1
 [ -z "$(ann 'global working api' 'global blocked api')" ] \
   || fail "\`notify always\` on a worker overrode the attention marker"
 FAKE_ALWAYS= FAKE_ATTN=
+# PASSIVE is owed to nobody: a headless worker's window never rings.
+FAKE_VIS=0 FAKE_ATTN=passive
+[ -z "$(ann 'global working api' 'global blocked api')" ] \
+  || fail "a passive pane rang the human"
+FAKE_ATTN=
 
 # `hybrid` MEANS BOTH, so it announces: a pane the human may also be asked
 # about must not go quiet, and failing toward the human is the direction that

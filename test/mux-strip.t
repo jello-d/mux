@@ -933,6 +933,21 @@ glyph [$_g] was not held as 3 columns"
     _w=$((_w + 7))
   done
 done
+# A PASSIVE glyph is one column: held as `X ` would be, 2 with its space.
+for _g in "$MUX_PGLYPH_WORKING" "$MUX_PGLYPH_FAILED"; do
+  _w=60
+  while [ "$_w" -le 160 ]; do
+    { cat "$T/panes.base"
+      printf '%%99\t\t\t1\t1\t1:X log\tlog\t@9\t\tgolf\n'; } >"$PANES"
+    _plain=$(rw delta "$_w" 8/8/ 0)
+    { cat "$T/panes.base"
+      printf '%%99\t\t\t1\t1\t1:%s log\tlog\t@9\t/%s\tgolf\n' "$_g" "$_g"
+    } >"$PANES"
+    [ "$(rw delta "$_w" 8/8/ 0)" = "$_plain" ] || fail "width $_w: a \
+passive glyph [$_g] was not held as 2 columns"
+    _w=$((_w + 7))
+  done
+done
 { cat "$T/panes.base"
   printf '%%99\t\t\t1\t1\t1:a-very-long-log-window-name\t%s\t@9\t\tgolf\n' \
     a-very-long-log-window-name; } >"$PANES"
@@ -1196,6 +1211,47 @@ grep -q -- "@46 @mux-wglyph $MUX_GLYPH_UNWIRED" "$RANKLOG" \
   || fail "an agent pane with no record drew no plug: [$(cat "$RANKLOG")]"
 rm -f "$_ad/41.hum"
 grep -v '^%46' "$PANES" >"$PANES.n"; mv -f "$PANES.n" "$PANES"
+# PASSIVE windows say their state on their OWN TAB, in the passive marks,
+# and nowhere else. Window 1's loop declared `failed` (no hooks, no record);
+# window 2's hooked agent is blocked, which a passive window never says
+# (any live turn reads working); window 3's loop declared working over an
+# idle record; window 4 started an agent that never reported, and a passive
+# window draws no plug. The session's chip follows main alone: the blocked
+# passive worker does not paint it.
+printf 'rank\ncoord\n' >"$SESSIONS"
+{ printf '%%60\t1\t\t0\t\t0:main\tmain\t@60\t\tcoord\n'
+  printf '%%61\t\tpassive\t1\t\t1:w1\tw1\t@61\t//failed\tcoord\n'
+  printf '%%62\t1\tpassive\t2\t\t2:w2\tw2\t@62\t\tcoord\n'
+  printf '%%63\t1\tpassive\t3\t\t3:w3\tw3\t@63\t//working\tcoord\n'
+  printf '%%64\t1\tpassive\t4\t\t4:w4\tw4\t@64\t\tcoord\n'
+} >>"$PANES"
+agent_rec "$_ad/60" working %60 900 coord
+agent_rec "$_ad/62" blocked %62 950 coord
+agent_rec "$_ad/63" idle %63 950 coord
+: >"$RANKLOG"
+_o=$(vis "$(rw coord 300 8/8/ 0)")
+for _want in "@60 @mux-wglyph $GW" "@61 @mux-wglyph $MUX_PGLYPH_FAILED" \
+    "@62 @mux-wglyph $MUX_PGLYPH_WORKING" \
+    "@63 @mux-wglyph $MUX_PGLYPH_WORKING"; do
+  grep -q -- "$_want" "$RANKLOG" || fail "passive tab: no [$_want] in \
+[$(cat "$RANKLOG")]"
+done
+grep -q -- '-w -t @64 @mux-wglyph' "$RANKLOG" && fail "a passive window \
+drew a glyph with nothing to say: [$(cat "$RANKLOG")]"
+case $_o in
+  *"$GB coord"*) fail "a blocked passive worker painted its session: [$_o]" ;;
+  *"$GW coord"*) ;;
+  *) fail "the coordinator's own state left the chip: [$_o]" ;;
+esac
+# An idle record alone reads idle, in the passive mark.
+sed 's|@63\t//working|@63\t|' "$PANES" >"$PANES.n"; mv -f "$PANES.n" "$PANES"
+: >"$RANKLOG"
+rw coord 300 8/8/ 0 >/dev/null
+grep -q -- "@63 @mux-wglyph $MUX_PGLYPH_IDLE" "$RANKLOG" || fail "an idle \
+passive window: no [$MUX_PGLYPH_IDLE] in [$(cat "$RANKLOG")]"
+grep -v '^%6[0-4]' "$PANES" >"$PANES.n"; mv -f "$PANES.n" "$PANES"
+rm -f "$_ad/60" "$_ad/62" "$_ad/63"
+printf 'rank\n' >"$SESSIONS"
 # AN EXPLICIT PIN takes the place of the first window: window 2 pinned, so
 # window 0 ranks and window 2 loses its rank.
 sed 's/^\(%42\t1\t\t2\t\)\t/\11\t/' "$PANES" >"$PANES.n"

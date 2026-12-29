@@ -47,7 +47,7 @@ MUX_PIN_CLASS='[12345678]'
 #     $4 DIR        the working directory, or empty for the session's
 #     $5 CMD        the command to run, or empty for a plain shell
 #     $6 CONTROL    human|agent|hybrid, or empty to leave undeclared
-#     $7 ATTENTION  human|agent|hybrid, or empty to leave undeclared
+#     $7 ATTENTION  human|agent|hybrid|passive, or empty for undeclared
 #     $8 SWITCH     1 to select the new window, anything else to stay put
 #     $9 PIN        1 to pin it (@mux-pin): drawn first on the bar, outside
 #                   the scrolling window list, never scrolled off
@@ -92,10 +92,11 @@ mux_window_open() {
   # THE VOCABULARY LIVES IN `mux-class_lib`, which a caller sources. An
   # empty value means "leave it undeclared", this function's own business,
   # so only a non-empty one is put to the shared rule.
-  for _mwc in "$_mwctl" "$_mwattn"; do
-    [ -z "$_mwc" ] && continue
-    mux_class_valid "$_mwc" || {
-      MUX_WIN_ERR="a class is human|agent|hybrid, not: $_mwc"
+  for _mwc in control:"$_mwctl" attention:"$_mwattn"; do
+    case $_mwc in *:) continue ;; esac
+    mux_class_valid_for "${_mwc%%:*}" "${_mwc#*:}" || {
+      MUX_WIN_ERR="${_mwc%%:*} is $(mux_class_words "${_mwc%%:*}"), not: \
+${_mwc#*:}"
       return 2; }
   done
 

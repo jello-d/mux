@@ -39,6 +39,11 @@ cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
 _sock=
 [ "${1:-}" = -L ] && _sock=$2
+# pane<TAB>attention, for the human-surface filter: $PANES_ATTN, the same
+# answer on every socket, since each case sets one world.
+case "$*" in
+*list-panes*) printf '%s' "${PANES_ATTN:-}"; exit 0 ;;
+esac
 case " ${WATCHED:-} " in
 *" $_sock "*) printf '/dev/pts/1\n' ;;
 esac
@@ -49,7 +54,7 @@ chmod +x "$T/bin/tmux"
 sum() {
   env -u TMUX -u MUX_SHARE MUX_DIR="$MUX_DIR" MUX_CACHE="$MUX_CACHE" \
     XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PATH="$T/bin:$PATH" \
-    WATCHED="${WATCHED:-}" \
+    WATCHED="${WATCHED:-}" PANES_ATTN="${PANES_ATTN:-}" \
     "$HERE/bin/mux" agent-summary "$@" 2>&1
 }
 eq() { [ "$2" = "$3" ] || fail "$1: got [$2] want [$3]"; }
@@ -57,6 +62,14 @@ eq() { [ "$2" = "$3" ] || fail "$1: got [$2] want [$3]"; }
 # --- headless, no context configured: the BASELINE partition ---------------
 # The regression: this must be `global`, not the retired `default`.
 eq headless "$(sum)" "blocked 1"
+# THE TRAY IS A HUMAN SURFACE: a pane owed to its supervisor (`agent`) or
+# to nobody (`passive`) never colours it, the strip's rule. alpha's blocked
+# pane gone, bravo's working one is what is left.
+for _a in agent passive; do
+  PANES_ATTN=$(printf '%%1\t%s\n%%2\t\n' "$_a")
+  eq "away-$_a" "$(sum)" "working 1"
+done
+unset PANES_ATTN
 
 # An explicit namespace still wins.
 eq explicit-global "$(sum global)" "blocked 1"

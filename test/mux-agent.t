@@ -123,6 +123,14 @@ case "$*" in
 # SESSION-SCOPED, and that is how the window resolver gets membership from
 # the live server instead of from a record's window field, which is a
 # recyclable INDEX. The -s arm comes first, since both match *list-panes*.
+# The window matcher (pin, state) asks id, EFFECTIVE attention, name;
+# PASSIVE lists the window ids whose pane is passive.
+*list-panes*-s*'@mux-attention'*)
+  _j=$*; _ss=${_j##*-t =}; _ss=${_ss%% *}
+  awk -F'\t' -v s="$_ss" -v k="$_sock" -v pa=" ${PASSIVE:-} " \
+    '$1 == s && $5 == k {
+       a = index(pa, " " $2 " ") ? "passive" : ""
+       print $2 "\t" a "\t" $3 }' "${PANESFILE:-/dev/null}" ;;
 *list-panes*-s*)
   [ -z "${NOSERVER:-}" ] || exit 1
   # `_j=$*` FIRST. POSIX applies pattern removal on `$*` to EACH parameter,
@@ -216,6 +224,7 @@ run() {   # <args...> -> stdout in $OUT, exit in $RC
     WINNAME="${WINNAME:-main}" MUX_LOG="$T/log" \
     CLASS1="${CLASS1:-}" CLASS2="${CLASS2:-}" \
     NOSERVER="${NOSERVER:-}" NOSESSION="${NOSESSION:-}" ATTN="${ATTN:-}" \
+    PASSIVE="${PASSIVE:-}" \
     NEWIDX="${NEWIDX:-3}" PANESFILE="${PANESFILE:-/dev/null}" \
     NEWWID="${NEWWID:-@3}" CLIENTSFILE="${CLIENTSFILE:-/dev/null}" \
     SESSFILE="${SESSFILE:-}" MODE="${MODE:-}" FROMID="${FROMID:-}" \
@@ -1168,6 +1177,21 @@ eq "open-cross" "$(jq 'd["status"]')" refused
 eq "open-cross-reason" "$(jq 'd["reason"]')" cross-partition
 eq "open-cross-override" "$(jq 'd["override"]')" none
 
+# PASSIVE is a word for attention only: owed to nobody (a window whose
+# state shows on its own tab). Control refuses it, and nothing is opened.
+: >"$CAPLOG"
+run open alpha --name w1 --attention passive
+eq open-passive-rc "$RC" 0
+case "$(cat "$CAPLOG")" in
+  *'@mux-attention passive'*) ;;
+  *) fail "open --attention passive did not mark the pane: $(cat "$CAPLOG")" ;;
+esac
+: >"$CAPLOG"
+run open alpha --name w1 --control passive
+eq open-ctl-passive-rc "$RC" 2
+case "$(cat "$CAPLOG")" in
+  *new-window*) fail "a refused class still opened a window" ;;
+esac
 # `open --pin`: the window the caller wants to keep on the bar.
 : >"$CAPLOG"
 run open alpha --name main --pin
@@ -1297,6 +1321,21 @@ case "$(cat "$CAPLOG")" in
   *set-option*) fail \
     "it refused and wrote the option anyway: $(cat "$CAPLOG")" ;;
 esac
+
+# PASSIVE ranks with agent: from human it RELAXES (refused here, no tty),
+# from agent it moves neither way and goes through. Control refuses it.
+: >"$CAPLOG"
+ATTN=human run class alpha --attention passive; unset ATTN
+eq class-passive-relax "$(jq 'd.get("reason")')" relax
+: >"$CAPLOG"
+ATTN=agent run class alpha --attention passive; unset ATTN
+eq class-passive-rc "$RC" 0
+case "$(cat "$CAPLOG")" in
+  *'@mux-attention passive'*) ;;
+  *) fail "agent -> passive set nothing: $(cat "$CAPLOG")" ;;
+esac
+run class alpha --control passive
+eq class-ctl-passive-rc "$RC" 2
 
 # CONTROL IS JUDGED ON THE EFFECTIVE CLASS. An unmarked pane in a hybrid
 # session IS hybrid, so marking it hybrid relaxes nothing and goes through;
@@ -2006,6 +2045,61 @@ run pin pinme
 eq pin-usage-rc "$RC" 2
 run pin pinme --window feed --bogus
 eq pin-bogus-rc "$RC" 2
+
+# --- state: a PASSIVE window says what it is doing ----------------------
+# A headless worker fires no hooks, so its loop declares the state, written
+# as @mux-wstate on the window, by id. Only a passive window takes one.
+cp "$T/panes.pin" "$PANESFILE"
+PASSIVE=@22
+: >"$CAPLOG"
+run state pinme --window worker working
+eq st-rc "$RC" 0
+eq st-status "$(jq 'd["status"]')" ok
+eq st-window "$(jq 'd["window"]')" @22
+eq st-name "$(jq 'd["name"]')" worker
+eq st-state "$(jq 'd["state"]')" working
+case "$(_pinlog)" in
+  *'set-option -w -t @22 @mux-wstate working'*) ;;
+  *) fail "state did not set @mux-wstate on @22 by id: $(_pinlog)" ;;
+esac
+for _sv in idle failed; do
+  : >"$CAPLOG"
+  run state pinme --window @22 "$_sv"
+  eq "st-$_sv" "$(jq 'd["state"]')" "$_sv"
+  case "$(_pinlog)" in
+    *"@mux-wstate $_sv"*) ;; *) fail "state $_sv not written: $(_pinlog)" ;;
+  esac
+done
+: >"$CAPLOG"
+run state pinme --window worker none
+eq st-none-rc "$RC" 0
+eq st-none "$(jq 'd["state"]')" None
+case "$(_pinlog)" in
+  *'set-option -wu -t @22 @mux-wstate'*) ;;
+  *) fail "state none did not unset @mux-wstate: $(_pinlog)" ;;
+esac
+# A window whose attention is the human's speaks through its records: a
+# caller may not paint it.
+: >"$CAPLOG"
+run state pinme --window feed working
+eq st-notpassive-rc "$RC" 1
+eq st-notpassive-reason "$(jq 'd["reason"]')" not-passive
+eq st-notpassive-wrote "$(_pinlog)" ""
+for _sv in busy '' blocked; do
+  : >"$CAPLOG"
+  run state pinme --window worker "$_sv"
+  eq "st-bad-[$_sv]-rc" "$RC" 2
+  eq "st-bad-[$_sv]-wrote" "$(_pinlog)" ""
+done
+: >"$CAPLOG"
+run state wsess --window main working --partition work
+eq st-cross-reason "$(jq 'd["reason"]')" cross-partition
+eq st-cross-wrote "$(_pinlog)" ""
+run state pinme --window nosuch working
+eq st-unknown-rc "$RC" 1
+SETFAIL=1 run state pinme --window worker idle; unset SETFAIL
+eq st-writefail-status "$(jq 'd["status"]')" refused
+unset PASSIVE
 cp "$T/panes.keep" "$PANESFILE"
 
 pass

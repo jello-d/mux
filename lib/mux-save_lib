@@ -79,7 +79,7 @@ emit_window() {
     # the human still wants to SEE is `control agent` with attention left
     # alone). Folding them would make that unsayable.
     case $_pn in
-      agent|hybrid) printf 'attention %s\n' "$_pn" ;;
+      agent|hybrid|passive) printf 'attention %s\n' "$_pn" ;;
     esac
   done
   tm list-panes -t "$1" -F '#{@mux-bottom}|#{pane_current_command}' \

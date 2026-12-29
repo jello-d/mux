@@ -383,7 +383,9 @@ _go_validate() {
         # `next-blocked`), which is the whole point of their being two. They
         # merely happen to take the same three words today. If one ever gains a
         # value the other must not, split this arm; nothing else here couples
-        # them.
+        # them. `passive` is that value, for attention only, and the
+        # difference is ONE validator (mux_class_valid_for) rather than a
+        # second arm: the grammar is still shared.
         #
         # QUALIFIES THE PANE JUST DECLARED, which is the shape `bottom` already
         # uses, because `pane`'s argument is the COMMAND and a modifier cannot
@@ -418,8 +420,8 @@ _go_validate() {
         # `mux-agent`'s `agent|hybrid` is still NOT a shorter spelling of it:
         # that is the narrower set a POLICY may grant, since `human` is refused
         # before the policy file is read at all.
-        mux_class_valid "$rest" || {
-          echo "mux: '$verb' wants human|agent|hybrid: $rest" >&2
+        mux_class_valid_for "$verb" "$rest" || {
+          echo "mux: '$verb' wants $(mux_class_words "$verb"): $rest" >&2
           exit "$MUX_EC_FAIL"; }
         ;;
       bottom)
