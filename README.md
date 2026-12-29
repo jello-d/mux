@@ -831,6 +831,15 @@ a different worker and reports success. Where a session holds several agent
 windows the bare form refuses and lists the ids rather than acting on
 whichever ranks worst.
 
+**Workers can be heard without calling you.** A window opened with
+`--attention passive` shows its state on its own tab, in plain marks, and
+never on the strip, a toast, the tray or `next-blocked`; a loop driving a
+headless worker can say what it is doing with `mux agent state` (a state,
+a line of activity text on the pane border, or read-only with a hint). In a
+**coordinator** session (`mux agent coordinate`, set by a human) only the
+main window may ask for you and every other window is passive. A sender can
+ask what became of a queued message with `mux agent queue --id`.
+
 **One JSON object on stdout, always, including on failure.** A reader never has
 to decide whether today's answer is a document or a sentence:
 
