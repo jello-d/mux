@@ -413,6 +413,14 @@ in the session but should never be called for.
   voice for it would be forgeable.
 - A hooked agent in a passive window needs no `state` calls: its records
   draw its tab (any live turn as working). A declared state wins over them.
+- `--text 'reading the api log'` puts a short activity line on the
+  window's top border (at most 120 characters, drawn literally; `''`
+  clears it). Say what the worker is doing now, not what it did.
+- `--readonly [--hint 'a log: use <your tell command>']` switches input
+  off for the window's panes, so a human typing into a log is told where
+  to go instead of being silently ignored; `--writable` undoes it.
+- The answer is what the window now holds: `state`, `text` (null when
+  unset) and `readonly`.
 
 ## A coordinator session
 

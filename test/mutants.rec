@@ -6965,16 +6965,16 @@ m st-notpassive-rc
 = state-takes-any-word
 f libexec/mux-agent
 t mux-agent
--     working|idle|failed|none) ;;
+-     ''|working|idle|failed|none) ;;
 +     *) ;;
 m st-bad-
 
 = state-none-writes-none
 f libexec/mux-agent
 t mux-agent
--   if [ "$_stval" = none ]; then set -- -wu -t "$_wmid" @mux-wstate
-+   if false; then set -- -wu -t "$_wmid" @mux-wstate
-m state none did not unset
+-     if [ "$_stval" = none ]; then set -- -wu -t "$_wmid" @mux-wstate
++     if false; then set -- -wu -t "$_wmid" @mux-wstate
+m st-none: got
 
 = save-drops-passive
 f lib/mux-save_lib
@@ -7059,3 +7059,60 @@ t mux-agent
 -     [ -z "$_cowin" ] || _out usage 2 "$_cou"
 +     :
 m co-off-window-rc
+
+= state-text-restyles-the-bar
+f libexec/mux-agent
+t mux-agent
+-   _stc=$(printf '%s' "$_stc" | sed 's/#/##/g')
++   :
+m st-text-stored
+
+= state-text-keeps-control-characters
+f libexec/mux-agent
+t mux-agent
+-   _stc=$(printf '%s' "$2" | tr -d '\000-\037\177')
++   _stc=$2
+m st-text-hash
+
+= state-text-unbounded
+f libexec/mux-agent
+t mux-agent
+- MUX_ST_TEXT_MAX=120
++ MUX_ST_TEXT_MAX=999
+m st-text-long-rc
+
+= state-text-answered-escaped
+f libexec/mux-agent
+t mux-agent
+-   _stwt=$(printf '%s' "$_stwt" | sed 's/##/#/g')
++   :
+m st-text-hash
+
+= state-border-never-drops
+f libexec/mux-agent
+t mux-agent
+-   if [ -n "$_stb" ] || [ "$_stbro" -gt 0 ]; then
++   if true; then
+m clearing the text left the border
+
+= state-border-ignores-readonly
+f libexec/mux-agent
+t mux-agent
+-   if [ -n "$_stb" ] || [ "$_stbro" -gt 0 ]; then
++   if [ -n "$_stb" ]; then
+m --readonly showed no hint border
+
+= state-readonly-never-disables
+f libexec/mux-agent
+t mux-agent
+-     _stflag=-d; [ "$_stro" = on ] || _stflag=-e
++     _stflag=-e
+m st-ro: got
+
+= state-asks-nothing
+f libexec/mux-agent
+t mux-agent
+-   [ -n "$_stval$_sthas_text$_stro" ] || _out usage 2 "$_stu"
++   :
+m st-bad-[]-rc
+

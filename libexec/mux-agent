@@ -1470,6 +1470,39 @@ if [ "$_verb" = pin ]; then
   exit "$MUX_EC_OK"
 fi
 
+# _st_clean TEXT -> _stc, the text as a border draws it literally: control
+# characters dropped and every `#` doubled (measured on tmux 3.6: a raw
+# `#[reverse]` in the option is drawn as a style, `##` as one `#`), so a
+# loop's words can never restyle the bar. Refused past MUX_ST_TEXT_MAX.
+MUX_ST_TEXT_MAX=120
+_st_clean() {   # <what> <text>
+  _stc=$(printf '%s' "$2" | tr -d '\000-\037\177')
+  [ "${#_stc}" -le "$MUX_ST_TEXT_MAX" ] \
+    || _out usage 2 "$1 is ${#_stc} characters; at most $MUX_ST_TEXT_MAX"
+  _stc=$(printf '%s' "$_stc" | sed 's/#/##/g')
+}
+
+# THE BORDER a passive window shows while it has something to say: its
+# activity text, then a read-only hint while its input is off. Held only
+# while either is set, so a window with neither keeps its own look.
+MUX_ST_BORDER='#{?#{@mux-wtext}, #{@mux-wtext} ,}'
+MUX_ST_BORDER="$MUX_ST_BORDER#{?#{pane_input_off},"
+MUX_ST_BORDER="$MUX_ST_BORDER #{?#{@mux-hint},#{@mux-hint},read-only} ,}"
+
+# _st_border WID -> show or drop the border, from what the window now holds.
+_st_border() {   # <wid>
+  _stb=$(_tx display-message -p -t "$1" '#{@mux-wtext}' 2>/dev/null) || _stb=
+  _stbro=$(_tx list-panes -t "$1" -F '#{pane_input_off}' 2>/dev/null \
+    | grep -c 1) || _stbro=0
+  if [ -n "$_stb" ] || [ "$_stbro" -gt 0 ]; then
+    _tx set-option -w -t "$1" pane-border-format "$MUX_ST_BORDER" \; \
+      set-option -w -t "$1" pane-border-status top 2>/dev/null
+  else
+    _tx set-option -wu -t "$1" pane-border-format \; \
+      set-option -wu -t "$1" pane-border-status 2>/dev/null
+  fi
+}
+
 if [ "$_verb" = state ]; then
   # --- state ---------------------------------------------------------
   # SAY WHAT A PASSIVE WINDOW IS DOING. A worker run headless (a loop
@@ -1478,15 +1511,27 @@ if [ "$_verb" = state ]; then
   # window's own tab and NOWHERE else: no strip chip, banner, tray or
   # next-blocked, because a passive window owes nobody an answer.
   #
+  #   STATE              working|idle|failed, or none to clear
+  #   --text T           a short activity line on the window's top border
+  #                      ('' clears it)
+  #   --readonly [--hint T]  switch the window's panes' input OFF: keys
+  #                      typed there go nowhere, so the border says so
+  #                      (the hint, else "read-only"); --writable undoes it
+  #
   # ONLY A PASSIVE WINDOW (a pane in it reads `passive`, its own class or a
-  # coordinator session's worker, `passive@ID`): a window
-  # whose attention is the human's speaks through its records, and letting
-  # a caller paint it would be a second, forgeable voice for the same pane.
-  _stsess= _stwin= _stpart= _stval=
+  # coordinator session's worker, `passive@ID`): a window whose attention
+  # is the human's speaks through its records, and letting a caller paint
+  # it would be a second, forgeable voice for the same pane.
+  _stsess= _stwin= _stpart= _stval= _sttext= _sthas_text= _stro= _sthint=
   while [ "$#" -gt 0 ]; do
     case $1 in
       --partition) _stpart=${2:-}; shift 2 || _usage ;;
       --window)    _stwin=${2:-}; shift 2 || _usage ;;
+      --text)      [ "$#" -ge 2 ] || _usage
+                   _sttext=$2; _sthas_text=1; shift 2 ;;
+      --readonly)  _stro=on; shift ;;
+      --writable)  _stro=off; shift ;;
+      --hint)      _sthint=${2:-}; shift 2 || _usage ;;
       -*) _out usage 2 "unknown option: $1" ;;
       *)  if [ -z "$_stsess" ]; then _stsess=$1
           elif [ -z "$_stval" ]; then _stval=$1
@@ -1494,14 +1539,18 @@ if [ "$_verb" = state ]; then
           shift ;;
     esac
   done
-  _stu="usage: mux agent state SESSION --window NAME|@ID"
-  _stu="$_stu working|idle|failed|none [--partition P]"
-  [ -n "$_stsess" ] && [ -n "$_stwin" ] && [ -n "$_stval" ] \
-    || _out usage 2 "$_stu"
+  _stu="usage: mux agent state SESSION --window NAME|@ID [STATE]"
+  _stu="$_stu [--text T] [--readonly [--hint T] | --writable]"
+  [ -n "$_stsess" ] && [ -n "$_stwin" ] || _out usage 2 "$_stu"
+  [ -n "$_stval$_sthas_text$_stro" ] || _out usage 2 "$_stu"
+  [ -z "$_sthint" ] || [ "$_stro" = on ] \
+    || _out usage 2 "--hint goes with --readonly"
   case $_stval in
-    working|idle|failed|none) ;;
+    ''|working|idle|failed|none) ;;
     *) _out usage 2 "a state is working|idle|failed|none, not: $_stval" ;;
   esac
+  [ -z "$_sthas_text" ] || { _st_clean --text "$_sttext"; _sttext=$_stc; }
+  [ -z "$_sthint" ] || { _st_clean --hint "$_sthint"; _sthint=$_stc; }
 
   _rp=$_stpart
   [ ! -r "$_lib/mux-context_lib" ] || . "$_lib/mux-context_lib"
@@ -1528,19 +1577,54 @@ if [ "$_verb" = state ]; then
        exit "$MUX_EC_FAIL" ;;
   esac
 
-  if [ "$_stval" = none ]; then set -- -wu -t "$_wmid" @mux-wstate
-  else set -- -w -t "$_wmid" @mux-wstate "$_stval"; fi
-  _tx set-option "$@" 2>/dev/null \
-    || _out refused 1 "could not set state $_stval on $_wmid in $_stsess"
-  mux_log agent "$_stsess $_wmid state=$_stval via state"
+  _stf="could not update $_wmid in $_stsess"
+  if [ -n "$_stval" ]; then
+    if [ "$_stval" = none ]; then set -- -wu -t "$_wmid" @mux-wstate
+    else set -- -w -t "$_wmid" @mux-wstate "$_stval"; fi
+    _tx set-option "$@" 2>/dev/null || _out refused 1 "$_stf"
+  fi
+  # An EMPTY text is stored as such: the border, the answer and every
+  # reader treat it as no text, so there is nothing to unset.
+  if [ -n "$_sthas_text" ]; then
+    _tx set-option -w -t "$_wmid" @mux-wtext "$_sttext" 2>/dev/null \
+      || _out refused 1 "$_stf"
+  fi
+  if [ -n "$_stro" ]; then
+    # EVERY PANE of the window: a log window is read-only as a whole.
+    _stflag=-d; [ "$_stro" = on ] || _stflag=-e
+    for _stp in $(_tx list-panes -t "$_wmid" -F '#{pane_id}' 2>/dev/null)
+    do
+      _tx select-pane "$_stflag" -t "$_stp" 2>/dev/null \
+        || _out refused 1 "$_stf"
+    done
+    if [ -n "$_sthint" ]; then set -- -w -t "$_wmid" @mux-hint "$_sthint"
+    else set -- -wu -t "$_wmid" @mux-hint; fi
+    _tx set-option "$@" 2>/dev/null || _out refused 1 "$_stf"
+  fi
+  [ -z "$_sthas_text$_stro" ] || _st_border "$_wmid" \
+    || _out refused 1 "$_stf"
+  mux_log agent "$_stsess $_wmid state=${_stval:--} text=${_sthas_text:+set}\
+ readonly=${_stro:--} via state"
 
+  # THE ANSWER IS WHAT THE WINDOW NOW HOLDS, read back, not the request:
+  # a caller changing one thing learns the rest.
+  _stnow=$(_tx display-message -p -t "$_wmid" \
+    '#{@mux-wstate}	#{@mux-wtext}' 2>/dev/null) || _stnow=
+  _stws=${_stnow%%	*}; _stwt=${_stnow#*	}
+  [ "$_stwt" != "$_stnow" ] || _stwt=
+  _stwt=$(printf '%s' "$_stwt" | sed 's/##/#/g')
+  _stron=$(_tx list-panes -t "$_wmid" -F '#{pane_input_off}' 2>/dev/null \
+    | grep -c 1) || _stron=0
   printf '{"status":%s,"partition":%s,"session":%s,"window":%s,' \
     "$(mux_json_str ok)" \
     "$(mux_json_str "${_rp:-global}")" \
     "$(mux_json_str "$_stsess")" \
     "$(mux_json_str "$_wmid")"
-  _stj=null; [ "$_stval" = none ] || _stj=$(mux_json_str "$_stval")
-  printf '"name":%s,"state":%s}\n' "$(mux_json_str "$_wmname")" "$_stj"
+  _stj=null; [ -z "$_stws" ] || _stj=$(mux_json_str "$_stws")
+  _stt=null; [ -z "$_stwt" ] || _stt=$(mux_json_str "$_stwt")
+  _str=false; [ "$_stron" -eq 0 ] || _str=true
+  printf '"name":%s,"state":%s,"text":%s,"readonly":%s}\n' \
+    "$(mux_json_str "$_wmname")" "$_stj" "$_stt" "$_str"
   exit "$MUX_EC_OK"
 fi
 

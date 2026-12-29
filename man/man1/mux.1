@@ -1151,23 +1151,36 @@ and
 (null when unpinned).
 .TP
 .B mux agent state \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR \
-working|idle|failed|none
+[working|idle|failed|none] [\-\-text \fIT\fR] \
+[\-\-readonly [\-\-hint \fIT\fR] | \-\-writable]
 Say what a PASSIVE window is doing (see
 .BR attention ):
 a worker run headless fires no hooks, so the loop driving it declares its
 state here. It shows on that window's own tab, in the passive marks, and
-nowhere else.
+nowhere else;
 .B none
-clears it. Refused with
+clears it.
+.B \-\-text
+puts a short activity line (at most 120 characters, drawn literally) on the
+window's top pane border, and an empty one clears it.
+.B \-\-readonly
+switches input OFF for every pane of the window, so keys typed into a log go
+nowhere, and the border says so with the
+.B \-\-hint
+or "read-only";
+.B \-\-writable
+undoes it. The border shows only while there is text or a read-only pane.
+Refused with
 .B reason: not\-passive
 for a window with no passive pane, which speaks through its records.
-Answers
+Answers what the window now holds:
 .BR window ,
-.B name
-and
+.BR name ,
 .B state
-(null after
-.BR none ).
+and
+.B text
+(null when unset) and
+.BR readonly .
 .TP
 .B mux agent coordinate \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR \
 [\-\-yes] | \-\-off
@@ -3091,7 +3104,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 17" ,
+.BR "agent contract 18" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP

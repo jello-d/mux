@@ -123,6 +123,17 @@ case "$*" in
 # SESSION-SCOPED, and that is how the window resolver gets membership from
 # the live server instead of from a record's window field, which is a
 # recyclable INDEX. The -s arm comes first, since both match *list-panes*.
+# A window's panes, and their input flags (state --readonly).
+*'list-panes -t @'*' -F #{pane_id}')
+  _j=$*; _sw=${_j##*-t }; _sw=${_sw%% *}
+  awk -F'\t' -v w="$_sw" -v k="$_sock" '$2 == w && $5 == k { print $4 }' \
+    "${PANESFILE:-/dev/null}" ;;
+*'list-panes -t @'*' -F #{pane_input_off}')
+  _j=$*; _sw=${_j##*-t }; _sw=${_sw%% *}
+  for _sp in $(awk -F'\t' -v w="$_sw" -v k="$_sock" \
+      '$2 == w && $5 == k { print $4 }' "${PANESFILE:-/dev/null}"); do
+    cat "$CAPLOG.wopt/$_sp.inoff" 2>/dev/null || echo 0
+  done ;;
 # The window matcher (pin, state) asks id, EFFECTIVE attention, name;
 # PASSIVE lists the window ids whose pane is passive; COWIN is a coordinator
 # window, making every OTHER window of the session read passive@COWIN.
@@ -164,7 +175,35 @@ case "$*" in
 # which is this stub's own header rule, met again.
 # $SETFAIL makes the write fail, as a vanished window would.
 *set-option*)    printf 'TMUX %s\n' "$*" >>"$CAPLOG"
-  [ -z "${SETFAIL:-}" ] || exit 1 ;;
+  [ -z "${SETFAIL:-}" ] || exit 1
+  # A WINDOW'S OPTIONS ARE KEPT (beside CAPLOG), so `state` can read back
+  # what it wrote: `-w[u] -t @ID @mux-NAME [VALUE]`, one command per call
+  # or several joined by `;`.
+  _wo=$CAPLOG.wopt; mkdir -p "$_wo" 2>/dev/null || exit 0
+  _u= _t= _n=
+  for _a in "$@"; do
+    if [ "$_t" = next ]; then _t=$_a; continue; fi
+    case $_a in
+      -wu) _u=1 ;;  -w) _u= ;;  -t) _t=next ;;
+      ';') _t= _n= _u= ;;
+      @mux-*) [ -n "$_t" ] || continue
+              _n=${_a#@mux-}
+              [ -z "$_u" ] || rm -f "$_wo/$_t.$_n" ;;
+      *) [ -n "$_n" ] && [ -z "$_u" ] && printf '%s' "$_a" >"$_wo/$_t.$_n"
+         _n= ;;
+    esac
+  done ;;
+*select-pane*)   printf 'TMUX %s\n' "$*" >>"$CAPLOG"
+  _wo=$CAPLOG.wopt; mkdir -p "$_wo" 2>/dev/null || exit 0
+  _j=$*; _sp=${_j##*-t }; _sp=${_sp%% *}
+  case $_j in *' -d '*) echo 1 ;; *) echo 0 ;; esac >"$_wo/$_sp.inoff" ;;
+*'display-message -p -t @'*'#{@mux-wstate}'*)
+  _j=$*; _sw=${_j##*-t }; _sw=${_sw%% *}
+  printf '%s\t%s\n' "$(cat "$CAPLOG.wopt/$_sw.wstate" 2>/dev/null)" \
+    "$(cat "$CAPLOG.wopt/$_sw.wtext" 2>/dev/null)" ;;
+*'display-message -p -t @'*'#{@mux-wtext}')
+  _j=$*; _sw=${_j##*-t }; _sw=${_sw%% *}
+  cat "$CAPLOG.wopt/$_sw.wtext" 2>/dev/null; echo ;;
 # ATTENTION NEEDS ITS OWN ARM, and its absence made a whole case vacuous:
 # `class` reads the pane's CURRENT class to decide the direction, an
 # unanswered query falls back to `human`, so "escalate to human" was a
@@ -2101,6 +2140,71 @@ run state pinme --window nosuch working
 eq st-unknown-rc "$RC" 1
 SETFAIL=1 run state pinme --window worker idle; unset SETFAIL
 eq st-writefail-status "$(jq 'd["status"]')" refused
+# --text: a short activity line, on the window's top border. The answer is
+# what the window now HOLDS, so the state set above is still reported.
+rm -rf "$CAPLOG.wopt"; : >"$CAPLOG"
+run state pinme --window worker working
+run state pinme --window worker --text 'reading the api log'
+eq st-text-rc "$RC" 0
+eq st-text "$(jq 'd["text"]')" 'reading the api log'
+eq st-text-keeps-state "$(jq 'd["state"]')" working
+eq st-text-readonly "$(jq 'd["readonly"]')" False
+case "$(_pinlog)" in
+  *'@mux-wtext reading the api log'*'pane-border-status top'*) ;;
+  *) fail "--text did not set the text and show the border: $(_pinlog)" ;;
+esac
+# A `#` is DOUBLED in the option, so a loop's words cannot restyle the bar,
+# and answered as written; control characters are dropped.
+run state pinme --window worker --text "$(printf 'PR #12 #[reverse]x\033')"
+eq st-text-hash "$(jq 'd["text"]')" 'PR #12 #[reverse]x'
+eq st-text-stored "$(cat "$CAPLOG.wopt/@22.wtext")" 'PR ##12 ##[reverse]x'
+run state pinme --window worker --text "$(printf '%0121d' 0)"
+eq st-text-long-rc "$RC" 2
+# '' clears it, and with nothing left to say the border goes too.
+: >"$CAPLOG"
+run state pinme --window worker --text ''
+eq st-text-cleared "$(jq 'd["text"]')" None
+case "$(_pinlog)" in
+  *'-wu -t @22 pane-border-status'*) ;;
+  *) fail "clearing the text left the border: $(_pinlog)" ;;
+esac
+# --readonly: EVERY pane of the window, input off, the hint on the border.
+printf 'pinme\t@22\tworker\t%%25\tglobal\t2\n' >>"$PANESFILE"
+: >"$CAPLOG"
+run state pinme --window worker --readonly --hint 'a log: use tell'
+eq st-ro-rc "$RC" 0
+eq st-ro "$(jq 'd["readonly"]')" True
+for _p in %22 %25; do
+  case "$(_pinlog)" in
+    *"select-pane -d -t $_p"*) ;;
+    *) fail "--readonly left $_p writable: $(_pinlog)" ;;
+  esac
+done
+case "$(_pinlog)" in
+  *'@mux-hint a log: use tell'*'pane-border-status top'*) ;;
+  *) fail "--readonly showed no hint border: $(_pinlog)" ;;
+esac
+: >"$CAPLOG"
+run state pinme --window worker --writable
+eq st-writable "$(jq 'd["readonly"]')" False
+case "$(_pinlog)" in
+  *'select-pane -e -t %22'*'select-pane -e -t %25'*'-wu -t @22 @mux-hint'*) ;;
+  *) fail "--writable did not undo it: $(_pinlog)" ;;
+esac
+case "$(_pinlog)" in
+  *'-wu -t @22 pane-border-status'*) ;;
+  *) fail "--writable left the border: $(_pinlog)" ;;
+esac
+run state pinme --window worker --hint 'no readonly'
+eq st-hint-alone-rc "$RC" 2
+run state pinme --window worker
+eq st-nothing-rc "$RC" 2
+# Read-only refuses a window the human is owed, like every state write.
+: >"$CAPLOG"
+run state pinme --window feed --readonly
+eq st-ro-notpassive-reason "$(jq 'd["reason"]')" not-passive
+eq st-ro-notpassive-wrote "$(_pinlog)" ""
+cp "$T/panes.pin" "$PANESFILE"
 unset PASSIVE
 # A COORDINATOR SESSION's workers are passive whatever their own class, so
 # their loops may say what they do; the coordinator window itself may not.
