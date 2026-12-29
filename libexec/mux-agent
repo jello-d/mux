@@ -271,7 +271,7 @@ WSEOF
 }
 
 case $_verb in
-  read|wait|send|class|stream|interrupt|queue|pin|state|coordinate)
+  read|wait|send|class|stream|interrupt|queue|pin|state|coordinate|self)
     . "$_lib/mux-paths_lib"
     . "$_lib/mux-agent-state_lib" ;;
 esac
@@ -1797,12 +1797,18 @@ EOF
   # already assumes and is the safe direction. null would read as "unknown"
   # and invite a caller to guess.
   _sfc=$(_tx show-options -pqv -t "$TMUX_PANE" @mux-control 2>/dev/null)
-  _sfa=$(_tx show-options -pqv -t "$TMUX_PANE" @mux-attention 2>/dev/null)
+  # ATTENTION IS THE EFFECTIVE ONE, the format every human surface asks
+  # (MUX_ATTN_FMT): a worker in a coordinator session is passive whatever
+  # its own marker, and it reads `passive@ID`, the coordinator's window.
+  _sfa=$(_tx display-message -p -t "$TMUX_PANE" "$MUX_ATTN_FMT" \
+    2>/dev/null) || _sfa=
+  _sfco=
+  case $_sfa in passive@*) _sfco=${_sfa#passive@}; _sfa=passive ;; esac
   # THE SESSION'S MODE, and control is the EFFECTIVE class it implies.
   _sfm=$(_tx show-options -qv -t "$TMUX_PANE" @mux-mode 2>/dev/null) || _sfm=
   mux_mode_valid "$_sfm" || _sfm=human
   _sfc=$(mux_class_effective "$_sfc" "$_sfm")
-  case ${_sfa:-} in (agent|hybrid) ;; (*) _sfa=human ;; esac
+  case ${_sfa:-} in (agent|hybrid|passive) ;; (*) _sfa=human ;; esac
 
   printf '{"status":"ok","partition":%s,"session":%s,"window":%s,' \
     "$(mux_json_str "$_rp")" \
@@ -1812,8 +1818,9 @@ EOF
     "$(mux_json_str "$_sfwid")" \
     "$(mux_json_str "$_sfwn")" \
     "$(mux_json_str "$TMUX_PANE")"
-  printf '"control":%s,"attention":%s,"mode":%s}\n' \
-    "$(mux_json_str "$_sfc")" "$(mux_json_str "$_sfa")" \
+  _sfcj=null; [ -z "$_sfco" ] || _sfcj=$(mux_json_str "$_sfco")
+  printf '"control":%s,"attention":%s,"coordinator":%s,"mode":%s}\n' \
+    "$(mux_json_str "$_sfc")" "$(mux_json_str "$_sfa")" "$_sfcj" \
     "$(mux_json_str "$_sfm")"
   exit "$MUX_EC_OK"
 fi

@@ -7137,3 +7137,17 @@ t mux-save
 -       *) printf 'pin\n' ;;
 +       *) printf 'pin %s\n' "$_wp" ;;
 m window feed did not save [pin]
+
+= self-reports-raw-attention
+f libexec/mux-agent
+t mux-agent
+-   case $_sfa in passive@*) _sfco=${_sfa#passive@}; _sfa=passive ;; esac
++   :
+m self-co-attention
+
+= self-hides-passive
+f libexec/mux-agent
+t mux-agent
+-   case ${_sfa:-} in (agent|hybrid|passive) ;; (*) _sfa=human ;; esac
++   case ${_sfa:-} in (agent|hybrid) ;; (*) _sfa=human ;; esac
+m self-passive

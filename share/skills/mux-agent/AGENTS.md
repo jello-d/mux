@@ -39,7 +39,7 @@ mux agent self
 ```json
 {"status":"ok","partition":"global","session":"api","window":0,
  "window_id":"@4","window_name":"build-1","pane":"%7",
- "control":"agent","attention":"agent"}
+ "control":"agent","attention":"agent","coordinator":null,"mode":"hybrid"}
 ```
 
 The answer to "who am I" before you can be addressed at all. Report
@@ -57,6 +57,9 @@ reach you with `read`, `send` and `class` without guessing.
   separate on purpose. A worker handing off to the human has its `attention`
   moved to `human` while its supervisor keeps `control`, so the supervisor can
   go on nudging it through the handover.
+- `attention` is the EFFECTIVE one: in a coordinator session every window but
+  the coordinator reads `passive`, and `coordinator` names that window's id
+  (null elsewhere).
 - It refuses, rather than guessing, when there is no pane to be: outside tmux
   at all, or with a `$TMUX_PANE` this server does not have.
 

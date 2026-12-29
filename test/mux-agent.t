@@ -1690,6 +1690,17 @@ eq self-wname "$(jq 'd["window_name"]')" main
 # A NUMBER AND NOT A STRING, asserted because `mux_json_num` is what makes it
 # one and a quoted index would make every caller parse it.
 eq self-window-typed "$(jq 'type(d["window"]).__name__')" int
+eq self-no-coordinator "$(jq 'd["coordinator"]')" None
+# PASSIVE is reported as such (it once read `human`), and a coordinator
+# session's worker reads its EFFECTIVE attention: passive, naming the
+# coordinator window.
+ATTN=passive selfrun /run/u/tmux-1000/global,9,0 %1; unset ATTN
+eq self-passive "$(jq 'd["attention"]')" passive
+ATTN=passive@@4 selfrun /run/u/tmux-1000/global,9,0 %1; unset ATTN
+eq self-co-attention "$(jq 'd["attention"]')" passive
+eq self-co-coordinator "$(jq 'd["coordinator"]')" @4
+ATTN=bogus selfrun /run/u/tmux-1000/global,9,0 %1; unset ATTN
+eq self-bogus-attention "$(jq 'd["attention"]')" human
 
 # THE TAB SEPARATION IS LOAD-BEARING, and this is the case that says so: a
 # window name holding a space comes back whole. tmux does not expand `\t` in

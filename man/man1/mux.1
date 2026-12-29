@@ -2737,7 +2737,11 @@ rather than taking a claim: the
 .BR pane ,
 .BR control ,
 .B attention
-and
+(the effective one:
+.B passive
+in a coordinator session's worker),
+.B coordinator
+(that window's id, else null) and
 .BR mode .
 The partition comes from the caller's own SOCKET and not from
 .BR context\-command ,
@@ -3107,7 +3111,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 18" ,
+.BR "agent contract 19" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP
