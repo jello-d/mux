@@ -15,6 +15,11 @@ set -eu
 _name=mux-lab-guard
 . "$(dirname "$0")/harness_lib"
 
+# The alarm reads /proc/PID/fd, and the lab it guards runs only where that
+# exists (Linux compositors, bwrap): elsewhere there is nothing to hold.
+[ -d /proc/self/fd ] || {
+  printf 'skip %s (no /proc: the lab is Linux-only)\n' "$_name"; exit 0; }
+
 _me=test
 deps() { :; }
 # shellcheck source=test/lab/avail_lib

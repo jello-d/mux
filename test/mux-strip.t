@@ -857,7 +857,10 @@ rw() {
     "$HERE/libexec/mux-agent-state-render" "$1" testclient "$2" "$3" "$4" \
     2>/dev/null
 }
-cols() { vis "$1" | awk '{ print length($0) }'; }
+# CHARACTERS IN ANY LOCALE: awk's length() counts bytes under C (the macOS
+# runner) and characters under UTF-8, so continuation bytes are dropped first.
+cols() { vis "$1" | LC_ALL=C awk '{ gsub(/[\200-\277]/, "")
+  print length($0) }'; }
 rm -f "$T"/run/mux/agent-state/global/*
 printf 'alpha\nbravo\ncharlie\ndelta\necho\nfoxtrot\ngolf\nhotel\n' \
   >"$SESSIONS"
@@ -1125,7 +1128,7 @@ unset SRL
 # supervisor, so it ranks by epoch and is not promoted. Window 4 has no agent
 # record and its stale rank is cleared.
 _ad=$T/run/mux/agent-state/global
-rm -f "$_ad"/*
+rm -f "${_ad:?}"/*
 printf 'rank\n' >"$SESSIONS"
 { printf '%%40\t1\t\t0\t\t0:main\tmain\t@40\t\trank\n'
   printf '%%41\t1\t\t1\t\t1:a\ta\t@41\t\trank\n'
@@ -1291,7 +1294,7 @@ grep -q -- '-wu -t @42 @mux-rank' "$RANKLOG" \
   && grep -q -- '@40 @mux-rank 2' "$RANKLOG" \
   || fail "an explicit pin did not free the first window to rank: [$(cat \
 "$RANKLOG")]"
-rm -f "$_ad"/*
+rm -f "${_ad:?}"/*
 
 # --- THE ATTENTION FORMAT, on a real tmux -----------------------------------
 # Every surface above is fed field values by a stub, so the FORMAT that

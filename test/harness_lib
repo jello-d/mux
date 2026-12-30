@@ -261,6 +261,12 @@ trap "rm -rf $_CLEAN" EXIT INT TERM
 unset TMUX TMUX_PANE MUX_SHARE MUX_VIEW_SOCKET
 unset MUX_DIR MUX_CACHE MUX_STATE
 
+# THE XDG BASES ARE THE SIXTH, found on a GitHub runner, which exports
+# XDG_CONFIG_HOME: each is an absolute path that WINS over the HOME pin, so
+# mux-hookenv resolved the runner's real ~/.config/mux. Unset as a class, so
+# every base derives from the pinned HOME; a test wanting one sets it.
+unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_DATA_HOME
+
 # AND `XDG_RUNTIME_DIR` IS THE THIRD HOLE, found 2026-10-01 the same way. The
 # HOME pin cannot cover it: it is an absolute path of its own, so every test
 # wanting agent state pinned it BY NAME, which is the fragility this file's own
