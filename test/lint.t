@@ -633,7 +633,7 @@ _ecs=$T/ecsrc
 for _f in "$HERE"/bin/mux "$HERE"/libexec/* "$HERE"/lib/*_lib \
     "$HERE"/setup.sh; do
   [ -f "$_f" ] || continue
-  grep -vE '^[[:space:]]*#' "$_f" | grep -q 'MUX_EC_' || continue
+  grep -vE '^[[:space:]]*#' "$_f" | grep 'MUX_EC_' >/dev/null || continue
   case ${_f##*/} in mux-exit_lib) continue ;; esac
   grep -q 'mux-exit_lib' "$_f" || printf '%s\n' "${_f#"$HERE"/}" >>"$_ecs"
 done
@@ -732,7 +732,7 @@ done
 # about are now disabled with their reason in .shellcheckrc; printing the
 # version is what makes the NEXT disagreement legible instead of mysterious.
 _scv=$(shellcheck --version 2>/dev/null \
-  | awk '/^version:/{print $2; exit}')
+  | awk '/^version:/{print $2}')
 printf 'ok   %s (%s files clean, shellcheck %s)\n' \
   "$_name" "$_n" "${_scv:-?}"
 exit 0

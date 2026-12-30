@@ -1209,7 +1209,11 @@ printf '%%46\t1\t\t6\t\t6:new\tnew\t@46\t/\trank\n' >>"$PANES"
 : >"$RANKLOG"
 rw rank 200 8/8/ 0 >/dev/null
 grep -q -- "@41 @mux-wglyph $MUX_GLYPH_HUMMING" "$RANKLOG" \
-  || fail "an idle window with a live job did not hum: [$(cat "$RANKLOG")]"
+  || fail "an idle window with a live job did not hum: [$(cat "$RANKLOG")]
+record 41: [$(cat "$_ad/41" 2>&1)] hum: [$(cat "$_ad/41.hum" 2>&1)]
+kill -0 \$\$: $(kill -0 "$$" 2>&1 && echo alive)
+dir: [$(ls "$_ad" | tr '\n' ' ')]
+panes: [$(grep '@41' "$PANES")]"
 grep -q -- "@46 @mux-wglyph $MUX_GLYPH_UNWIRED" "$RANKLOG" \
   || fail "an agent pane with no record drew no plug: [$(cat "$RANKLOG")]"
 rm -f "$_ad/41.hum"
