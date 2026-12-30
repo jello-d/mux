@@ -322,6 +322,7 @@ printf '%s\n' "$*" >>"$ARGV"
 while [ $# -gt 0 ]; do
   case $1 in
   -q) shift ;;
+  # conventions: allow -- BSD script(1)'s own getopt error, verbatim.
   -*) echo "script: illegal option -- ${1#-}" >&2; exit 1 ;;
   *)  break ;;
   esac
