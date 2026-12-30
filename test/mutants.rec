@@ -110,6 +110,20 @@ t lint
 +   _dnm="$_dnm…"; _dlen=$((_chipcut + 1))
 m runs into a non-ASCII byte
 
+= render-glyph-same-ignores-length
+f libexec/mux-agent-state-render
+t mux-strip
+-       if (length(a) != length(b)) return 0
++       return 1
+m tab glyph: no
+
+= render-glyph-same-ignores-bytes
+f libexec/mux-agent-state-render
+t mux-strip
+-       return length(a) == 0 || index(a, b) == 1 }
++       return 1 }
+m blocked was not rewritten to humming
+
 = kill-leaves-the-client-to-detach
 f bin/mux
 t mux-kill
@@ -6320,7 +6334,7 @@ m a worker's or an agentless window drew
 = glyph-rewrites-a-steady-bar
 f libexec/mux-agent-state-render
 t mux-strip
--         if (g != curg[w]) print "G", wid[w], g }
+-         if (!same(g, curg[w])) print "G", wid[w], g }
 +         print "G", wid[w], g }
 m unchanged ranks were written again
 

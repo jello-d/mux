@@ -1213,18 +1213,21 @@ grep -q -- "@41 @mux-wglyph $MUX_GLYPH_HUMMING" "$RANKLOG" \
 record 41: [$(cat "$_ad/41" 2>&1)] hum: [$(cat "$_ad/41.hum" 2>&1)]
 kill -0 \$\$: $(kill -0 "$$" 2>&1 && echo alive)
 dir: [$(ls "$_ad" | tr '\n' ' ')]
-panes: [$(grep '@41' "$PANES")]
-direct: $(sh -c '. "$1/lib/mux-agent-state_lib"; mux_agent_humming "$2" \
-  && echo humming || echo "not humming ($?)"' _ "$HERE" "$_ad/41" 2>&1)
-trace: $(env -u TMUX -u TMUX_PANE -u MUX_STRIP_WIDTH XDG_RUNTIME_DIR="$T/run" \
-  TMPDIR="$T/tmpprobe" PATH="$T/bin:$PATH" sh -x \
-  "$HERE/libexec/mux-agent-state-render" rank testclient 200 8/8/ 0 2>&1 \
-  | grep -n -E '_rank_set=|_rk _rw|RREC=' | head -20)
-rerun wrote: [$(cat "$RANKLOG")]
-glyphs: GH=[$MUX_GLYPH_HUMMING] GI=[$MUX_GLYPH_IDLE] awk: [$(awk --version \
-  2>&1 | head -1) $(awk -version 2>&1 | head -1)]"
+panes: [$(grep '@41' "$PANES")]"
 grep -q -- "@46 @mux-wglyph $MUX_GLYPH_UNWIRED" "$RANKLOG" \
   || fail "an agent pane with no record drew no plug: [$(cat "$RANKLOG")]"
+# A SAME-LENGTH CHANGE is rewritten too: blocked and humming are both a base
+# character plus VS16, so only the bytes tell them apart (awk's `==` goes
+# by collation, which on macOS calls two emoji equal).
+sed "s|@41\t4/$GI\t|@41\t4/$GB\t|" "$PANES" >"$PANES.n"
+mv -f "$PANES.n" "$PANES"
+: >"$RANKLOG"
+rw rank 200 8/8/ 0 >/dev/null
+grep -q -- "@41 @mux-wglyph $MUX_GLYPH_HUMMING" "$RANKLOG" \
+  || fail "a tab showing blocked was not rewritten to humming: [$(cat \
+"$RANKLOG")]"
+sed "s|@41\t4/$GB\t|@41\t4/$GI\t|" "$PANES" >"$PANES.n"
+mv -f "$PANES.n" "$PANES"
 rm -f "$_ad/41.hum"
 grep -v '^%46' "$PANES" >"$PANES.n"; mv -f "$PANES.n" "$PANES"
 # PASSIVE windows say their state on their OWN TAB, in the passive marks,

@@ -373,10 +373,10 @@ _rank_windows() {
         else if (w in wst) g = pgl[wst[w]]
         else if (w in pr) g = (pr[w] == 1) ? pgl["idle"] : pgl["working"]
         else if (w in agp) g = ENVIRON["GU"]
-        want_g[w] = g; if (g != "") na[ws[w]]++ }
+        want_g[w] = g; if (length(g)) na[ws[w]]++ }
       for (w in wid) {
         g = (na[ws[w]] >= 2) ? want_g[w] : ""
-        if (g != curg[w]) print "G", wid[w], g }
+        if (!same(g, curg[w])) print "G", wid[w], g }
       for (w in wid) {
         s = ws[w]
         if ((s in haspin) ? (w in pin) : (ix[w] == lo[s])) continue
@@ -391,6 +391,14 @@ _rank_windows() {
       for (w in wid)
         if (cur[w] != ((w in want) ? want[w] : ""))
           print "R", wid[w], want[w] }
+    # BYTE-EXACT, never `==`: POSIX awk compares strings by COLLATION, and
+    # macOS (awk 20200816 over its libc) collates two different emoji as
+    # EQUAL, so a tab going idle to humming was never rewritten. index()
+    # matches bytes; with equal lengths a match at 1 is the whole string.
+    # Empty is its own case: that awk answers 0 for index("", "").
+    function same(a, b) {
+      if (length(a) != length(b)) return 0
+      return length(a) == 0 || index(a, b) == 1 }
     function before(x, y) {
       if ((x in blk) != (y in blk)) return (x in blk)
       if (key[x] != key[y]) return key[x] > key[y]
