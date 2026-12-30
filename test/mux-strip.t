@@ -1219,7 +1219,10 @@ direct: $(sh -c '. "$1/lib/mux-agent-state_lib"; mux_agent_humming "$2" \
 trace: $(env -u TMUX -u TMUX_PANE -u MUX_STRIP_WIDTH XDG_RUNTIME_DIR="$T/run" \
   TMPDIR="$T/tmpprobe" PATH="$T/bin:$PATH" sh -x \
   "$HERE/libexec/mux-agent-state-render" rank testclient 200 8/8/ 0 2>&1 \
-  | grep -n -A3 'hum' | head -40)"
+  | grep -n -A3 'hum' | head -40)
+rerun wrote: [$(cat "$RANKLOG")]
+glyphs: GH=[$MUX_GLYPH_HUMMING] GI=[$MUX_GLYPH_IDLE] awk: [$(awk --version \
+  2>&1 | head -1) $(awk -version 2>&1 | head -1)]"
 grep -q -- "@46 @mux-wglyph $MUX_GLYPH_UNWIRED" "$RANKLOG" \
   || fail "an agent pane with no record drew no plug: [$(cat "$RANKLOG")]"
 rm -f "$_ad/41.hum"
