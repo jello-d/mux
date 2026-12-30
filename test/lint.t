@@ -134,6 +134,30 @@ if [ -s "$_perr" ]; then
   exit 1
 fi
 
+# --- NO `$name` RUNNING INTO A NON-ASCII BYTE -------------------------------
+# bash 3.2 (macOS /bin/sh) takes a byte past 0x7f as part of a variable NAME,
+# so `$x` written right before `…` reads `$x\342`, unbound under `set -u`:
+# the render died that way on macOS whenever tight mode cut a name, and the
+# strip went blank.
+# dash and bash 5 stop at the ASCII end, so no Linux run can see it. Brace
+# it: `"${x}…"`. Under LC_ALL=C every ASCII byte is in one of the four
+# classes, so the negated class matches only bytes past 0x7f.
+_nab=$T/nonascii
+{ cat "$_list"; printf '%s\n' "$HERE/docs/shots/build" \
+  "$HERE/docs/shots/agent" "$HERE/docs/shots/console"; } \
+  | while IFS= read -r _f; do
+  [ -f "$_f" ] || continue
+  LC_ALL=C grep -n \
+    '\$[A-Za-z_][A-Za-z0-9_]*[^[:alnum:][:punct:][:space:][:cntrl:]]' \
+    "$_f" 2>/dev/null | sed "s|^|${_f#"$HERE"/}:|" || :
+done >"$_nab"
+if [ -s "$_nab" ]; then
+  printf 'FAIL %s: a $name runs into a non-ASCII byte (brace it):\n' \
+    "$_name" >&2
+  sed 's/^/  /' "$_nab" >&2
+  exit 1
+fi
+
 # THE LINTER IS OPTIONAL, THE PARSE CHECK ABOVE IS NOT. shellcheck is absent on
 # a bare box and the package's stated floor is "a shell and the repo checkout",
 # so a missing linter must not make a correct checkout look broken. The skip

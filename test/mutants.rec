@@ -103,6 +103,13 @@ t mux-kill
 +       *) ;;
 m expected an abort
 
+= render-ellipsis-unbraced
+f libexec/mux-agent-state-render
+t lint
+-   _dnm="${_dnm}…"; _dlen=$((_chipcut + 1))
++   _dnm="$_dnm…"; _dlen=$((_chipcut + 1))
+m runs into a non-ASCII byte
+
 = kill-leaves-the-client-to-detach
 f bin/mux
 t mux-kill

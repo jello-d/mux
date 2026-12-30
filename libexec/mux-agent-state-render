@@ -608,7 +608,7 @@ _dn() {
   _dnm=$1; _dlen=${#1}
   [ "$_chipcut" -gt 0 ] && [ "$_dlen" -gt "$_chipcut" ] || return 0
   while [ "${#_dnm}" -gt "$_chipcut" ]; do _dnm=${_dnm%?}; done
-  _dnm="$_dnm…"; _dlen=$((_chipcut + 1))
+  _dnm="${_dnm}…"; _dlen=$((_chipcut + 1))
 }
 
 # _pinned_width -> "FULL TIGHT": the widest total of pinned tabs in any

@@ -32,12 +32,12 @@ el="$E[K"
 row() { printf '%s%s\n' "$*" "$el"; }
 rule() {
   _r= _k=0
-  while [ "$_k" -lt "$C" ]; do _r="$_r─"; _k=$((_k + 1)); done
+  while [ "$_k" -lt "$C" ]; do _r="${_r}─"; _k=$((_k + 1)); done
   row "$1$_r$c0"
 }
 tool() {   # NAME(ARG) RESULT
-  row "$ok●$c0 $b$1$c0"
-  row "  $dim⎿  $2$c0"
+  row "${ok}●$c0 $b$1$c0"
+  row "  ${dim}⎿  $2$c0"
   row ""
 }
 
@@ -46,9 +46,9 @@ api_draw() {   # thinking|asking SECONDS
   set -- "$1" "$2" $(stty size 2>/dev/null || echo 24 80)
   C=$4
   printf '%s[H' "$E"
-  row "$dim>$c0 add rate limiting to the upload endpoint"
+  row "${dim}>$c0 add rate limiting to the upload endpoint"
   row ""
-  row "$wht●$c0 I'll put a token bucket in front of the upload handler."
+  row "${wht}●$c0 I'll put a token bucket in front of the upload handler."
   row ""
   tool "Read(src/upload/handler.go)" "Read 142 lines"
   tool "Write(src/upload/limits.go)" "Wrote 57 lines to src/upload/limits.go"
@@ -60,14 +60,15 @@ api_draw() {   # thinking|asking SECONDS
     set -- "$@" '✢' '✳' '✶' '✻' '✽' '✻' '✶' '✳'
     _g=$(($2 % 8 + 5))
     eval "_g=\${$_g}"
-    row "$acc$_g Thinking… $dim($(($2 / 2 + 9))s · esc to interrupt)$c0"
+    row "$acc$_g Thinking… ${dim}($(($2 / 2 + 9))s · esc to interrupt)$c0"
     row ""
     rule "$rul"
-    row "$wht❯$c0 "
+    row "${wht}❯$c0 "
     rule "$rul"
-    row "  $dim? for shortcuts$c0"
+    row "  ${dim}? for shortcuts$c0"
   else
-    row "$wht●$c0 The limiter needs a new column, so I'll apply the migration."
+    _m="The limiter needs a new column, so I'll apply the migration."
+    row "${wht}●$c0 $_m"
     row ""
     rule "$acc"
     row " $acc${b}Bash command$c0"
@@ -76,7 +77,7 @@ api_draw() {   # thinking|asking SECONDS
     row "   ${dim}Apply the upload limits migration to the local database$c0"
     row ""
     row " Do you want to proceed?"
-    row " $sel❯ 1. Yes$c0"
+    row " ${sel}❯ 1. Yes$c0"
     row "   2. Yes, and don't ask again for psql commands in this project"
     row "   3. No, and tell Claude what to do differently ${dim}(esc)$c0"
   fi
