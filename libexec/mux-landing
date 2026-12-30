@@ -86,7 +86,7 @@ if [ "$_rec" -eq 1 ]; then
   # -S (the socket PATH $TMUX just handed us) rather than -L (a NAME resolved
   # against TMUX_TMPDIR): the path is already exact, and resolving a name again
   # is another chance to answer about a different server.
-  _s=$(tmux -S "$_sockpath" display-message -p '#{client_session}' \
+  _s=$(tmux -u -S "$_sockpath" display-message -p '#{client_session}' \
     2>/dev/null) || exit "$MUX_EC_OK"
   mux_landing_set "$_s" "$_key"
   exit "$MUX_EC_OK"

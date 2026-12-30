@@ -105,8 +105,8 @@ ${_mwc#*:}"
   # wording, which a caller would have to pattern-match. `=` anchors the
   # name, or `api` matches `api-2`, the bug this codebase has shipped four
   # times.
-  _mwt() { if [ -n "$_mwsock" ]; then tmux -L "$_mwsock" "$@"
-    else tmux "$@"; fi; }
+  _mwt() { if [ -n "$_mwsock" ]; then tmux -u -L "$_mwsock" "$@"
+    else tmux -u "$@"; fi; }
   _mwt has-session -t "=$_mwsess" 2>/dev/null || {
     MUX_WIN_ERR="no such session: $_mwsess"; return 3; }
 

@@ -23,6 +23,7 @@ _name=mux-attach
 mkdir -p "$T/bin" "$T/conf/partitions" "$T/proj"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$TMUXLOG"
 case "$*" in
 *has-session*)    exit 0 ;;          # the target is always already live

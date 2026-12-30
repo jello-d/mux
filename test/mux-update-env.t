@@ -74,7 +74,7 @@ esac
 
 # --- everything below needs a real server ---------------------------------
 SOCK=$(tmux_fresh_socket muxupd)
-tm() { tmux -L "$SOCK" "$@"; }
+tm() { tmux -u -L "$SOCK" "$@"; }
 
 # THE PANE IS CREATED WITHOUT THE NAME IN ITS ENVIRONMENT, which is the whole
 # fixture: a pane is stale precisely when it predates the value. `env -u` on
@@ -106,6 +106,16 @@ mux_env_apply reports, so it reads 'would dropped X'. Seen on a live box.
 Only 'set' works in both tenses, which is why this looked right: [$_o]" ;;
   *) fail "a dead value already in the session must appear in the preview as a
 DROP, or the preview is not showing the whole decision: [$_o]" ;;
+esac
+# THE SAME PREVIEW UNDER A C LOCALE (cron, a bare ssh, a service). A tmux
+# client there prints a `-F` tab as `_` unless it was given -u, so the pane
+# list read as one field, every pane had no pid, and the report named none.
+# The pane is named on both paths: stale (/proc) or "cannot tell" (none).
+_oc=$(LC_ALL=C LANG=C mux update-env "$SOCK::one" -n 2>&1 || true)
+case $_oc in
+  *'one:0.0'*) ;;
+  *) fail "under LC_ALL=C the dry run named no pane (a tmux call without -u
+reads its tab as _): [$_oc]" ;;
 esac
 case $(tm show-environment -t '=one' MUX_T_LIVE 2>&1) in
   *'unknown variable'*) ;;

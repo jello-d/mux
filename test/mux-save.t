@@ -23,6 +23,7 @@ mkdir -p "$T/bin" "$T/conf" "$T/proj"
 # the middle one marked as the agent, plus the session's own start path.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$TMUXLOG"
 case "$*" in
 *session_name*)  printf 'proj\n' ;;

@@ -19,6 +19,7 @@ _name=mux-agent-stream
 mkdir -p "$T/bin" "$T/run/mux/agent-state/global"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *list-clients*)  printf '/dev/pts/0\n' ;;
 *list-sessions*) printf 'alpha\n' ;;

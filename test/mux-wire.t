@@ -46,7 +46,7 @@ fresh() {
   env -u TMUX -u TMUX_PANE tmux -L "$SOCK" -f /dev/null \
     new-session -d -s bare -x 120 -y 40
 }
-tm() { tmux -L "$sock" "$@"; }
+tm() { tmux -u -L "$sock" "$@"; }
 
 wired() {   # is mux's fragment in force on this server?
   # THE BINDING MUST MENTION MUX, not merely EXIST, and that is this
@@ -72,7 +72,8 @@ ubound() {   # is `prefix u` bound to MUX specifically?
   tmux -L "$SOCK" list-keys -T prefix 2>/dev/null \
     | awk '$4 == "u" && /mux/ { f = 1 } END { exit !f }'
 }
-marker() { tmux -L "$SOCK" show-options -gqv @mux-wired 2>/dev/null || true; }
+marker() {
+  tmux -u -L "$SOCK" show-options -gqv @mux-wired 2>/dev/null || true; }
 
 # --- a server with no mux config at all gets fully wired ------------------
 # FOUR SEPARATE PROPERTIES, not one "it worked", because the fragment reaches

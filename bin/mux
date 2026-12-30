@@ -585,9 +585,9 @@ _RS_NL='
 # through here. reload deliberately bypasses it to reach BOTH servers.
 tm() {
   if [ -n "$sock" ]; then
-    tmux -L "$sock" "$@"
+    tmux -u -L "$sock" "$@"
   else
-    tmux "$@"
+    tmux -u "$@"
   fi
 }
 
@@ -776,13 +776,13 @@ _reload_one() {   # <socket, or empty for the default server>
   # Guard on list-sessions so a reload never STARTS a server that was down,
   # and note it is list-sessions rather than list-keys for the reason
   # `mux check` had to learn: list-keys SPAWNS one and answers from defaults.
-  tmux "$@" list-sessions >/dev/null 2>&1 || return 1
+  tmux -u "$@" list-sessions >/dev/null 2>&1 || return 1
   if [ -f "$TMUX_CONF" ]; then
-    tmux "$@" source-file "$TMUX_CONF" 2>/dev/null || return 1
+    tmux -u "$@" source-file "$TMUX_CONF" 2>/dev/null || return 1
   fi
   if [ -n "${MUX_SHARE:-}" ] && [ -f "$MUX_SHARE/mux.tmux" ]; then
-    tmux "$@" source-file "$MUX_SHARE/mux.tmux" 2>/dev/null || return 1
-    tmux "$@" set -g @mux-wired "$MUX_VERSION" 2>/dev/null || true
+    tmux -u "$@" source-file "$MUX_SHARE/mux.tmux" 2>/dev/null || return 1
+    tmux -u "$@" set -g @mux-wired "$MUX_VERSION" 2>/dev/null || true
   fi
   return 0
 }

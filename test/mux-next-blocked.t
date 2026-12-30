@@ -13,6 +13,7 @@ _name=mux-next-blocked
 mkdir -p "$T/bin" "$T/rt/mux/agent-state/default"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 # `worksess` lives in the `work` partition and is listed here because the
 # stub answers one set for every socket. It is invisible to the default
@@ -246,6 +247,7 @@ unset MUX_NB_PANES
 # ... and with nothing attached at all it says so rather than switching blind.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *list-sessions*) printf 'alpha\n' ;;
 *list-clients*)  ;;
@@ -264,6 +266,7 @@ env -u MUX_SHARE -u TMUX MUX_CTX_PARTITION=default \
 # script's last command: the click must not log "ok" for nothing.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *list-sessions*) printf 'alpha\nbravo\n' ;;
 *client_session*) printf 'alpha\n' ;;
@@ -285,6 +288,7 @@ env -u MUX_SHARE TMUX="$T/default,0,0" \
 # sessions only, since that is the `b` key's job.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *list-sessions*)    printf 'alpha\nbravo\ncharlie\nworksess\n' ;;
 *client_pid*)       printf '4242\n' ;;

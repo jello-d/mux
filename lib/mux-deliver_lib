@@ -32,7 +32,7 @@
 
 # mux_dlv_agent SOCK PANE -> the agent command running in PANE, or nothing.
 mux_dlv_agent() {   # <sock> <pane>
-  _dap=$(tmux -L "$1" display-message -p -t "$2" '#{pane_pid}' \
+  _dap=$(tmux -u -L "$1" display-message -p -t "$2" '#{pane_pid}' \
     2>/dev/null || true)
   case $_dap in ''|*[!0-9]*) return 0 ;; esac
   _das=$(ps -A -o pid= -o ppid= -o comm= 2>/dev/null || true)
@@ -101,7 +101,7 @@ mux_dlv_box() {   # <sock> <pane> <agent>
   [ -z "$3" ] || _dbm=$(mux_agent_def "$3" input)
   [ -n "$_dbm" ] || { printf unknown; return 0; }
   _dbe=$(mux_agent_def "$3" input-end)
-  _dbc=$(tmux -L "$1" capture-pane -p -e -t "$2" 2>/dev/null) \
+  _dbc=$(tmux -u -L "$1" capture-pane -p -e -t "$2" 2>/dev/null) \
     || { printf unknown; return 0; }
   # BYTES, NOT CHARACTERS (LC_ALL=C): the walk steps one cell at a time and
   # the markers are multibyte. Measured on macOS awk in a UTF-8 locale: it
@@ -113,17 +113,18 @@ mux_dlv_box() {   # <sock> <pane> <agent>
 # mux_dlv_keys SOCK PANE KEYS -> press KEYS (tmux key names, as words).
 mux_dlv_keys() {   # <sock> <pane> <keys>
   # shellcheck disable=SC2086 # KEYS is a word list by contract
-  ( set -f; tmux -L "$1" send-keys -t "$2" $3 ) 2>/dev/null
+  ( set -f; tmux -u -L "$1" send-keys -t "$2" $3 ) 2>/dev/null
 }
 
 # mux_dlv_paste SOCK PANE TEXT -> a bracketed paste through a buffer named for
 # this process, deleted on paste, so a human's own buffers are untouched.
 mux_dlv_paste() {   # <sock> <pane> <text>
   _dpb=mux-send-$$
-  printf '%s' "$3" | tmux -L "$1" load-buffer -b "$_dpb" - 2>/dev/null \
+  printf '%s' "$3" | tmux -u -L "$1" load-buffer -b "$_dpb" - 2>/dev/null \
     || return 1
-  tmux -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null && return 0
-  tmux -L "$1" delete-buffer -b "$_dpb" 2>/dev/null || true
+  tmux -u -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null \
+    && return 0
+  tmux -u -L "$1" delete-buffer -b "$_dpb" 2>/dev/null || true
   return 1
 }
 

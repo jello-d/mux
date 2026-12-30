@@ -37,7 +37,7 @@ accent  fg=white
 THEME
 
 _so=$(tmux_fresh_socket muxtabs)
-_rt() { tmux -L "$_so" -f /dev/null "$@"; }
+_rt() { tmux -u -L "$_so" -f /dev/null "$@"; }
 _rt new-session -d -s t 'sleep 60'
 _sp=$(_rt display -p '#{socket_path}')
 # A stale value from before must go when the theme can no longer give one.

@@ -10,6 +10,7 @@ _name=mux-verbs
 mkdir -p "$T/bin" "$T/conf/profiles.d" "$T/proj"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$TMUXLOG"
 case "$*" in
 *has-session*)   [ -n "${LIVE:-}" ] && exit 0; exit 1 ;;

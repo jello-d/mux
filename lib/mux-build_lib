@@ -89,7 +89,7 @@ _attach_record() {
 _attach_in_pane() {
   [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] || return 1
   _mytty=$(tty 2>/dev/null || true)
-  _panetty=$(tmux display-message -pt "$TMUX_PANE" \
+  _panetty=$(tmux -u display-message -pt "$TMUX_PANE" \
     '#{pane_tty}' 2>/dev/null || true)
   [ -n "$_mytty" ] && [ "$_mytty" = "$_panetty" ]
 }
@@ -119,9 +119,9 @@ mux_attach() {
       # tmux, not tm() (exec needs a binary), so mux is
       # replaced by the client rather than lingering.
       if [ -n "$sock" ]; then
-        exec tmux -L "$sock" switch-client -t "=$name"
+        exec tmux -u -L "$sock" switch-client -t "=$name"
       fi
-      exec tmux switch-client -t "=$name"
+      exec tmux -u switch-client -t "=$name"
     fi
     # Different socket, and switch-client cannot cross one. The only
     # other move is a fresh attach, which from inside a pane NESTS,
@@ -142,9 +142,9 @@ mux_attach() {
   # replaces mux, so the unset only affects the client.
   unset TMUX
   if [ -n "$sock" ]; then
-    exec tmux -L "$sock" attach-session -t "=$name"
+    exec tmux -u -L "$sock" attach-session -t "=$name"
   fi
-  exec tmux attach-session -t "=$name"
+  exec tmux -u attach-session -t "=$name"
 }
 
 # Expand a leading tilde without eval.
@@ -327,7 +327,7 @@ _session_geometry() {
   # Inside tmux the current window's size is EXACT: tmux has already
   # subtracted this client's status lines, so no guessing is needed.
   if [ -n "${TMUX:-}" ]; then
-    _wh=$(tmux display-message \
+    _wh=$(tmux -u display-message \
       -p '#{window_width} #{window_height}' \
       2>/dev/null || true)
     case $_wh in

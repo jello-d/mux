@@ -35,6 +35,7 @@ export OPTS SETLOG
 : >"$OPTS"; : >"$SETLOG"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$1 $2" in
 "show-options -gqv")
   # global theme options: enough for the happy path

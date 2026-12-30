@@ -20,6 +20,7 @@ _name=mux-default-layout
 mkdir -p "$T/bin" "$T/emptyconf" "$T/proj"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$TMUXLOG"
 case "$*" in
 # No server anywhere: `mux themes sync` skips every heal and `has-session`

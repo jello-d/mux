@@ -28,6 +28,7 @@ PANES=$T/panes
 export KEYS SROPT SLOPT HOOKS PANES
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 # NO SERVER IS AN EXIT CODE, not empty output, which is how the real tool says
 # it: `tmux list-sessions` ERRORS when nothing is running, and `list-keys`

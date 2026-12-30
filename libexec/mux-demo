@@ -43,7 +43,7 @@ _lib=$_libexec/../lib
 SOCK=${MUX_DEMO_SOCKET:-mux.demo}
 
 _die() { echo "mux: demo: $*" >&2; exit "$MUX_EC_FAIL"; }
-_tx() { tmux -L "$SOCK" "$@"; }
+_tx() { tmux -u -L "$SOCK" "$@"; }
 
 _usage() {
   echo "usage: mux demo [--stop] [--no-attach]"
@@ -167,4 +167,4 @@ read -r _ || true
 # as from a plain shell. Nesting is not ideal, and refusing would be worse: a
 # newcomer reading the README is very likely already inside tmux, and "run this
 # somewhere else" is exactly the friction the demo exists to remove.
-exec env -u TMUX tmux -L "$SOCK" attach-session -t api
+exec env -u TMUX tmux -u -L "$SOCK" attach-session -t api

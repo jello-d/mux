@@ -26,6 +26,7 @@ mkdir -p "$T/bin" "$T/conf/partitions"
 # was ASKED, not only what came back.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$LOG"
 case "$*" in
 *has-session*) [ -z "${NOSESSION:-}" ] || exit 1 ;;

@@ -97,7 +97,7 @@ _ns=${_ns:-global}
 # one there is nothing to inherit, and a bare tmux would ask the DEFAULT socket,
 # which is exactly how the renderer came to believe every pane was dead.
 _dt() {
-  if [ -n "${TMUX:-}" ]; then tmux "$@"; else tmux -L "$_ns" "$@"; fi
+  if [ -n "${TMUX:-}" ]; then tmux -u "$@"; else tmux -u -L "$_ns" "$@"; fi
 }
 
 _dir=$(mux_agent_dir "$_ns")

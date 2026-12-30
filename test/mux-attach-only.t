@@ -26,6 +26,7 @@ TMUXLOG=$T/tmuxlog; export TMUXLOG
 # the same session present and absent.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$TMUXLOG"
 case "$*" in
 *has-session*)

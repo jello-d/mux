@@ -128,7 +128,7 @@ elif [ -n "$_addr" ]; then
   _tsess=$MUX_ADDR_SESS
   _tmode=addr
 elif [ -n "${TMUX:-}" ]; then
-  _tsess=$(tmux display-message -p '#{session_name}' 2>/dev/null || true)
+  _tsess=$(tmux -u display-message -p '#{session_name}' 2>/dev/null || true)
   [ -z "$_tsess" ] || _tmode=one
 fi
 
@@ -178,7 +178,7 @@ _my_partition() {
 }
 
 _sessions_in() {   # <partition>
-  tmux -L "$1" list-sessions -F "$1	#{session_name}" 2>/dev/null || true
+  tmux -u -L "$1" list-sessions -F "$1	#{session_name}" 2>/dev/null || true
 }
 
 # --- act --------------------------------------------------------------------
@@ -207,7 +207,7 @@ while IFS='	' read -r _p _s; do
   # tm() is what mux_env_apply calls; it is bound per target here because a
   # sweep crosses partitions and each one is a different server.
   sock=$_p
-  tm() { tmux -L "$sock" "$@"; }
+  tm() { tmux -u -L "$sock" "$@"; }
 
   if ! tm has-session -t "=$_s" 2>/dev/null; then
     echo "mux: no such session: $_p:$_s" >&2

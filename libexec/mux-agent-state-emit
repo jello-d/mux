@@ -273,7 +273,7 @@ fi
 # window index never can. Asking for them the other way round (as this did)
 # made `#{session_name} #{window_index}` unsplittable for a session called
 # `my project`, and every field after it shifted.
-loc=$(tmux display-message -p -t "$TMUX_PANE" \
+loc=$(tmux -u display-message -p -t "$TMUX_PANE" \
   '#{window_index} #{session_name}' 2>/dev/null || true)
 [ -n "$loc" ] || loc="? ?"
 _win=${loc%% *}
@@ -409,7 +409,7 @@ printf '%s %s %s %s %s %s\n' \
 # already cost this package a day. This runs only on the green transition.
 _humf=$file.hum
 if [ "$state" = idle ]; then
-  _hpp=$(tmux display-message -p -t "$TMUX_PANE" '#{pane_pid}' \
+  _hpp=$(tmux -u display-message -p -t "$TMUX_PANE" '#{pane_pid}' \
     2>/dev/null || true)
   _htmp=$_humf.$$
   if mux_agent_hum_scan "$_hpp" "$$" 2>/dev/null >"$_htmp" \
@@ -493,13 +493,13 @@ if [ "$state" = idle ] && [ -r "$_lib/mux-deliver_lib" ] \
     done
     _fx=$(cd "$_libexec" && pwd)/mux-agent-flush
     _fc="${_fc}exec $(_shq "$_fx") $(_shq "${dir##*/}") $key"
-    tmux run-shell -b "$_fc" 2>/dev/null \
+    tmux -u run-shell -b "$_fc" 2>/dev/null \
       || mux_log send "${_sess:-?}: could not start the queue flush"
   fi
 fi
 
 # Instant redraw for clients on this server. Interval polling is the
 # cross server backstop, so a failure here is not fatal.
-tmux refresh-client -S 2>/dev/null || true
+tmux -u refresh-client -S 2>/dev/null || true
 
 exit "$MUX_EC_OK"

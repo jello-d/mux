@@ -18,6 +18,7 @@ for _d in alpha bravo; do git init -q "$T/tree/$_d"; done
 
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 # LIVE holds "name<TAB>root" per running session.
 case "$*" in
 *has-session*)

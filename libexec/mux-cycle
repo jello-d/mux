@@ -36,7 +36,7 @@ while IFS= read -r _s; do
   mux_excluded_has "$excluded" "$_s" && continue
   set -- "$@" "$_s"
 done <<EOF
-$(tmux list-sessions -F '#{session_name}' 2>/dev/null)
+$(tmux -u list-sessions -F '#{session_name}' 2>/dev/null)
 EOF
 # nothing visible; nowhere to go
 [ "$#" -gt 0 ] || exit "$MUX_EC_OK"
@@ -61,7 +61,7 @@ i=0
 for _s in "$@"; do
   i=$((i + 1))
   if [ "$i" -eq "$j" ]; then
-    tmux switch-client -c "$client" -t "=$_s"
+    tmux -u switch-client -c "$client" -t "=$_s"
     break
   fi
 done

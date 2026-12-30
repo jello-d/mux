@@ -45,9 +45,9 @@ MUX_VIEW_MODES='auto floor ceil'
 # its own, and answer confidently about the wrong server.
 _vt() {
   if [ -z "${TMUX:-}" ] && [ -n "${MUX_VIEW_SOCKET:-}" ]; then
-    tmux -L "$MUX_VIEW_SOCKET" "$@"
+    tmux -u -L "$MUX_VIEW_SOCKET" "$@"
   else
-    tmux "$@"
+    tmux -u "$@"
   fi
 }
 

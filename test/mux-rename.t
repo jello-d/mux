@@ -23,6 +23,7 @@ mkdir -p "$T/bin" "$T/conf/partitions" "$T/proj" "$T/cache"
 LIVE=$T/live; export LIVE
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *has-session*)
   _n=$*; _n=${_n##*=}

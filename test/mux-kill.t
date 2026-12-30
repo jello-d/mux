@@ -29,6 +29,7 @@ export LIVE KILLED CLIENTS
 : >"$KILLED"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *kill-server*)
   printf 'kill-server\n' >>"$KILLED"; : >"$LIVE" ;;

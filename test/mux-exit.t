@@ -31,6 +31,7 @@ mkdir -p "$T/bin" "$T/conf/partitions" "$T/conf/tmux" "$T/proj" "$T/empty"
 # the real front end rather than faked.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *has-session*|*list-sessions*) exit 1 ;;
 *window_index*) printf '0\n' ;;

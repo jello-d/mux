@@ -33,6 +33,7 @@ PANES=$T/panes
 export SESSIONS PANES
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
 *list-sessions*) cat "$SESSIONS" ;;
@@ -581,6 +582,7 @@ _after=$(ls "$T/run/mux/agent-state/global" 2>/dev/null | tr '\n' ' ')
 # Put the working stub back for everything below.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
 *list-sessions*) cat "$SESSIONS" ;;
@@ -833,6 +835,7 @@ SETLOG=$T/setlog; CLIENTW=$T/clientw; RANKLOG=$T/ranklog
 export SETLOG CLIENTW RANKLOG
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *set-option*@mux-rank*|*set-option*@mux-wglyph*)
   printf '%s\n' "$*" >>"$RANKLOG" ;;
@@ -1320,7 +1323,7 @@ rm -f "${_ad:?}"/*
 . "$HERE/lib/mux-agent-state_lib"
 _realtmux=$(PATH=$(printf '%s' "$PATH" | sed "s|$T/bin:||") command -v tmux)
 _so=$(tmux_fresh_socket muxattn)
-_rt() { "$_realtmux" -L "$_so" -f /dev/null "$@"; }
+_rt() { "$_realtmux" -u -L "$_so" -f /dev/null "$@"; }
 _rt new-session -d -s co -n main 'sleep 60'
 _rt new-window -d -t co: -n w1 'sleep 60'
 _rt new-session -d -s plain -n main 'sleep 60'

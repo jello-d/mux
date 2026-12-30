@@ -35,7 +35,7 @@ _keys=$MUX_SHARE/keys
 
 # The live prefix, if there is a server to ask. Outside tmux there is nothing to
 # ask, so the label stays generic rather than guessing.
-_prefix=$(tmux show-options -gv prefix 2>/dev/null || true)
+_prefix=$(tmux -u show-options -gv prefix 2>/dev/null || true)
 case ${_prefix:-} in
   '') _prefix=prefix ;;
   C-*|M-*) ;;

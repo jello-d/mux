@@ -95,6 +95,7 @@ fi
 mkdir -p "$T/bin" "$T/run/mux/agent-state/global"
 cat >"$T/bin/tmux" <<'STUB'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *session_id*)    printf '$0 sess\n' ;;
 *list-sessions*) printf 'sess\n' ;;

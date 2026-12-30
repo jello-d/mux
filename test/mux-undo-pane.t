@@ -64,7 +64,7 @@ XDG_RUNTIME_DIR=$T/run; export XDG_RUNTIME_DIR
 mkdir -p "$XDG_RUNTIME_DIR"
 PATH=$HERE/bin:$PATH; export PATH
 
-tm() { tmux -L "$SOCK" "$@"; }
+tm() { tmux -u -L "$SOCK" "$@"; }
 cleanup() { tmux_drop_socket "$SOCK"; }
 
 # WHERE IT DIED, because this file has now gone NO VERDICT three times under a

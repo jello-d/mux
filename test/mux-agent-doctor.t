@@ -44,6 +44,7 @@ EOF
 PANE_TXT=$T/panetxt; export PANE_TXT
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *list-panes*)   cat "$PANES" ;;
 *capture-pane*) [ -f "$PANE_TXT" ] && cat "$PANE_TXT" ;;
@@ -397,6 +398,7 @@ agent_rec "$T/run/mux/agent-state/global/2" working %2 1 beta
 # drift: the failure mode is silence, not a confident wrong answer.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 echo "error connecting to /tmp/tmux-1000/default" >&2
 exit 1
 EOF

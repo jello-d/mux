@@ -20,6 +20,7 @@ mkdir -p "$T/bin" "$T/conf" "$T/sock"
 # *display-message*, so it cannot answer a different format question.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$ASKLOG"
 case "$*" in
 *client_session*) printf '%s\n' "${WANTSESS:-}" ;;

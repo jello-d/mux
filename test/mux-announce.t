@@ -32,6 +32,7 @@ mkdir -p "$T/bin" "$XDG_RUNTIME_DIR/mux/agent-state/global"
 # for before: a stub looser than the tool makes the failing case pass.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *pane_active*)        printf '%s\n' "${FAKE_VIS:-0}" ;;
 *mux-notify-always*)  printf '%s\n' "${FAKE_ALWAYS:-}" ;;

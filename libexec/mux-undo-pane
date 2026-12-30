@@ -131,18 +131,18 @@ _record() {   # <window id>
   _w=$1
   [ -n "$_w" ] || _die "--record needs a window id"
 
-  _lay=$(tmux show-options -wqv -t "$_w" @mux-ul 2>/dev/null || true)
-  _cmds=$(tmux show-options -wqv -t "$_w" @mux-up 2>/dev/null || true)
-  _cwds=$(tmux show-options -wqv -t "$_w" @mux-uc 2>/dev/null || true)
+  _lay=$(tmux -u show-options -wqv -t "$_w" @mux-ul 2>/dev/null || true)
+  _cmds=$(tmux -u show-options -wqv -t "$_w" @mux-up 2>/dev/null || true)
+  _cwds=$(tmux -u show-options -wqv -t "$_w" @mux-uc 2>/dev/null || true)
   # The dead pane's OWN options. Absent on a server whose hooks predate
   # this, which is why nothing below requires it.
-  _opts=$(tmux show-options -wqv -t "$_w" @mux-uo 2>/dev/null || true)
+  _opts=$(tmux -u show-options -wqv -t "$_w" @mux-uo 2>/dev/null || true)
   # No tracked state means the hooks are not loaded (an old tmux.conf, or a
   # server started before this version). Nothing to record, and nothing to
   # say about it here: a missing hook is `mux check`'s business.
   [ -n "$_lay" ] && [ -n "$_cmds" ] || return 0
 
-  _live=$(tmux list-panes -t "$_w" -F '#{pane_id}' 2>/dev/null || true)
+  _live=$(tmux -u list-panes -t "$_w" -F '#{pane_id}' 2>/dev/null || true)
   [ -n "$_live" ] || return 0
 
   # WHICH id is gone, and its POSITION in the old order. Diffing ids rather
@@ -185,7 +185,7 @@ EOF
   # COMPUTED BEFORE THE BLOCK BELOW, not inside it: every command
   # substitution in there is a fork between the temp file appearing and
   # the rename, which is the window the atomic write exists to close.
-  _sid=$(tmux display-message -p '#{pid}' 2>/dev/null || true)
+  _sid=$(tmux -u display-message -p '#{pid}' 2>/dev/null || true)
   _rf=$(_recfile "$_w")
   _rt=$_rf.tmp.$$
   {
@@ -220,7 +220,7 @@ EOF
 
 # --- restore ---------------------------------------------------------------
 _restore() {
-  _w=$(tmux display-message -p '#{window_id}' 2>/dev/null || true)
+  _w=$(tmux -u display-message -p '#{window_id}' 2>/dev/null || true)
   [ -n "$_w" ] || _die "no tmux window here (run this inside tmux)"
   _f=$(_recfile "$_w")
   [ -f "$_f" ] || _die "nothing to undo in this window"
@@ -250,7 +250,7 @@ _restore() {
   # that an edge nobody can check must not report success. That costs one
   # pending record across an upgrade from a mux that did not write the
   # field, and the alternative is leaving exactly the hole this closes.
-  _now_srv=$(tmux display-message -p '#{pid}' 2>/dev/null || true)
+  _now_srv=$(tmux -u display-message -p '#{pid}' 2>/dev/null || true)
   # TWO CAUSES, TWO MESSAGES. They are one condition for the code and
   # different news for a human: one says the record is someone else's, the
   # other says it cannot be attributed at all. Sharing a sentence would
@@ -281,7 +281,7 @@ _restore() {
   # counts every X and Y COORDINATE too: it read 9 for a three-pane
   # window, so the guard never fired and a mutation of it survived because
   # there was nothing left to break. The writer knows the real number.
-  _have=$(tmux list-panes -t "$_w" -F x 2>/dev/null | wc -l)
+  _have=$(tmux -u list-panes -t "$_w" -F x 2>/dev/null | wc -l)
   if [ -n "${_n:-}" ] && [ "${_have:-0}" -ge "$_n" ]; then
     rm -f "$_f"
     _die "this window already has $_have pane(s); nothing was lost"
@@ -305,11 +305,11 @@ _restore() {
   # in front of everything, which is what happened: a two-pane window came
   # back with its panes swapped, each wearing the other's size.
   _before=-b
-  _anchor=$(tmux list-panes -t "$_w" -F '#{pane_id}' 2>/dev/null \
+  _anchor=$(tmux -u list-panes -t "$_w" -F '#{pane_id}' 2>/dev/null \
     | awk -v n="$_idx" 'NR == n + 1 { print; exit }')
   if [ -z "$_anchor" ]; then
     _before=
-    _anchor=$(tmux list-panes -t "$_w" -F '#{pane_id}' \
+    _anchor=$(tmux -u list-panes -t "$_w" -F '#{pane_id}' \
       2>/dev/null | tail -1)
   fi
   [ -n "$_anchor" ] || _die "no pane to split from"
@@ -337,9 +337,9 @@ _restore() {
       "it comes back where its neighbour is" >&2
   fi
   if [ -n "$_cmd" ]; then
-    _new=$(tmux "$@" "$_cmd" 2>/dev/null || true)
+    _new=$(tmux -u "$@" "$_cmd" 2>/dev/null || true)
   else
-    _new=$(tmux "$@" 2>/dev/null || true)
+    _new=$(tmux -u "$@" 2>/dev/null || true)
   fi
   [ -n "$_new" ] || _die "could not create the pane"
 
@@ -348,13 +348,13 @@ _restore() {
   # pane put back without it freezes the window: `mux pin` skips it and
   # the width balance refuses, both silently and both for good. Restoring
   # it here is what stops `mux even` having to adopt one from a sibling.
-  [ -n "${_ob:-}" ] && tmux set-option -p -t "$_new" \
+  [ -n "${_ob:-}" ] && tmux -u set-option -p -t "$_new" \
     @mux-bottom "$_ob" 2>/dev/null || true
-  [ -n "${_oa:-}" ] && tmux set-option -p -t "$_new" \
+  [ -n "${_oa:-}" ] && tmux -u set-option -p -t "$_new" \
     @mux-agent "$_oa" 2>/dev/null || true
 
   # The geometry last, once the pane count matches what the layout expects.
-  tmux select-layout -t "$_w" "$_lay" >/dev/null 2>&1 \
+  tmux -u select-layout -t "$_w" "$_lay" >/dev/null 2>&1 \
     || echo "mux: undo-pane: restored the pane, but the saved" \
       "layout no longer fits (the window was resized)" >&2
 

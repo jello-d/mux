@@ -27,6 +27,7 @@ SESS=$T/sess               # the session the probe client is on
 export CLIENTS WINSZ OPT LOG SESS
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$LOG"
 case "$*" in
 *set-option*window-size*) _j=$*; printf '%s\n' "${_j##* }" >"$OPT" ;;

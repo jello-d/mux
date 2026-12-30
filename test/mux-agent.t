@@ -63,6 +63,7 @@ agent_rec "$XDG_RUNTIME_DIR/mux/agent-state/work/p7" idle %7 300 dead x
 # client attached? $WATCHED is the set that does.
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 # ONE STUB, DEFINED ONCE. There were two definitions of this file for a while,
 # the fuller one written further down, so every assertion ABOVE it silently
 # ran against a weaker tmux, and `peers` read a null class for a pane the test

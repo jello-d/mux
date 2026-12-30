@@ -19,6 +19,7 @@ mkdir -p "$T/bin" "$T/conf" "$T/tree/alpha" "$T/tree/nested/alpha" \
 for _d in alpha nested/alpha solo; do git init -q "$T/tree/$_d"; done
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$TMUXLOG"
 case "$*" in
 *list-sessions*|*has-session*) exit 1 ;;

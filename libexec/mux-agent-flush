@@ -62,7 +62,7 @@ read -r _st _w _p _e _n _sess 2>/dev/null <"$_rec" || true
 [ "$_st" = idle ] || exit "$MUX_EC_OK"
 
 _tab=$(printf '\t')
-_cm=$(tmux -L "$_ns" display-message -p -t "$_pane" \
+_cm=$(tmux -u -L "$_ns" display-message -p -t "$_pane" \
   "#{@mux-control}$_tab#{@mux-mode}" 2>/dev/null || true)
 _cc= _cmd=
 IFS="$_tab" read -r _cc _cmd <<EOF

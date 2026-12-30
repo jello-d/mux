@@ -191,13 +191,13 @@ push_palette() {
     while read -r _k _v; do
       [ "$_k" != bar ] || _bar=$_v
       case $_k in
-        bar) tmux "$@" set -g "@theme-$_name-bar" "$_v" ;;
-        window) tmux "$@" set -g "@theme-$_name-window" "$_v" ;;
-        accent) tmux "$@" set -g "@theme-$_name-accent" "$_v" ;;
-        border) tmux "$@" set -g "@theme-$_name-border" "$_v" ;;
-        select) tmux "$@" set -g "@theme-$_name-select" "$_v" ;;
-        prompt) tmux "$@" set -g "@theme-$_name-prompt" "$_v" ;;
-        tab) tmux "$@" set -g "@theme-$_name-tab" "$_v"; _tab=1 ;;
+        bar) tmux -u "$@" set -g "@theme-$_name-bar" "$_v" ;;
+        window) tmux -u "$@" set -g "@theme-$_name-window" "$_v" ;;
+        accent) tmux -u "$@" set -g "@theme-$_name-accent" "$_v" ;;
+        border) tmux -u "$@" set -g "@theme-$_name-border" "$_v" ;;
+        select) tmux -u "$@" set -g "@theme-$_name-select" "$_v" ;;
+        prompt) tmux -u "$@" set -g "@theme-$_name-prompt" "$_v" ;;
+        tab) tmux -u "$@" set -g "@theme-$_name-tab" "$_v"; _tab=1 ;;
         *)
           echo "mux-themes: $_f: bad key: $_k" >&2
           exit "$MUX_EC_FAIL" ;;
@@ -205,8 +205,8 @@ push_palette() {
     done <"$_ct"
     if [ "$_tab" = 0 ]; then
       _t=$(theme_tab "$_bar")
-      if [ -n "$_t" ]; then tmux "$@" set -g "@theme-$_name-tab" "$_t"
-      else tmux "$@" set -gu "@theme-$_name-tab"; fi
+      if [ -n "$_t" ]; then tmux -u "$@" set -g "@theme-$_name-tab" "$_t"
+      else tmux -u "$@" set -gu "@theme-$_name-tab"; fi
     fi
   done <"$_fl"
   rm -f "$_fl"
@@ -243,7 +243,7 @@ prune_stamps() {
     _pk=${_ps##*/mux-themes.}
     _pk=${_pk%.sha}
     [ -n "$_pk" ] || continue
-    tmux -L "$_pk" list-sessions >/dev/null 2>&1 || rm -f "$_ps"
+    tmux -u -L "$_pk" list-sessions >/dev/null 2>&1 || rm -f "$_ps"
   done
   return 0
 }
@@ -255,7 +255,7 @@ prune_stamps() {
 heal() {                # KEY ARGS HASH
   _stamp="$STAMPDIR/mux-themes.$1.sha"
   [ "$(cat "$_stamp" 2>/dev/null || true)" = "$3" ] && return 0
-  tmux $2 list-sessions >/dev/null 2>&1 || return 0
+  tmux -u $2 list-sessions >/dev/null 2>&1 || return 0
   push_palette $2
   stamp_write "$1" "$3"
 }
@@ -263,7 +263,7 @@ heal() {                # KEY ARGS HASH
 case "${1:-}" in
   load)
     # Ambient server: push honouring $TMUX, stamp under its socket name.
-    _key=$(tmux display-message -p '#{socket_path}' 2>/dev/null || true)
+    _key=$(tmux -u display-message -p '#{socket_path}' 2>/dev/null || true)
     _key=${_key##*/}
     [ -n "$_key" ] || _key=default
     push_palette

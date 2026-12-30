@@ -158,6 +158,26 @@ if [ -s "$_nab" ]; then
   exit 1
 fi
 
+# --- EVERY SHIPPED tmux CALL CARRIES -u ------------------------------------
+# A tmux CLIENT in a non-UTF-8 locale prints `-F` tabs and non-ASCII as `_`,
+# so mux run under LC_ALL=C (cron, a bare ssh, a service) parsed nothing:
+# every `IFS=<tab> read` saw one field. `-u` makes the client UTF-8 whatever
+# the locale. Shipped code only: the test stubs drop a leading -u.
+_nou=$T/nou
+_tre='(^|[[:space:];&|(`])tmux (-[LS] |"\$|\$|[a-z]+-[a-z]+ |'
+_tre="${_tre}(show|set|setw|run|has|attach|new|ls|display) )"
+while IFS= read -r _f; do
+  case $_f in "$HERE"/test/*) continue ;; esac
+  grep -nE "$_tre" "$_f" 2>/dev/null | grep -vE '^[0-9]+:[[:space:]]*#' \
+    | sed "s|^|${_f#"$HERE"/}:|" || :
+done <"$_list" >"$_nou"
+if [ -s "$_nou" ]; then
+  printf 'FAIL %s: a tmux call without -u (a C locale reads `_`):\n' \
+    "$_name" >&2
+  sed 's/^/  /' "$_nou" >&2
+  exit 1
+fi
+
 # THE LINTER IS OPTIONAL, THE PARSE CHECK ABOVE IS NOT. shellcheck is absent on
 # a bare box and the package's stated floor is "a shell and the repo checkout",
 # so a missing linter must not make a correct checkout look broken. The skip

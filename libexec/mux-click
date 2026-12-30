@@ -41,7 +41,7 @@ esac
 case "$range" in
   p:[lr]'$'[0-9]*)
     [ -n "$client" ] || exit "$MUX_EC_OK"
-    _cs=$(tmux display-message -p -c "$client" '#{session_id}' \
+    _cs=$(tmux -u display-message -p -c "$client" '#{session_id}' \
       2>/dev/null) || exit "$MUX_EC_OK"
     case $_cs in '$'[0-9]*) ;; *) exit "$MUX_EC_OK" ;; esac
     # shellcheck source=/dev/null
@@ -52,7 +52,7 @@ case "$range" in
     mkdir -p "${_pf%/*}"
     printf '%s %s %s\n' "$_cs" "${_pg%%\$*}" "\$${_pg#*\$}" >"$_pf.$$"
     mv -f "$_pf.$$" "$_pf"
-    tmux refresh-client -S -t "$client" 2>/dev/null || true
+    tmux -u refresh-client -S -t "$client" 2>/dev/null || true
     exit "$MUX_EC_OK" ;;
 esac
 
@@ -65,7 +65,7 @@ esac
 
 set -- -t "$_tgt"
 [ -z "$client" ] || set -- -c "$client" "$@"
-_err=$(tmux switch-client "$@" 2>&1 >/dev/null) && exit "$MUX_EC_OK"
+_err=$(tmux -u switch-client "$@" 2>&1 >/dev/null) && exit "$MUX_EC_OK"
 if [ -r "$_lib/mux-log_lib" ]; then
   # shellcheck source=/dev/null
   . "$_lib/mux-log_lib"

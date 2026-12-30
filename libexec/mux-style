@@ -89,7 +89,7 @@ if [ -r "$_proc/$pane_pid/stat" ]; then
   esac
 fi
 
-gopt() { tmux show-options -gqv "$1"; }   # a global option, empty if unset
+gopt() { tmux -u show-options -gqv "$1"; }   # a global option, empty if unset
 
 # The context of the pane's ACTUAL foreground process (not its profile's
 # claim). The integrator answers only "which context is this"; the label,
@@ -101,7 +101,7 @@ mux_ctx_resolve "$fg" || :
 # global default. The theme is cosmetic: the banner and title prefix below
 # mark the boundary regardless of which theme is in force. All colour VALUES in
 # tmux.conf.
-theme=$(tmux show-options -qv -t "$session" @mux-theme || true)
+theme=$(tmux -u show-options -qv -t "$session" @mux-theme || true)
 [ -n "$theme" ] || theme=${MUX_CFG_theme:-${MUX_THEME_FALLBACK:-purple}}
 bar=$(gopt "@theme-$theme-bar")
 win=$(gopt "@theme-$theme-window")
@@ -134,8 +134,8 @@ prompt=${prompt:-$bar}
 # tick, and an unconditional set would redraw the bar each time. @mux-prefix is
 # deliberately settable to empty (to clear the marker on leaving a context).
 set_opt() {   # option value
-  _c=$(tmux show-options -qv -t "$session" "$1" || true)
-  [ "$_c" = "$2" ] || tmux set-option -t "$session" "$1" "$2"
+  _c=$(tmux -u show-options -qv -t "$session" "$1" || true)
+  [ "$_c" = "$2" ] || tmux -u set-option -t "$session" "$1" "$2"
 }
 set_opt status-style "$bar"
 set_opt window-status-current-style "$win"
@@ -209,7 +209,7 @@ fi
 # Global, because the banner and the host chip are the same in every session
 # of a partition, and written only when it changes.
 if [ "$quiet" = 0 ]; then
-  _lc=$(tmux show-options -gqv @mux-left-w 2>/dev/null || true)
+  _lc=$(tmux -u show-options -gqv @mux-left-w 2>/dev/null || true)
   [ "$_lc" = "$_lw" ] \
-    || tmux set-option -g @mux-left-w "$_lw" 2>/dev/null || true
+    || tmux -u set-option -g @mux-left-w "$_lw" 2>/dev/null || true
 fi

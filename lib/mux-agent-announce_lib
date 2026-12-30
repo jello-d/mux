@@ -45,11 +45,11 @@ mux_announce_gate() {
   # the human is the direction that cannot invert the signal.
   [ -n "${_gpane:-}" ] || return 0
   _gvf='#{&&:#{pane_active},#{&&:#{window_active},#{session_attached}}}'
-  _gvis=$(tmux -L "$_gp" display-message -p -t "$_gpane" "$_gvf" \
+  _gvis=$(tmux -u -L "$_gp" display-message -p -t "$_gpane" "$_gvf" \
     2>/dev/null || true)
-  _galw=$(tmux -L "$_gp" display-message -p -t "$_gpane" \
+  _galw=$(tmux -u -L "$_gp" display-message -p -t "$_gpane" \
     '#{@mux-notify-always}' 2>/dev/null || true)
-  _gatt=$(tmux -L "$_gp" display-message -p -t "$_gpane" \
+  _gatt=$(tmux -u -L "$_gp" display-message -p -t "$_gpane" \
     "$MUX_ATTN_FMT" 2>/dev/null || true)
   # `agent` and `passive` SUPPRESS, and override `notify always`: that
   # directive answers "even when I am looking at it", about VISIBILITY, while

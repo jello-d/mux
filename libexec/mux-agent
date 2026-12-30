@@ -123,7 +123,7 @@ _resolve() {   # <session> <partition-or-empty>
 # case where a bare call is right. Same wrapper mux-even and next-blocked
 # already carry, for the same reason, which makes this the third time.
 _tx() {
-  tmux -L "${_rp:-global}" "$@"
+  tmux -u -L "${_rp:-global}" "$@"
 }
 
 # --- WHICH WINDOW, AND WHY NOT AN INDEX ------------------------------------
@@ -702,7 +702,7 @@ EOF
     _cfmt="#{session_name}$_stab#{window_id}"
     if [ -n "${TMUX:-}" ]; then
       _cfp=${TMUX%%,*}; _cfp=${_cfp##*/}
-      _cfid=$(tmux display-message -p -t "$TMUX_PANE" "$_cfmt" \
+      _cfid=$(tmux -u display-message -p -t "$TMUX_PANE" "$_cfmt" \
         2>/dev/null || true)
     else
       _cfp=${_rp:-global}
@@ -1985,7 +1985,7 @@ if [ "$_verb" = peers ]; then
       # is visible through each pane's format.
       _pfmt="#{pane_id}	#{@mux-control}	#{window_id}	#{window_name}"
       _pfmt="$_pfmt	#{@mux-mode}"
-      _ctl=$(tmux -L "$_p" list-panes -a -F "$_pfmt" 2>/dev/null) || _ctl=
+      _ctl=$(tmux -u -L "$_p" list-panes -a -F "$_pfmt" 2>/dev/null) || _ctl=
       mux_agent_sessions "$_dir" | while IFS= read -r _s; do
         [ -n "$_s" ] || continue
         # ONE ENTRY PER WINDOW, which is vicus's R4 and the half of R8 that

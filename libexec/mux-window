@@ -92,7 +92,7 @@ if [ -z "$_wsess" ]; then
     echo "mux: no session to open a window in. Name one:" >&2
     echo "mux: mux window SESSION:$_wname" >&2
     exit "$MUX_EC_USAGE"; }
-  _wsess=$(tmux display-message -p '#{session_name}' 2>/dev/null || true)
+  _wsess=$(tmux -u display-message -p '#{session_name}' 2>/dev/null || true)
   [ -n "$_wsess" ] || {
     echo "mux: could not resolve the current session. Name one:" >&2
     echo "mux: mux window SESSION:$_wname" >&2
@@ -127,5 +127,5 @@ esac
 # the one you are looking at. Best effort: with nothing attached there is no
 # client to move and the window is still made, which is the honest outcome
 # rather than a failure.
-tmux -L "${_wpart:-global}" switch-client -t "=$MUX_WIN_OUT" 2>/dev/null || :
+tmux -u -L "${_wpart:-global}" switch-client -t "=$MUX_WIN_OUT" 2>/dev/null || :
 echo "mux: opened $MUX_WIN_OUT"

@@ -110,6 +110,20 @@ t lint
 +   _dnm="$_dnm…"; _dlen=$((_chipcut + 1))
 m runs into a non-ASCII byte
 
+= tmux-call-without-u
+f libexec/mux-pin
+t lint
+- tmux -u list-panes -a -F \
++ tmux list-panes -a -F \
+m a tmux call without -u
+
+= update-env-pane-list-without-u
+f libexec/mux-update-env
+t mux-update-env
+-   tm() { tmux -u -L "$sock" "$@"; }
++   tm() { tmux -L "$sock" "$@"; }
+m under LC_ALL=C the dry run named no pane
+
 = render-glyph-same-ignores-length
 f libexec/mux-agent-state-render
 t mux-strip
@@ -211,7 +225,7 @@ m did not re-source a server whose marker
 = reload-sources-the-fragment
 f bin/mux
 t mux-wire
--     tmux "$@" source-file "$MUX_SHARE/mux.tmux" 2>/dev/null || return 1
+-     tmux -u "$@" source-file "$MUX_SHARE/mux.tmux" 2>/dev/null || return 1
 +     true 2>/dev/null || return 1
 m reload exited 0 without sourcing mux's fragment
 
@@ -225,8 +239,8 @@ m wedge the pane
 = style-setopt-writes-always
 f libexec/mux-style
 t mux-style
--   [ "$_c" = "$2" ] || tmux set-option -t "$session" "$1" "$2"
-+   tmux set-option -t "$session" "$1" "$2"
+-   [ "$_c" = "$2" ] || tmux -u set-option -t "$session" "$1" "$2"
++   tmux -u set-option -t "$session" "$1" "$2"
 m still wrote
 
 = click-accepts-any-tag
@@ -462,7 +476,7 @@ m adopt-no-clobber
 = stamp-prune-takes-the-live-one
 f libexec/mux-themes
 t mux-stamp-prune
--     tmux -L "$_pk" list-sessions >/dev/null 2>&1 || rm -f "$_ps"
+-     tmux -u -L "$_pk" list-sessions >/dev/null 2>&1 || rm -f "$_ps"
 +     rm -f "$_ps"
 m LIVE SOCKET'S STAMP WAS PRUNED
 
@@ -1180,8 +1194,8 @@ m far outside the window
 = undo-pane-drops-the-pane-options
 f libexec/mux-undo-pane
 t mux-undo-pane
--   [ -n "${_ob:-}" ] && tmux set-option -p -t "$_new" \
-+   [ -z "${_ob:-}" ] && tmux set-option -p -t "$_new" \
+-   [ -n "${_ob:-}" ] && tmux -u set-option -p -t "$_new" \
++   [ -z "${_ob:-}" ] && tmux -u set-option -p -t "$_new" \
 m @mux-bottom did not come back
 
 = even-does-not-balance
@@ -1293,8 +1307,8 @@ m test_the_hook_is_SPLIT_not_shelled
 = even-headless-wrong-socket
 f libexec/mux-even
 t mux-even
--   else tmux -L "$_ns" "$@"; fi
-+   else tmux "$@"; fi
+-   else tmux -u -L "$_ns" "$@"; fi
++   else tmux -u "$@"; fi
 m headless did not reach the partition's server
 
 = summary-all-reports-one-partition
@@ -1433,8 +1447,8 @@ m --partition did not reach the partition's STATE
 = next-blocked-partition-wrong-socket
 f libexec/mux-next-blocked
 t mux-next-blocked
--   if [ -n "$_ns" ]; then tmux -L "$_ns" "$@"
-+   if [ -n "$_ns" ]; then tmux "$@"
+-   if [ -n "$_ns" ]; then tmux -u -L "$_ns" "$@"
++   if [ -n "$_ns" ]; then tmux -u "$@"
 m --partition did not reach the partition's SERVER
 
 = next-blocked-bare-partition-accepted
@@ -1582,8 +1596,8 @@ m attached-other
 = summary-watched-asks-the-wrong-server
 f libexec/mux-agent-state-summary
 t mux-agent-summary
--   tmux -L "$1" list-clients -F '#{client_name}' 2>/dev/null | grep -q .
-+   tmux list-clients -F '#{client_name}' 2>/dev/null | grep -q .
+-   tmux -u -L "$1" list-clients -F '#{client_name}' 2>/dev/null | grep -q .
++   tmux -u list-clients -F '#{client_name}' 2>/dev/null | grep -q .
 m attached-only
 
 
@@ -1847,8 +1861,8 @@ m class-hybrid
 = agent-send-default-socket
 f libexec/mux-agent
 t mux-agent
--   tmux -L "${_rp:-global}" "$@"
-+   tmux "$@"
+-   tmux -u -L "${_rp:-global}" "$@"
++   tmux -u "$@"
 m read-rc: got
 
 = agent-send-human-gate-removed
@@ -1885,15 +1899,15 @@ m blk-reason
 = agent-send-not-bracketed
 f lib/mux-deliver_lib
 t mux-agent
--   tmux -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null && return 0
-+   tmux -L "$1" paste-buffer -d -b "$_dpb" -t "$2" 2>/dev/null && return 0
+-   tmux -u -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null \
++   tmux -u -L "$1" paste-buffer -d -b "$_dpb" -t "$2" 2>/dev/null \
 m BRACKETED
 
 = agent-send-leaves-the-buffer
 f lib/mux-deliver_lib
 t mux-agent
--   tmux -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null && return 0
-+   tmux -L "$1" paste-buffer -p -b "$_dpb" -t "$2" 2>/dev/null && return 0
+-   tmux -u -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null \
++   tmux -u -L "$1" paste-buffer -p -b "$_dpb" -t "$2" 2>/dev/null \
 m staging buffer was not deleted
 
 = agent-send-unlogged
@@ -4499,8 +4513,8 @@ m hiding 'my project' did not skip it
 = cycle-switches-without-exact-match
 f libexec/mux-cycle
 t mux-session-names
--     tmux switch-client -c "$client" -t "=$_s"
-+     tmux switch-client -c "$client" -t "$_s"
+-     tmux -u switch-client -c "$client" -t "=$_s"
++     tmux -u switch-client -c "$client" -t "$_s"
 m reached [], want
 
 = edit-a-comment-does-not-promote
@@ -6390,22 +6404,22 @@ m exactly once
 = themes-tab-never-derived
 f libexec/mux-themes
 t mux-tabs
--       if [ -n "$_t" ]; then tmux "$@" set -g "@theme-$_name-tab" "$_t"
+-       if [ -n "$_t" ]; then tmux -u "$@" set -g "@theme-$_name-tab" "$_t"
 +       if false; then :
 m hex bar
 
 = themes-tab-left-stale
 f libexec/mux-themes
 t mux-tabs
--       else tmux "$@" set -gu "@theme-$_name-tab"; fi
+-       else tmux -u "$@" set -gu "@theme-$_name-tab"; fi
 +       else :; fi
 m left a tab style
 
 = themes-own-tab-overwritten
 f libexec/mux-themes
 t mux-tabs
--         tab) tmux "$@" set -g "@theme-$_name-tab" "$_v"; _tab=1 ;;
-+         tab) tmux "$@" set -g "@theme-$_name-tab" "$_v" ;;
+-         tab) tmux -u "$@" set -g "@theme-$_name-tab" "$_v"; _tab=1 ;;
++         tab) tmux -u "$@" set -g "@theme-$_name-tab" "$_v" ;;
 m own tab key
 
 = themes-tab-mix-drifts
@@ -6671,7 +6685,7 @@ m a page click wrote
 = click-page-no-redraw
 f libexec/mux-click
 t mux-click
--     tmux refresh-client -S -t "$client" 2>/dev/null || true
+-     tmux -u refresh-client -S -t "$client" 2>/dev/null || true
 +     :
 m did not redraw the strip
 
@@ -7035,7 +7049,7 @@ m a coordinator's worker rang the human
 = dead-coordinator-kept
 f libexec/mux-agent-state-render
 t mux-strip
--   tmux set-option -u -t "=$_sc:" @mux-coordinator 2>/dev/null || true
+-   tmux -u set-option -u -t "=$_sc:" @mux-coordinator 2>/dev/null || true
 +   :
 m a dead coordinator was not cleared
 

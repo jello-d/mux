@@ -19,6 +19,7 @@ export TX
 
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 # An input box. $TX/box is the draft, $TX/stash the one stashed draft.
 _j=$*
 case $_j in

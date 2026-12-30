@@ -150,7 +150,7 @@ dir=$(mux_agent_dir)
 # session's PINNED windows, and measuring the real tab text is exact where
 # guessing from `window-status-format`'s default would not be. The window id
 # and `@mux-rank` serve the window ORDER (`_rank_windows`, below).
-_panes=$(tmux list-panes -a -F "$(printf '%s\t' '#{pane_id}' \
+_panes=$(tmux -u list-panes -a -F "$(printf '%s\t' '#{pane_id}' \
   '#{@mux-agent}' "$MUX_ATTN_FMT" '#{window_index}' '#{@mux-pin}' \
   '#{T:window-status-format}' '#{window_name}' '#{window_id}' \
   '#{@mux-rank}/#{@mux-wglyph}/#{@mux-wstate}')#{session_name}" \
@@ -195,7 +195,7 @@ _stale_co=$(printf '%s\n' "$_panes" | awk -F'\t' 'NF >= 10 {
   END { for (s in co) if (!((s SUBSEP co[s]) in has)) print s }')
 while IFS= read -r _sc; do
   [ -n "$_sc" ] || continue
-  tmux set-option -u -t "=$_sc:" @mux-coordinator 2>/dev/null || true
+  tmux -u set-option -u -t "=$_sc:" @mux-coordinator 2>/dev/null || true
 done <<EOF
 $_stale_co
 EOF
@@ -419,7 +419,7 @@ EOF
 if [ -n "$_rank_set" ]; then
   # shellcheck disable=SC2086  # split into tmux words on purpose; ids and
   # ranks hold no space, and the `;` words chain the commands.
-  tmux ${_rank_set% ;} 2>/dev/null || true
+  tmux -u ${_rank_set% ;} 2>/dev/null || true
 fi
 
 # Format an age in seconds as a fixed 3-column field (right-justified number and
@@ -485,7 +485,7 @@ fi
 # (measured on 3.6), so `s:vicus-titan-arch` arrived as `s:vicus-titan-a`
 # and the click switched nowhere. An id (`$7`) is short, unique, and never
 # reused while the server lives. The NAME stays what the chip draws.
-_SLIST=$(tmux list-sessions -F '#{session_id} #{session_name}' \
+_SLIST=$(tmux -u list-sessions -F '#{session_id} #{session_name}' \
   2>/dev/null || true)
 _RECS=
 now=$(date +%s)          # one instant, so every age is measured the same
@@ -663,7 +663,7 @@ _pinned_width() {
 # Width budget: columns status-right may fill (status-right-length), less the
 # one-space margin in its format string. MUX_STRIP_WIDTH overrides (tests).
 budget=${MUX_STRIP_WIDTH:-}
-[ -n "$budget" ] || budget=$(tmux show-options -gqv status-right-length \
+[ -n "$budget" ] || budget=$(tmux -u show-options -gqv status-right-length \
   2>/dev/null || true)
 [ -n "$budget" ] || budget=160
 budget=$((budget - 1))
@@ -708,7 +708,7 @@ if [ -n "$_cw" ] && [ -z "${MUX_STRIP_WIDTH:-}" ]; then
     case $_w in ''|*[!0-9]*) continue ;; esac
     [ "$_w" -ge "$_cmin" ] || _cmin=$_w
   done <<EOF
-$(tmux list-clients -F '#{client_width}' 2>/dev/null || true)
+$(tmux -u list-clients -F '#{client_width}' 2>/dev/null || true)
 EOF
   # THE LEFT NAME GOES when the strip, scrolled, could not keep
   # MUX_BAR_SCROLL_MIN chips in view with their ages beside it. It repeats
@@ -756,11 +756,11 @@ fi
 if [ -n "$_snw_pad" ] && [ -n "${4+x}" ] \
   && [ "${4:-}" != "$_snw/$_snpad/$_winw" ]; then
   if [ -n "$_winw" ]; then
-    tmux set-option -g @mux-sname-w "$_snw" \; \
+    tmux -u set-option -g @mux-sname-w "$_snw" \; \
       set-option -g @mux-sname-pad "$_snpad" \; \
       set-option -g @mux-win-w "$_winw" 2>/dev/null || true
   else
-    tmux set-option -g @mux-sname-w "$_snw" \; \
+    tmux -u set-option -g @mux-sname-w "$_snw" \; \
       set-option -g @mux-sname-pad "$_snpad" \; \
       set-option -gu @mux-win-w 2>/dev/null || true
   fi

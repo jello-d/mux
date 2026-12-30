@@ -59,8 +59,8 @@ _lib=$_libexec/../lib
 _ns=
 [ -n "${TMUX:-}" ] || _ns=${MUX_CTX_PARTITION:-global}
 _tx() {
-  if [ -n "${TMUX:-}" ]; then tmux "$@"
-  else tmux -L "$_ns" "$@"; fi
+  if [ -n "${TMUX:-}" ]; then tmux -u "$@"
+  else tmux -u -L "$_ns" "$@"; fi
 }
 
 _all=0

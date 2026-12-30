@@ -15,6 +15,7 @@ _name=mux-orch
 mkdir -p "$T/bin" "$T/conf/layouts" "$T/conf/profiles.d" "$T/proj"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$TMUXLOG"
 case "$*" in
 *list-sessions*|*has-session*) exit 1 ;;
@@ -122,7 +123,7 @@ _mw=$(sed -n 's/^MUX_BAR_MODE_W=\([0-9]*\)$/\1/p' \
   "$HERE/libexec/mux-agent-state-render")
 [ -n "$_mw" ] || fail "no MUX_BAR_MODE_W in the render"
 _so=$(tmux_fresh_socket muxorch)
-_rt() { "$_realtmux" -L "$_so" -f /dev/null "$@"; }
+_rt() { "$_realtmux" -u -L "$_so" -f /dev/null "$@"; }
 _realtmux=$(PATH=$(printf '%s' "$PATH" | sed "s|$T/bin:||") command -v tmux)
 _rt new-session -d -s m 'sleep 60'
 _draw() { _rt display -p -t m: "|$_cell|"; }

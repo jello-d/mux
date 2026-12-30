@@ -95,7 +95,7 @@ _NL='
 # still answer headless, and failing toward the human cannot hide an agent.
 _away() {   # <ns>
   [ -n "$_sessions" ] || return 0
-  tmux -L "$1" list-panes -a -F "#{pane_id}	$MUX_ATTN_FMT" 2>/dev/null \
+  tmux -u -L "$1" list-panes -a -F "#{pane_id}	$MUX_ATTN_FMT" 2>/dev/null \
     | awk -F'\t' -v away="$MUX_ATTN_AWAY_RE" '$2 ~ away { print $1 }' \
     | tr '\n' ' '
 }
@@ -181,7 +181,7 @@ fi
 # attached is a set of sessions running behind a closed window. Neither is
 # something a tray can usefully point at.
 _watched() {   # <partition>
-  tmux -L "$1" list-clients -F '#{client_name}' 2>/dev/null | grep -q .
+  tmux -u -L "$1" list-clients -F '#{client_name}' 2>/dev/null | grep -q .
 }
 
 # --all: every namespace that EXISTS. State DIRECTORIES are the truth here

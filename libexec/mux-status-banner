@@ -15,10 +15,10 @@
 set -eu
 
 # Stash the pristine default once; rebuild from it every time.
-def=$(tmux show -gqv @mux-sf0-default)
+def=$(tmux -u show -gqv @mux-sf0-default)
 if [ -z "$def" ]; then
-  def=$(tmux show -gqv "status-format[0]")
-  tmux set -g @mux-sf0-default "$def"
+  def=$(tmux -u show -gqv "status-format[0]")
+  tmux -u set -g @mux-sf0-default "$def"
 fi
 
 # The two banners. Commas inside the styles are escaped #, so the #{?...} parser
@@ -124,9 +124,9 @@ _parts=$(DEF=$def PIN=$pin K=$MUX_BAR_RANKS KP=$MUX_PIN_POSITIONS \
 # had the shape this rewrites (otherwise the format is left as it was).
 def=$(printf '%s\n' "$_parts" | sed -n 1p)
 if [ "$(printf '%s\n' "$_parts" | wc -l)" -ge 4 ]; then
-  tmux set -g @mux-wa "$(printf '%s\n' "$_parts" | sed -n 2p)"
-  tmux set -g @mux-wb "$(printf '%s\n' "$_parts" | sed -n 3p)"
-  tmux set -g @mux-wbp "$(printf '%s\n' "$_parts" | sed -n 4p)"
+  tmux -u set -g @mux-wa "$(printf '%s\n' "$_parts" | sed -n 2p)"
+  tmux -u set -g @mux-wb "$(printf '%s\n' "$_parts" | sed -n 3p)"
+  tmux -u set -g @mux-wbp "$(printf '%s\n' "$_parts" | sed -n 4p)"
 fi
 
 # The global order, from the config. An invalid value is the default (`mux
@@ -143,7 +143,7 @@ case $_order in
   index|recent) ;;
   *) _order=$MUX_WINDOW_ORDER_DEFAULT ;;
 esac
-tmux set -g @mux-window-order "$_order"
+tmux -u set -g @mux-window-order "$_order"
 
 pfx='#[fg=colour231#,bg=colour61#,bold]'
 pfx="$pfx  ⌨ PREFIX ENABLED ⌨  #[default]"
@@ -153,7 +153,7 @@ zoom="$zoom""C-Space z to restore #[default]"
 # Centred; prefix banner first, else zoom hint, else nothing.
 banner="#[align=centre]#{?client_prefix,$pfx,#{?window_zoomed_flag,$zoom,}}"
 
-tmux set -g "status-format[0]" "$def$banner"
+tmux -u set -g "status-format[0]" "$def$banner"
 
 # THE TAB'S NAME IS CUT ONLY IN TIGHT MODE. `mux agent-render` sets
 # @mux-win-w when even the bar's reserve cannot fit the client (very long
@@ -167,7 +167,7 @@ tmux set -g "status-format[0]" "$def$banner"
 _cut='#{=/#{@mux-win-w}/…:window_name}'
 _gly='#{?@mux-wglyph,#{@mux-wglyph} ,}'
 for _o in window-status-format window-status-current-format; do
-  _f=$(tmux show -gqv "$_o")
+  _f=$(tmux -u show -gqv "$_o")
   case $_f in
     (*'@mux-wglyph'*) continue ;;
     (*'#W'*) _from='#W' ;;
@@ -179,5 +179,5 @@ for _o in window-status-format window-status-current-format; do
     while ((i = index(f, a)) > 0) {
       o = o substr(f, 1, i - 1) b; f = substr(f, i + length(a)) }
     printf "%s", o f }')
-  tmux set -g "$_o" "$_f"
+  tmux -u set -g "$_o" "$_f"
 done

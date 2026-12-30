@@ -97,8 +97,8 @@ current=${2:-}
 _ns=$_part
 [ -n "$_ns" ] || [ -n "${TMUX:-}" ] || _ns=${MUX_CTX_PARTITION:-global}
 _nb() {
-  if [ -n "$_ns" ]; then tmux -L "$_ns" "$@"
-  else tmux "$@"; fi
+  if [ -n "$_ns" ]; then tmux -u -L "$_ns" "$@"
+  else tmux -u "$@"; fi
 }
 # No CLIENT given (the bare `mux next-blocked`): resolve the client of the pane
 # we are in, which means we have to BE in one: switch-client needs a target.

@@ -25,6 +25,7 @@ export LIVE SRC
 : >"$SRC"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 # -L SOCKET is recorded so reload's reach is observable per partition.
 _sock=default
 case "$1" in -L) _sock=$2; shift 2 ;; esac

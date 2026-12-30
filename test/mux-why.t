@@ -21,6 +21,7 @@ _name=mux-why
 mkdir -p "$T/bin" "$T/conf/partitions" "$T/cache"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *list-sessions*|*has-session*) exit 1 ;;
 *window_index*) printf '0\n' ;;

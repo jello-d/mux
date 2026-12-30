@@ -25,6 +25,7 @@ export LOG OPTS
 : >"$LOG"; : >"$OPTS"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *switch-client*) printf 'switch %s\n' "$*" >>"$LOG" ;;
 "display-message -p -c "*) printf '%s\n' "${CLICK_SID-\$2}" ;;
@@ -88,6 +89,7 @@ esac
 mkdir -p "$T/fbin"
 cat >"$T/fbin/tmux" <<'FEOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 echo "can't find session: vicus-titan-a" >&2
 exit 1
 FEOF
@@ -245,7 +247,7 @@ printf 'status-format[0]\t%s\n' "$_def" >"$OPTS"
 banner >/dev/null
 _sf=$(opt 'status-format[0]')
 _so=$(tmux_fresh_socket muxord)
-_rt() { tmux -L "$_so" -f /dev/null "$@"; }
+_rt() { tmux -u -L "$_so" -f /dev/null "$@"; }
 _rt new-session -d -s o -x 200 -y 10 'sleep 60'
 for _i in 1 2 3 4 5 6 7 8 9 10; do _rt new-window -d -t o: 'sleep 60'; done
 for _o in @mux-wa @mux-wb @mux-wbp; do _rt set -g "$_o" "$(opt "$_o")"; done
@@ -341,7 +343,7 @@ _cond=$(sed -n "s/^  if -F '\\(.*\\)' {$/\\1/p" "$HERE/share/mux.tmux" \
   | head -1)
 [ -n "$_cond" ] || fail "no click condition found in share/mux.tmux"
 _so=$(tmux_fresh_socket muxclick)
-_rt() { tmux -L "$_so" -f /dev/null "$@"; }
+_rt() { tmux -u -L "$_so" -f /dev/null "$@"; }
 _rt new-session -d -s t 'sleep 60'
 for _pair in 's:$7 1' 'p:r$7 1' 'p:l$2 1' 'v:mode 1' 'window 0' ' 0'; do
   _rg=${_pair% *}; _want=${_pair##* }

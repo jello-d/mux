@@ -24,7 +24,7 @@ command -v tmux >/dev/null 2>&1 || {
 
 SOCK=$(tmux_fresh_socket muxeven)
 PATH=$HERE/bin:$PATH; export PATH
-tm() { tmux -L "$SOCK" "$@"; }
+tm() { tmux -u -L "$SOCK" "$@"; }
 cleanup() { tmux_drop_socket "$SOCK"; }
 t_trap 'cleanup'
 

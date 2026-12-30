@@ -38,6 +38,7 @@ export SESSIONS OUT
 printf 'alpha\nmy project\nzulu\n' >"$SESSIONS"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *session_id*)    awk '{ print "$" (NR - 1) " " $0 }' "$SESSIONS" ;;
 *list-sessions*) cat "$SESSIONS" ;;
@@ -142,6 +143,7 @@ unhide
 mkdir -p "$T/emitbin"
 cat >"$T/emitbin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 # The order under test: window index first, session name last.
 *window_index*session_name*) printf '0 my project
@@ -239,6 +241,7 @@ esac
 mkdir -p "$T/lateb"
 cat >"$T/lateb/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *window_index*session_name*) printf '0 vicus
 ' ;;

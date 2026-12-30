@@ -37,6 +37,7 @@ agent_rec "$XDG_RUNTIME_DIR/mux/agent-state/work/p1"   idle    %3 300 wsess x
 mkdir -p "$T/bin"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 _sock=
 [ "${1:-}" = -L ] && _sock=$2
 # pane<TAB>attention, for the human-surface filter: $PANES_ATTN, the same

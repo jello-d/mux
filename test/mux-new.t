@@ -20,6 +20,7 @@ mkdir -p "$T/bin" "$T/conf" "$T/myrepo/deep/sub" "$T/plaindir/sub"
 git init -q "$T/myrepo" 2>/dev/null || fail "could not make a scratch repo"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 printf '%s\n' "$*" >>"$TMUXLOG"
 case "$*" in
 *list-sessions*|*has-session*) exit 1 ;;

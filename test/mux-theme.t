@@ -49,6 +49,7 @@ OPT=$T/opt; export OPT
 : >"$OPT"
 cat >"$T/bin/tmux" <<'EOF'
 #!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
 case "$*" in
 *"set-option"*@mux-theme*) _j=$*; printf '%s\n' "${_j##* }" \
   >"$OPT" ;;
