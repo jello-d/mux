@@ -855,7 +855,7 @@ rw() {
   env -u TMUX -u TMUX_PANE -u MUX_STRIP_WIDTH XDG_RUNTIME_DIR="$T/run" \
     TMPDIR="$T/tmpprobe" PATH="$T/bin:$PATH" \
     "$HERE/libexec/mux-agent-state-render" "$1" testclient "$2" "$3" "$4" \
-    2>/dev/null
+    2>"$T/rw.err" || fail "the render exited $? for [$*]: $(cat "$T/rw.err")"
 }
 # CHARACTERS IN ANY LOCALE: awk's length() counts bytes under C (the macOS
 # runner) and characters under UTF-8, so continuation bytes are dropped first.

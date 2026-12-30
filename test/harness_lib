@@ -417,14 +417,18 @@ t_pty_detect() {
 }
 t_pty_detect
 
+# THE COMMAND'S EXIT STATUS IS NOT PASSED ON: GNU script answers 0 whatever
+# the command did (without -e), BSD script answers the command's status, so
+# under `set -e` a pty case expecting a refusal died silently on macOS only.
+# Both arms answer 0; a caller reads the typescript or the effect.
 t_pty() {   # <typescript-file> <command string>
   _tp_f=$1; _tp_c=$2
   case $T_PTY in
-    gnu) script -q -c "$_tp_c" "$_tp_f" ;;
+    gnu) script -q -c "$_tp_c" "$_tp_f" || : ;;
     # A SHELL IS EXPLICIT HERE, because BSD script execs the command directly
     # rather than handing it to a shell, so a command STRING (which every caller
     # passes, some with a `;` in it) needs one.
-    bsd) script -q "$_tp_f" /bin/sh -c "$_tp_c" ;;
+    bsd) script -q "$_tp_f" /bin/sh -c "$_tp_c" || : ;;
     *)   return 127 ;;
   esac
 }

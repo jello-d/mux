@@ -164,9 +164,13 @@ _sub=$(awk '/^[[:space:]]*case \$_verb in$/,/^[[:space:]]*esac$/' \
 [ -n "$_sub" ] || fail "no sub-verbs discovered; the scrape is broken and this
 guard proves nothing"
 for _v in $_sub; do
-  printf '%s\n' "$_skill" | grep -q "mux agent $_v" \
-    || fail "the skill never mentions \`mux agent $_v\`, so an agent
-reading it does not know the verb exists. Teach it, or take the verb out."
+  # A case, not `printf | grep -q`: grep quits at the first match, and with
+  # SIGPIPE ignored (CI runners) printf then reports a broken pipe.
+  case $_skill in
+    *"mux agent $_v"*) ;;
+    *) fail "the skill never mentions \`mux agent $_v\`, so an agent
+reading it does not know the verb exists. Teach it, or take the verb out." ;;
+  esac
 done
 
 # ... and every verb it CLAIMS must exist, which is the direction that breaks a
