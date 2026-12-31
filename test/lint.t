@@ -232,10 +232,17 @@ _bad=$T/order
 # The second grep drops COMMENT lines, including the ones just above,
 # which describe the bad shape and would otherwise report this file. A line
 # with a TRAILING comment is still checked; only a comment-only line is not.
+# VENDORED FILES are another repo's, edited only at their canonical, and
+# conventions.t plants this very shape in its fixtures; vendored.list
+# names them (an unindented line's first field).
+_vend=$T/vendored
+awk '/^[^ \t#]/ { print $1 ":" }' "$HERE/vendored.list" >"$_vend"
+[ -s "$_vend" ] || fail "read no paths out of vendored.list"
 ( cd "$HERE" && grep -rnE \
   '<[^ <]+ +2>/dev/null|>>?["'"'"'$][^ ]* +2>/dev/null' \
   bin lib libexec test share setup.sh 2>/dev/null \
-  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' ) >"$_bad" || true
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' \
+  | grep -vF -f "$_vend" ) >"$_bad" || true
 if [ -s "$_bad" ]; then
   printf 'FAIL %s: redirect BEFORE its 2>/dev/null:\n' "$_name" >&2
   sed 's/^/  /' "$_bad" >&2
