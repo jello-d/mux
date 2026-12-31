@@ -943,7 +943,10 @@ mux agent status             per-partition worst state + count, as JSON
 mux agent peers              who is here, what each is doing, who drives it
 mux agent read NAME [-n N]   capture that session's agent pane
 mux agent wait NAME STATE    block until it gets there (-t SECONDS)
-mux agent send NAME TEXT     hand it work (refuses a blocked or unknown pane)
+mux agent wait NAME --id ID  block until the turn that message started ends
+mux agent send NAME TEXT     hand it work (refuses a blocked or unknown pane),
+                             answering the message's id
+  ... --from [--reply ID]    sign it with your address (and the one answered)
   ... --window NAME|@ID      which worker, on read, send and class
 mux agent open SESSION       open a worker's window, detached, answering its id
 mux agent class SESSION      move a pane toward the human (or, with a human
