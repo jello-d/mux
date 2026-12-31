@@ -98,6 +98,12 @@ eq() { [ "$2" = "$3" ] || fail "$1: got [$2] want [$3]"; }
 box() { cat "$TX/box"; }
 setbox() { printf '%s' "$1" >"$TX/box"; }
 
+# THE AGENT SET IS NEVER EMPTY: with no definitions found (a helper run
+# without MUX_SHARE), claude is still known, or no agent is ever found.
+eq agentset-shipped "$(mux_agent_set)" " claude gemini "
+eq agentset-none "$(MUX_SHARE=$T/none MUX_DIR=$T/none mux_agent_set)" \
+  " claude "
+
 # --- the definition is DATA ----------------------------------------------
 eq def-stash "$(mux_agent_def claude key stash)" C-s
 eq def-submit "$(mux_agent_def claude key submit)" Enter
@@ -220,6 +226,44 @@ case $(mux_dlv_fate "$QD" 999) in
   'dropped '[0-9]*) ;; *) fail "the newest fate was not kept" ;;
 esac
 cp "$T/done.keep" "$QD/.done"
+# The reader's half, made deterministic: the writer settles and lets go
+# just after the reader's first look at .done (about 1 read in 600 lands
+# there), so only a second look can find the message.
+_RQ=$T/race; mkdir -p "$_RQ"
+printf '7\n' >"$_RQ/.seq"; printf 'x\n' >"$_RQ/.sending"
+# A FILE marks the first look: the lib calls this inside $( ), so a
+# counter in a variable would reset on every call.
+_rlate=$(
+  # shellcheck disable=SC2329   # called by mux_dlv_fate, the lib under test
+  mux_dlv_settled() {
+    if [ ! -e "$_RQ/.looked" ]; then
+      : >"$_RQ/.looked"
+      printf '7 delivered 9\n' >>"$_RQ/.done"; rm -f "$_RQ/.sending"
+      return 0
+    fi
+    awk -v s="$2" '$1 == s { l = $2 " " $3 }
+      END { if (l != "") print l }' "$1/.done"
+  }
+  mux_dlv_fate "$_RQ" 7
+)
+eq q-settle-late "$_rlate" 'delivered 9'
+# A MESSAGE BEING SETTLED IS NEVER NOWHERE. A reader asks the fate while
+# the writer settles, the order mux-agent-flush uses; released before its
+# fate was written, 45% of such reads (measured) found it in neither.
+_RQ=$T/race2; mkdir -p "$_RQ"; _rn=0; _rmiss=0; _rreads=0
+while [ "$_rn" -lt 150 ]; do
+  _rn=$((_rn + 1)); printf '%s\n' "$_rn" >"$_RQ/.seq"
+  printf 'x\n' >"$_RQ/.sending"
+  ( mux_dlv_finish "$_RQ" "$_rn" ) &
+  _rw=$!
+  while kill -0 "$_rw" 2>/dev/null; do
+    _rreads=$((_rreads + 1))
+    [ -n "$(mux_dlv_fate "$_RQ" "$_rn")" ] || _rmiss=$((_rmiss + 1))
+  done
+  wait "$_rw"
+done
+[ "$_rreads" -gt 0 ] || fail "q-settle-race: no read overlapped a settle"
+eq q-settle-race "$_rmiss of $_rreads" "0 of $_rreads"
 # The send left its mark, and the turn it started claims it.
 [ -f "$REC.sent" ] || fail "no .sent mark after a delivery"
 TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \

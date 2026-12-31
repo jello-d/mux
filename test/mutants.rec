@@ -5678,6 +5678,30 @@ t mux-agent
 m a pane on the work server was refused its own
 
 # --- delivery (mux-deliver_lib): a message never lands on a turn or a draft -
+= deliver-settle-releases-first
+f lib/mux-deliver_lib
+t mux-agent-deliver
+# Released before its fate is written: mid-settle, a message is nowhere.
+-   mux_dlv_done "$1" "$2" delivered
++   rm -f "$1/.sending"; mux_dlv_done "$1" "$2" delivered
+m q-settle-race
+
+= deliver-fate-looks-once
+f lib/mux-deliver_lib
+t mux-agent-deliver
+# A settle landing between the .done read and the .sending test.
+-   mux_dlv_settled "$1" "$2"
++   :
+m q-settle-late
+
+= agentset-empty-when-none-found
+f lib/mux-agentfile_lib
+t mux-agent-deliver
+# The fallback compared against two spaces; an empty set is one.
+-   [ "$_ast" != " " ] || _ast=" claude "
++   [ "$_ast" != "  " ] || _ast=" claude "
+m agentset-none
+
 = deliver-stashes-blind
 f lib/mux-deliver_lib
 t mux-agent-deliver
@@ -6846,7 +6870,7 @@ m a dead pane's queue survived
 = fate-never-recorded-on-delivery
 f libexec/mux-agent-flush
 t mux-agent-deliver
--   mux_dlv_done "$_qd" "$_seq" delivered
+-   mux_dlv_finish "$_qd" "$_seq"
 +   :
 m the delivered message's fate
 
@@ -6860,15 +6884,15 @@ m qi-dropped
 = fate-forgets-in-flight
 f lib/mux-deliver_lib
 t mux-agent-deliver
--   [ ! -f "$1/.sending" ] || [ "$2" -gt "$_dfs" ] || printf 'queued'
-+   :
+-     [ "$2" -gt "$_dfs" ] || printf 'queued'
++     :
 m q-fate-flight
 
 = fate-in-flight-claims-unissued
 f lib/mux-deliver_lib
 t mux-agent-deliver
--   [ ! -f "$1/.sending" ] || [ "$2" -gt "$_dfs" ] || printf 'queued'
-+   [ ! -f "$1/.sending" ] || printf 'queued'
+-     [ "$2" -gt "$_dfs" ] || printf 'queued'
++     printf 'queued'
 m q-fate-unissued
 
 = fate-uncapped

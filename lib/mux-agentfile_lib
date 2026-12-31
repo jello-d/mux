@@ -42,7 +42,7 @@ mux_agent_def() {   # <agent> <keyword> [<arg>]
 # file teaches every reader. Never empty: claude is the default agent.
 mux_agent_set() {
   _ast=" $(mux_data_stems agents .agent 2>/dev/null | tr '\n' ' ')"
-  [ "$_ast" != "  " ] || _ast=" claude "
+  [ "$_ast" != " " ] || _ast=" claude "
   printf '%s' "$_ast"
 }
 

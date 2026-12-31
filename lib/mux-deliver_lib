@@ -319,9 +319,7 @@ mux_dlv_done() {   # <qdir> <seq> <delivered|dropped>
 # here, or settled so long ago its line was dropped).
 mux_dlv_fate() {   # <qdir> <seq>
   if [ -f "$1/$2" ]; then printf 'queued'; return 0; fi
-  _dfl=
-  [ -r "$1/.done" ] && _dfl=$(awk -v s="$2" '$1 == s { l = $2 " " $3 }
-    END { if (l != "") print l }' "$1/.done")
+  _dfl=$(mux_dlv_settled "$1" "$2")
   if [ -n "$_dfl" ]; then printf '%s' "$_dfl"; return 0; fi
   # Not settled and not waiting: the one in flight, if any. Only the
   # oldest is ever in flight, and every older one is settled above; an id
@@ -329,6 +327,31 @@ mux_dlv_fate() {   # <qdir> <seq>
   _dfs=0
   read -r _dfs 2>/dev/null <"$1/.seq" || true
   case $_dfs in ''|*[!0-9]*) _dfs=0 ;; esac
-  [ ! -f "$1/.sending" ] || [ "$2" -gt "$_dfs" ] || printf 'queued'
-  return 0
+  if [ -f "$1/.sending" ]; then
+    [ "$2" -gt "$_dfs" ] || printf 'queued'
+    return 0
+  fi
+  # ASKED AGAIN, because the writer may have finished between the read of
+  # .done above and the test of .sending: mux_dlv_finish writes the fate
+  # BEFORE it lets go of .sending, so a .sending gone now means its line
+  # is in .done now. Without this a message mid-settle is in neither.
+  mux_dlv_settled "$1" "$2"
+}
+
+# mux_dlv_settled QDIR SEQ -> that message's settled fate from .done
+# (`delivered EPOCH` or `dropped EPOCH`, the latest line), or nothing.
+mux_dlv_settled() {   # <qdir> <seq>
+  [ -r "$1/.done" ] || return 0
+  awk -v s="$2" '$1 == s { l = $2 " " $3 }
+    END { if (l != "") print l }' "$1/.done"
+}
+
+# mux_dlv_finish QDIR SEQ -> the in-flight message (`.sending`) was
+# delivered: record that, THEN release it. In this order a reader
+# (mux_dlv_fate) finds the message somewhere at every instant; released
+# first, it was in neither for as long as the fate took to write, and
+# `wait --id` answered no-such-name for a message being delivered.
+mux_dlv_finish() {   # <qdir> <seq>
+  mux_dlv_done "$1" "$2" delivered
+  rm -f "$1/.sending"
 }
