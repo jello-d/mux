@@ -213,7 +213,7 @@ help_profiles() {
     if [ -n "$_th" ]; then          # theme name in its own colour
       _tf=$(mux_data_find themes "$_th" .theme)
       _tb=$(mux_conf_clean \
-          < "${_tf:-/dev/null}" 2>/dev/null \
+          2>/dev/null < "${_tf:-/dev/null}" \
           | awk '$1=="bar"{sub(/^bar[ \t]+/,"");print;exit}')
       printf '  theme %s %s %s' \
         "$(_sgr_style "$_tb")" "$_th" "$_RST"

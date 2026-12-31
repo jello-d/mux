@@ -106,7 +106,7 @@ esac
 # which is only defensible if running it twice equals running it once.
 _raw2=$T/raw2
 t_pty "$_raw2" "sh $HOOK; sh $HOOK" >/dev/null 2>&1 || true
-_n1=$(grep -c . "$_raw" 2>/dev/null || echo 0)
+_n1=$(grep -c . "$_raw" 2>/dev/null) || :; _n1=${_n1:-0}
 [ -s "$_raw2" ] || fail "the second run captured nothing"
 case $(cat -v "$_raw2") in
   *'^[[?1049l'*) ;;

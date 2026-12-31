@@ -116,7 +116,7 @@ if [ -f "$file" ]; then
   # old order, _pnotif became the SESSION NAME, so the next
   # transition tried to close a notification whose id was `alpha`.
   read -r _pstate _pw _pp _pepoch _pnotif _ps \
-    < "$file" 2>/dev/null || _pstate=
+    2>/dev/null < "$file" || _pstate=
 fi
 
 # --beat: this caller is a HEARTBEAT, not a turn start. A beat says "still
