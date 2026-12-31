@@ -130,6 +130,8 @@ _draw() { _rt display -p -t m: "|$_cell|"; }
 _h=$(_draw)
 _rt set -t m @mux-mode hybrid; _y=$(_draw)
 _rt set -t m @mux-orch 1; _o=$(_draw)
+# Killed through the REAL tmux: tmux_drop_socket asks PATH's, the stub.
+_rt kill-server 2>/dev/null || :
 tmux_drop_socket "$_so"
 for _v in "human:$_h:  " "hybrid:$_y:◇ " "orchestrated:$_o:◆ "; do
   _k=${_v%%:*}; _r=${_v#*:}; _g=${_r#*:}; _r=${_r%%:*}
@@ -160,6 +162,7 @@ _nd() { _rt display -p -t a-session-name: "|$_nm|"; }
 _full=$(_nd)
 _rt set -g @mux-sname-w 7 \; set -g @mux-sname-pad 9; _cut=$(_nd)
 _rt set -g @mux-sname-w 0 \; set -g @mux-sname-pad 0; _none=$(_nd)
+_rt kill-server 2>/dev/null || :
 tmux_drop_socket "$_so"
 [ "$_full" = '|a-session-name|' ] || fail "unset, the name drew [$_full]"
 [ "$_cut" = '|a-sessi… |' ] || fail "cut, the name drew [$_cut]"
