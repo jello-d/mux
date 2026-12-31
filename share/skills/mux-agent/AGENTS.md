@@ -489,6 +489,9 @@ open a session, and must not try. Read it in `peers` before you send:
   mux agent send builder --from 'TM2 is done; your turn on the formula'
   ```
 
+  To reply to a signed message, send to the `PARTITION::SESSION` it names:
+  every verb taking a SESSION accepts that address.
+
 - `control` is `human`, the peer is in another partition, or no session
   exists: do not send. Leave the request where the repo's notes say
   requests go, and the human or the peer reads it there.

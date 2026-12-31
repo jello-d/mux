@@ -2783,6 +2783,21 @@ and
 asks about another one and
 .B \-\-all
 about every one.
+.IP
+A
+.I SESSION
+argument, to any verb below that takes one, may be written
+.IB PARTITION :: SESSION ,
+the address a
+.B \-\-from
+signature prints, and means
+.I SESSION
+.B \-\-partition
+.IR PARTITION .
+Giving both is a usage error, even when they agree, and so is a window in
+the address: that is
+.BR \-\-window 's.
+.IP
 .B mux agent read " " \fISESSION\fR
 returns what is on that agent's screen, and
 .B mux agent wait " " \fISESSION\fR " " \fISTATE\fR

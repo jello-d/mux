@@ -113,6 +113,26 @@ _resolve() {   # <session> <partition-or-empty>
     "no session $1 with a tracked agent in partition ${_rp:-global}"
 }
 
+# _addr SESSVAR PARTVAR: a SESSION argument may be PARTITION::SESSION, the
+# spelling a `--from` signature prints, so a reader can answer
+# the address it was handed. It rewrites the two named variables in place
+# (the names are literals at every call site, never input). The partition
+# is given ONCE: the address and --partition together are refused, even
+# when they agree, one spelling per meaning. A window stays in --window.
+_addr() {   # <session-var> <partition-var>
+  _av=; eval "_av=\${$1}"
+  case $_av in *:*) ;; *) return 0 ;; esac
+  . "$_lib/mux-addr_lib"
+  _am="not an address: $_av (an address is PARTITION::SESSION)"
+  mux_addr_parse "$_av" 2>/dev/null || _out usage 2 "$_am"
+  _am="a window goes in --window, not in the address: $_av"
+  [ -z "$MUX_ADDR_WIN" ] || _out usage 2 "$_am"
+  eval "_ap=\${$2}"
+  _am="the partition twice: in $_av and in --partition $_ap"
+  [ -z "$_ap" ] || _out usage 2 "$_am"
+  eval "$1=\$MUX_ADDR_SESS $2=\$MUX_ADDR_PART"
+}
+
 # EVERY tmux CALL GOES THROUGH THIS. A bare `tmux` asks the DEFAULT socket,
 # which is not where a partition's server lives, so `read` captured nothing
 # and `send` read an empty class (defaulting to `human`) for a pane that was
@@ -329,6 +349,7 @@ if [ "$_verb" = read ]; then
           _rsess=$1; shift ;;
     esac
   done
+  _addr _rsess _rpart
   [ -n "$_rsess" ] || _out usage 2 \
     "usage: mux agent read SESSION [--window NAME|@ID] [-n N]"
 
@@ -386,6 +407,7 @@ if [ "$_verb" = wait ]; then
           shift ;;
     esac
   done
+  _addr _wsess _wpart
   [ -n "$_wsess" ] && [ -n "$_want" ] \
     || _out usage 2 "usage: mux agent wait SESSION STATE [-t N]"
   case $_want in
@@ -611,6 +633,7 @@ if [ "$_verb" = send ] || [ "$_verb" = interrupt ]; then
           shift ;;
     esac
   done
+  _addr _ssess _spart
   if [ "$_verb" = interrupt ]; then
     [ -n "$_ssess" ] && [ "$_shave_text" -eq 0 ] \
       || _out usage 2 "usage: mux agent interrupt SESSION [--window NAME|@ID]"
@@ -984,6 +1007,7 @@ if [ "$_verb" = queue ]; then
           _qsess=$1; shift ;;
     esac
   done
+  _addr _qsess _qpart
   [ -z "$_qdrop" ] || [ -z "$_qsess" ] \
     || _out usage 2 "usage: mux agent queue --drop ID"
   [ -z "$_qid" ] || { [ -z "$_qsess" ] && [ -z "$_qdrop" ]; } \
@@ -1028,6 +1052,7 @@ if [ "$_verb" = open ]; then
           _osess=$1; shift ;;
     esac
   done
+  _addr _osess _opart
   [ -n "$_osess" ] || _out usage 2 "usage: mux agent open SESSION \
 [--partition P] [--name N] [--dir D] [--cmd C] [--control CLASS] \
 [--attention CLASS] [--pin]"
@@ -1129,6 +1154,7 @@ if [ "$_verb" = ensure ]; then
            _entgt=$1; shift ;;
     esac
   done
+  _addr _entgt _enpart
   [ -n "$_entgt" ] || _out usage 2 "usage: mux agent ensure SESSION \
 [--partition P] [--profile PROFILE]"
 
@@ -1271,6 +1297,7 @@ if [ "$_verb" = class ]; then
           _clsess=$1; shift ;;
     esac
   done
+  _addr _clsess _clpart
   _clu="usage: mux agent class SESSION [--window NAME|@ID] [--partition P]"
   _clu="$_clu [--control CLASS] [--attention CLASS] [--yes]"
   [ -n "$_clsess" ] || _out usage 2 "$_clu"
@@ -1424,6 +1451,7 @@ if [ "$_verb" = pin ]; then
           _pnsess=$1; shift ;;
     esac
   done
+  _addr _pnsess _pnpart
   _pnu="usage: mux agent pin SESSION --window NAME|@ID [--at N] [--off]"
   [ -n "$_pnsess" ] && [ -n "$_pnwin" ] || _out usage 2 "$_pnu [--partition P]"
   # --at N, THE POSITION among pinned windows (lower draws first, ties in
@@ -1539,6 +1567,7 @@ if [ "$_verb" = state ]; then
           shift ;;
     esac
   done
+  _addr _stsess _stpart
   _stu="usage: mux agent state SESSION --window NAME|@ID [STATE]"
   _stu="$_stu [--text T] [--readonly [--hint T] | --writable]"
   [ -n "$_stsess" ] && [ -n "$_stwin" ] || _out usage 2 "$_stu"
@@ -1652,6 +1681,7 @@ if [ "$_verb" = coordinate ]; then
           _cosess=$1; shift ;;
     esac
   done
+  _addr _cosess _copart
   _cou="usage: mux agent coordinate SESSION --window NAME|@ID [--yes]"
   _cou="$_cou | --off [--partition P]"
   [ -n "$_cosess" ] || _out usage 2 "$_cou"

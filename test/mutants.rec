@@ -7186,3 +7186,45 @@ t mux-agent
 -   case ${_sfa:-} in (agent|hybrid|passive) ;; (*) _sfa=human ;; esac
 +   case ${_sfa:-} in (agent|hybrid) ;; (*) _sfa=human ;; esac
 m self-passive
+
+= agent-send-ignores-address
+f libexec/mux-agent
+t mux-agent
+-   _addr _ssess _spart
++   : _addr _ssess _spart
+m addr-cross-reason
+
+= agent-class-ignores-address
+f libexec/mux-agent
+t mux-agent
+-   _addr _clsess _clpart
++   : _addr _clsess _clpart
+m class-addr-cross
+
+= agent-address-drops-partition
+f libexec/mux-agent
+t mux-agent
+-   eval "$1=\$MUX_ADDR_SESS $2=\$MUX_ADDR_PART"
++   eval "$1=\$MUX_ADDR_SESS"
+m addr-cross-reason
+
+= agent-address-malformed-accepted
+f libexec/mux-agent
+t mux-agent
+-   mux_addr_parse "$_av" 2>/dev/null || _out usage 2 "$_am"
++   mux_addr_parse "$_av" 2>/dev/null || :
+m addr-empty-part
+
+= agent-address-window-accepted
+f libexec/mux-agent
+t mux-agent
+-   [ -z "$MUX_ADDR_WIN" ] || _out usage 2 "$_am"
++   [ -z "$MUX_ADDR_WIN" ] || :
+m addr-window
+
+= agent-address-partition-twice
+f libexec/mux-agent
+t mux-agent
+-   [ -z "$_ap" ] || _out usage 2 "$_am"
++   [ -z "$_ap" ] || :
+m addr-twice

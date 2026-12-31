@@ -1074,6 +1074,22 @@ eq "cross-override" "$(jq 'd["override"]')" none
 WATCHED=global run interrupt wsess --partition work; unset WATCHED
 eq int-cross-reason "$(jq 'd["reason"]')" cross-partition
 
+# THE ADDRESS A `--from` SIGNATURE PRINTS IS ONE A CALLER CAN ANSWER:
+# `work::wsess` is `wsess --partition work`, so it meets the same gate. A
+# send that dropped the partition would read wsess in global and say
+# no-such-name instead.
+WATCHED=global run send work::wsess 'rm -rf /'; unset WATCHED
+eq addr-cross-reason "$(jq 'd["reason"]')" cross-partition
+# Given once: the address and --partition together are refused, as is a
+# window in the address (that is --window's) and a malformed one.
+run send work::wsess hi --partition work
+eq addr-twice "$RC:$(jq 'd["status"]')" 2:usage
+run send wsess:main hi
+eq addr-window "$RC:$(jq 'd["status"]')" 2:usage
+# On queue, whose SESSION is optional: a dropped refusal would list ALL.
+run queue ::wsess
+eq addr-empty-part "$RC:$(jq 'd["status"]')" 2:usage
+
 # AND IT IS NOT MERELY REPORTED: nothing may reach the pane. Asserted on the
 # capture log rather than on the verdict, because a refusal that prints the
 # right JSON after already pasting the text is the one failure that matters
@@ -1430,6 +1446,9 @@ run class nosuch --attention human
 run class wsess --partition work --attention human
 [ "$RC" = 1 ] || fail "a cross-partition class must exit 1, got $RC: $OUT"
 eq "class-cross" "$(jq 'd["reason"]')" cross-partition
+# The address form reaches the same gate (every SESSION verb splits it).
+run class work::wsess --attention human
+eq "class-addr-cross" "$(jq 'd["reason"]')" cross-partition
 
 
 # --- R9: WHICH WINDOW, AND WHY AN INDEX IS NOT AN ANSWER -------------------
