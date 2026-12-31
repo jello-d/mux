@@ -253,9 +253,20 @@ class Query(unittest.TestCase):
         # has already paid for once with `pkill -f "python -m
         # mux_desktop_notifier"`. Measured here: 3 matches loose against 1
         # exact.
+        #
+        # LOOKED FOR UNTIL GONE, not once: SIGKILL is delivered when the
+        # victim next runs, so on a loaded box a killed grandchild can still
+        # be in the process table (measured in the jail: matched in 6 of 15
+        # runs, once still state R, gone within 0.2s every time). A real
+        # survivor sleeps for `mark` seconds and is still there at the end.
         if shutil.which("pgrep"):
-            alive = subprocess.run(["pgrep", "-xf", f"sleep {mark}"],
-                                   capture_output=True, text=True)
+            until = time.monotonic() + 3.0
+            while True:
+                alive = subprocess.run(["pgrep", "-xf", f"sleep {mark}"],
+                                       capture_output=True, text=True)
+                if alive.returncode != 0 or time.monotonic() > until:
+                    break
+                time.sleep(0.05)
             for pid in alive.stdout.split():
                 try:                      # never leave one behind on failure
                     os.kill(int(pid), 9)

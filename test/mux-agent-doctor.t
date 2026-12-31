@@ -62,20 +62,41 @@ setcpu() {   # <pid> <jiffies>
 }
 
 doc() {
+  _drc=0
   env -u TMUX -u MUX_SHARE PATH="$T/bin:$PATH" \
     XDG_RUNTIME_DIR="$T/run" MUX_DIR="$T/conf" \
     MUX_SHARE="$T/share" MUX_DOCTOR_PROC="$T/proc" \
     MUX_DOCTOR_WINDOW="${WIN:-1}" \
-    "$HERE/libexec/mux-agent-doctor" "$@" global 2>&1
+    "$HERE/libexec/mux-agent-doctor" "$@" global 2>&1 || _drc=$?
+  rm -f "$T/inwin"   # what the doctor never reached must not leak on
+  return "$_drc"
 }
 # `_rc=0; _o=$(doc) || _rc=$?` throughout: under set -eu a bare `_o=$(doc)`
 # aborts the moment doc exits non-zero, which is exactly the case under test.
 has() { case "$1" in *"$2"*) ;; *) fail "$3: want [$2] in: $1" ;; esac; }
 no_has() { case "$1" in *"$2"*) fail "$3: unwanted [$2] in: $1" ;; esac; }
 
+# INSIDE THE WINDOW BY CONSTRUCTION: the doctor's `sleep` (its window, the
+# only sleep on its path) is a stub that first runs what `inwin` queued,
+# then sleeps. Changes timed by the clock instead (0.3s after the doctor
+# started) landed BEFORE its first sample under load: a busy agent read 0%
+# and DRIFT went unflagged (23 of 24 runs at 32 busy loops on 8 cores),
+# and a record "moved during the window" had moved before it.
+_rsleep=$(command -v sleep)
+cat >"$T/bin/sleep" <<STUB
+#!/bin/sh
+if [ -f "$T/inwin" ]; then
+  sh "$T/inwin"
+  rm -f "$T/inwin"
+fi
+exec "$_rsleep" "\$@"
+STUB
+chmod +x "$T/bin/sleep"
+inwin() { printf '%s\n' "$*" >>"$T/inwin"; }
 # burn PID JIFFIES: move that process's CPU mid-window, which is the only way
 # to exercise the bands against real elapsed time.
-burn() { ( sleep 0.3; setcpu "$1" "$2" ) & }
+burn() { inwin "mkdir -p '$T/proc/$1'" \
+  "&& printf '0 0 0 0 0 0 0 0 0 0 0 0 0 %s 0\\n' $2 >'$T/proc/$1/stat'"; }
 
 # --- a busy agent whose file says idle is the reported bug ----------------
 agent_rec "$T/run/mux/agent-state/global/1" idle %1 1 alpha
@@ -301,7 +322,7 @@ agent_rec "$SFILE" working %1 1234 alpha 777
 setcpu 101 0
 burn 101 0
 # A hook lands mid-window: same pane, NEW epoch.
-( sleep 0.3; agent_rec "$SFILE" working %1 9999 alpha 777 ) &
+inwin "echo 'working 0 %1 9999 777 alpha' >'$SFILE'"
 WIN=1 _rc=0; _o=$(doc --repair) || _rc=$?
 _got=$(cat "$SFILE")
 [ "$_got" = "working 0 %1 9999 777 alpha" ] \
