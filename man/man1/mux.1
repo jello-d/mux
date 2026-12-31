@@ -1192,8 +1192,9 @@ the epoch it died, as tmux keeps them for a pane held by
 which
 .B mux agent open \-\-keep\-exit
 sets before the command starts, so a command that exits at once is still
-read. A window opened without it closes with its command and is then not
-there.
+read. Each is null where tmux does not say: tmux 3.8a reports neither
+a status nor a signal for a pane a signal killed. A window opened without
+it closes with its command and is then not there.
 .B exited
 is true once every pane is dead;
 .BI \-t " N"

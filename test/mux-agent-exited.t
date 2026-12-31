@@ -42,12 +42,15 @@ eq exited-all "$(jq 'd["exited"]'):$(jq 'd["kept"]')" True:True
 eq exited-status "$(jq 'd["panes"][0]["status"]')" 7
 eq exited-signal "$(jq 'd["panes"][0]["signal"]')" None
 eq exited-at "$(jq 'd["panes"][0]["at"] > 0')" True
-# A SIGNAL is reported as one, with no status.
+# A SIGNAL is reported as one, with no status. AS TMUX SAYS IT: 3.6 gives
+# the signal, 3.8a (the macOS runner) gives neither, and mux reports null
+# rather than inventing one. Dead either way, and never a status.
 run open m --name killed --keep-exit --cmd 'kill -TERM $$'
 _wk=$(jq 'd["window_id"]')
 run exited m --window "$_wk" -t 5
-eq exited-sig "$(jq 'd["panes"][0]["signal"]'):$(jq \
-  'd["panes"][0]["status"]')" 15:None
+eq exited-sig "$(jq 'd["panes"][0]["dead"]'):$(jq \
+  'd["panes"][0]["signal"] in (15, None)'):$(jq \
+  'd["panes"][0]["status"]')" True:True:None
 
 # -t WAITS for a pane that is still running when asked.
 run open m --name slow --keep-exit --cmd 'sleep 2; exit 3'
