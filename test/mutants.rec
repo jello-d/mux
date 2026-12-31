@@ -6394,13 +6394,6 @@ t mux-click
 +     (*"$_cut"*) continue ;;
 m an older rewrite did not gain
 
-= banner-glyph-added-twice
-f libexec/mux-status-banner
-t mux-click
--     (*'@mux-wglyph'*) continue ;;
-+     (*'@mux-wglyph-no'*) continue ;;
-m exactly once
-
 = themes-tab-never-derived
 f libexec/mux-themes
 t mux-tabs
@@ -7417,3 +7410,73 @@ t mux-announce
 -       "$(_ann_opt "$_avia")" "$(_ann_opt "$_afrom")" "$(_ann_opt "$_aid")"
 +       "$(_ann_opt "$_avia")" "$(_ann_opt "$_afrom")" null
 m the cause was not carried
+
+= exited-one-dead-pane-is-enough
+f libexec/mux-agent
+t mux-agent-exited
+-       [ "$_exd" = 1 ] || _exall=0
++       :
+m waited
+
+= exited-never-waits
+f libexec/mux-agent
+t mux-agent-exited
+-     if [ "$_exall" = 1 ] || [ "$_el" -ge "$_ext" ]; then break; fi
++     break
+m waited
+
+= exited-timeout-reads-ok
+f libexec/mux-agent
+t mux-agent-exited
+-     _exst=timed-out _exec=$MUX_EC_FAIL
++     :
+m live-wait
+
+= exited-closes-unasked
+f libexec/mux-agent
+t mux-agent-exited
+-     if [ -n "$_exclose" ]; then
++     if :; then
+m close-rc
+
+= label-both-or-neither
+f libexec/mux-agent
+t mux-agent
+-   case $_lboff$_lbhas in 1) ;; *) _out usage 2 "$_lbu" ;; esac
++   :
+m lb-both
+
+= label-takes-a-hash
+f libexec/mux-agent
+t mux-agent
+-     _lbbad=$(printf '%s' "$_lbtext" | LC_ALL=C tr -d '\001-\037\177#')
++     _lbbad=$_lbtext
+m lb-bad
+
+= label-unbounded
+f libexec/mux-agent
+t mux-agent
+-     [ "$_lbn" -le 32 ] || _out usage 2 "a label is at most 32 bytes"
++     :
+m lb-bad
+
+= banner-090-tab-doubles-the-glyph
+f libexec/mux-status-banner
+t mux-click
+-     (*"$_gly$_cut"*) _from=$_gly$_cut ;;
++     (*"$_gly$_cut"*Z) _from=$_gly$_cut ;;
+m a 0.90 rewrite
+
+= banner-tab-ignores-the-label
+f libexec/mux-status-banner
+t mux-click
+- _lcut='#{=/#{@mux-win-w}/…:#{?@mux-label,#{@mux-label},#{window_name}}}'
++ _lcut=$_cut
+m tab name is not cut
+
+= open-keep-exit-keeps-nothing
+f libexec/mux-agent
+t mux-agent-exited
+-     _okv=on
++     _okv=off
+m exited-rc

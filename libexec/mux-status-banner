@@ -163,18 +163,23 @@ tmux -u set -g "status-format[0]" "$def$banner"
 # space; nothing on a window without one). `#W` is replaced where it
 # appears, so a customised format keeps everything else, and a second run
 # finds no `#W` left to replace. A format an older mux already rewrote
-# (the cut, no glyph) gains the glyph in front of the cut.
+# (the cut, with or without the glyph) is brought up to the current one.
+#
+# AND A LABEL REPLACES THE NAME (`mux agent label`, `@mux-label`): the name
+# stays the handle callers use, the label is what the human reads. The cut
+# applies to whichever is drawn.
 _cut='#{=/#{@mux-win-w}/…:window_name}'
 _gly='#{?@mux-wglyph,#{@mux-wglyph} ,}'
+_lcut='#{=/#{@mux-win-w}/…:#{?@mux-label,#{@mux-label},#{window_name}}}'
 for _o in window-status-format window-status-current-format; do
   _f=$(tmux -u show -gqv "$_o")
   case $_f in
-    (*'@mux-wglyph'*) continue ;;
+    (*"$_gly$_cut"*) _from=$_gly$_cut ;;
     (*'#W'*) _from='#W' ;;
     (*"$_cut"*) _from=$_cut ;;
     (*) continue ;;
   esac
-  _f=$(F=$_f FROM=$_from TO="$_gly$_cut" awk 'BEGIN { f = ENVIRON["F"]
+  _f=$(F=$_f FROM=$_from TO="$_gly$_lcut" awk 'BEGIN { f = ENVIRON["F"]
     a = ENVIRON["FROM"]; b = ENVIRON["TO"]; o = ""
     while ((i = index(f, a)) > 0) {
       o = o substr(f, 1, i - 1) b; f = substr(f, i + length(a)) }

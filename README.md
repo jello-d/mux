@@ -949,6 +949,9 @@ mux agent send NAME TEXT     hand it work (refuses a blocked or unknown pane),
   ... --from [--reply ID]    sign it with your address (and the one answered)
   ... --window NAME|@ID      which worker, on read, send and class
 mux agent open SESSION       open a worker's window, detached, answering its id
+  ... --keep-exit            keep the pane when its command ends, for exited
+mux agent exited SESSION     how that window's panes ended (status, signal)
+mux agent label SESSION      draw a label on a window's tab in place of its name
 mux agent class SESSION      move a pane toward the human (or, with a human
                              at a terminal and --yes, grant the reverse)
 mux agent stream             the same document as `status`, on a loop, one

@@ -338,6 +338,9 @@ It answers with the window it made:
 - `--pin` keeps the window on the human's status bar: pinned windows are
   drawn first and never scroll off. Pin a session's MAIN window, not each
   worker; with nothing pinned, the session's first window holds the place.
+- `--keep-exit` keeps the pane when its command ends, dead, holding its
+  exit status for `mux agent exited` (below). Without it the window closes
+  with the command and its status is lost.
 - You may declare either class on a window you are CREATING. There is no verb
   that reclassifies a pane somebody else made.
 - A partition is a boundary: opening a window in another one is refused
@@ -406,6 +409,41 @@ selected. Answers `window` (the id), `name`, `pinned` and `at`.
   first, equal positions in window order. Without it every pin ties at 1
   and they draw in creation order, so declare the order you want.
 - `mux agent open --pin` pins a window you are creating, at position 1.
+
+## Labelling a window
+
+```sh
+mux agent label api --window build-1 'Build: api'
+mux agent label api --window @7 --off
+```
+
+Draws the label on the human's tab IN PLACE OF the window's name. The name
+stays your handle for `--window`; the label is only what the human reads, so
+name workers for yourself and title them for the person. Any window, as with
+`pin`. At most 32 bytes, no `#` (it would restyle the bar) and no control
+characters. Answers `window`, `name` and `label` (null after `--off`).
+
+## How a worker's command ended
+
+```sh
+mux agent open api --name build-1 --keep-exit --cmd 'make test'
+mux agent exited api --window @7 -t 600 --close
+```
+
+```json
+{"status":"ok","partition":"global","session":"api","window":"@7",
+ "kept":true,"exited":true,"closed":true,"waited":42,
+ "panes":[{"pane":"%9","dead":true,"status":0,"signal":null,
+ "at":1798503511}]}
+```
+
+Each pane's `dead`, exit `status` (or the `signal` that killed it) and `at`,
+the epoch it died, as tmux kept them for a window opened with `--keep-exit`
+(`kept`). `exited` is true once every pane is dead. `-t N` waits up to N
+seconds for that (`timed-out`, exit 1, if it does not come); without it the
+answer is immediate. `--close` closes the window once every pane is dead, so
+you read and reap in one call; it never closes a window with a live pane. A
+window opened WITHOUT `--keep-exit` is simply gone when its command ends.
 
 ## A worker nobody needs to watch (passive)
 

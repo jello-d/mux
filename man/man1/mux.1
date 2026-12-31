@@ -1150,6 +1150,64 @@ and
 .B at
 (null when unpinned).
 .TP
+.B mux agent label \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR \
+\fITEXT\fR | \-\-off
+Draw
+.I TEXT
+on the window's tab IN PLACE OF its name (the window option
+.BR @mux\-label ),
+or with
+.B \-\-off
+draw the name again. The name stays the handle a caller passes to
+.BR \-\-window ;
+the label is only what the human reads. Any window, matched as for
+.BR pin .
+At most 32 bytes, with no
+.B #
+(the tab format would read it as a style) and no control characters. The
+tight\-mode cut applies to the label as it does to a name, and the bar
+measures the tab as drawn. Answers
+.BR window ,
+.B name
+and
+.B label
+(null after
+.BR \-\-off ).
+.TP
+.B mux agent exited \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR \
+[\-t \fIN\fR] [\-\-close]
+How the window's panes ENDED: for each,
+.BR pane ,
+.BR dead ,
+the exit
+.B status
+or the
+.B signal
+that killed it, and
+.BR at ,
+the epoch it died, as tmux keeps them for a pane held by
+.B remain\-on\-exit
+(reported as
+.BR kept ),
+which
+.B mux agent open \-\-keep\-exit
+sets before the command starts, so a command that exits at once is still
+read. A window opened without it closes with its command and is then not
+there.
+.B exited
+is true once every pane is dead;
+.BI \-t " N"
+waits up to
+.I N
+seconds for that, else status
+.B timed\-out
+(exit 1).
+.B \-\-close
+closes the window once every pane is dead
+.RB ( closed ),
+and never one with a live pane; it acts, so it does not cross a
+partition.
+.TP
 .B mux agent state \fISESSION\fR \-\-window \fINAME\fR|@\fIID\fR \
 [working|idle|failed|none] [\-\-text \fIT\fR] \
 [\-\-readonly [\-\-hint \fIT\fR] | \-\-writable]
@@ -2703,7 +2761,7 @@ The queue flush is handed the same list.
 .B mux agent " " \fIVERB\fR " [" \fIoptions\fR ]
 THE MACHINE CONTRACT: a surface a program is invited to depend on, and
 deliberately a different contract from the rest of mux rather than a second
-spelling of it. Ten verbs so far.
+spelling of it.
 .B mux agent ensure " " \fISESSION\fR
 makes sure a session EXISTS and reports whether that took creating it
 (\fBcreated\fR), which is the companion to

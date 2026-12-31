@@ -2190,6 +2190,49 @@ eq pin-usage-rc "$RC" 2
 run pin pinme --window feed --bogus
 eq pin-bogus-rc "$RC" 2
 
+# --- label: a DISPLAY LABEL drawn on the tab in place of the name --------
+# The name stays the caller's handle; the label is what the human reads.
+cp "$T/panes.pin" "$PANESFILE"
+: >"$CAPLOG"
+run label pinme --window feed 'Build feed'
+eq lb-rc "$RC:$(jq 'd["status"]')" 0:ok
+eq lb-window "$(jq 'd["window"]'):$(jq 'd["name"]'):$(jq 'd["label"]')" \
+  '@21:feed:Build feed'
+case "$(_pinlog)" in
+  *'set-option -w -t @21 @mux-label Build feed'*) ;;
+  *) fail "label did not set @mux-label on @21 by id: $(_pinlog)" ;;
+esac
+: >"$CAPLOG"
+run label pinme --window @21 --off
+eq lb-off "$RC:$(jq 'd["label"]')" 0:None
+case "$(_pinlog)" in
+  *'set-option -wu -t @21 @mux-label'*) ;;
+  *) fail "label --off did not unset @mux-label on @21: $(_pinlog)" ;;
+esac
+# A `#` would restyle the bar, a control byte corrupts it, a long one eats
+# it, an empty one is not a label: all refused with nothing written. And
+# exactly one of TEXT and --off.
+for _l in 'a#[fg=red]' "$(printf 'a\tb')" \
+    'abcdefghijklmnopqrstuvwxyz0123456' ''; do
+  : >"$CAPLOG"
+  run label pinme --window feed "$_l"
+  eq "lb-bad-[$_l]" "$RC:$(_pinlog)" 2:
+done
+: >"$CAPLOG"
+run label pinme --window feed 'abcdefghijklmnopqrstuvwxyz012345'
+eq lb-32-fits "$RC" 0
+run label pinme --window feed x --off
+eq lb-both "$RC" 2
+run label pinme --window feed
+eq lb-neither "$RC" 2
+run label pinme x
+eq lb-nowindow "$RC" 2
+: >"$CAPLOG"
+run label wsess --window main --partition work x
+eq lb-cross "$RC:$(jq 'd["reason"]'):$(_pinlog)" 1:cross-partition:
+SETFAIL=1 run label pinme --window feed x; unset SETFAIL
+eq lb-writefail "$RC:$(jq 'd["status"]')" 1:refused
+
 # --- state: a PASSIVE window says what it is doing ----------------------
 # A headless worker fires no hooks, so its loop declares the state, written
 # as @mux-wstate on the window, by id. Only a passive window takes one.

@@ -82,7 +82,7 @@ _usage() {
   # and the guard that the status WORD is honoured is worth keeping killable.
   # Same move as the `untrusted` reason in mux-latch, for the same reason.
   _uv='status|stream|self|presence|peers|read|wait|send|open|ensure'
-  _uv="$_uv|class|interrupt|queue|pin|state|coordinate"
+  _uv="$_uv|class|interrupt|queue|pin|label|exited|state|coordinate"
   _out usage 2 "usage: mux agent <$_uv> ..."
 }
 
@@ -92,7 +92,7 @@ shift
 
 case $_verb in
   status|stream|self|presence|peers|read|wait|send|open|ensure|class) ;;
-  interrupt|queue|pin|state|coordinate) ;;
+  interrupt|queue|pin|label|exited|state|coordinate) ;;
   *) _out usage 2 "unknown agent verb: $_verb" ;;
 esac
 
@@ -291,7 +291,8 @@ WSEOF
 }
 
 case $_verb in
-  read|wait|send|class|stream|interrupt|queue|pin|state|coordinate|self)
+  read|wait|send|class|stream|interrupt|queue|pin|label|exited|state|\
+  coordinate|self)
     . "$_lib/mux-paths_lib"
     . "$_lib/mux-agent-state_lib" ;;
 esac
@@ -1142,10 +1143,11 @@ if [ "$_verb" = open ]; then
   # separately, so nothing here parses a packed identifier and `send` has
   # nothing imposed on it backwards. The HUMAN verb (`mux window`) takes one
   # typed token, because a human types.
-  _oname= _odir= _ocmd= _octl= _oattn= _opart= _osess= _opin=
+  _oname= _odir= _ocmd= _octl= _oattn= _opart= _osess= _opin= _okeep=
   while [ "$#" -gt 0 ]; do
     case $1 in
       --pin)       _opin=1; shift ;;
+      --keep-exit) _okeep=1; shift ;;
       --partition) _opart=${2:-}; shift 2 || _usage ;;
       --name)      _oname=${2:-}; shift 2 || _usage ;;
       --dir)       _odir=${2:-}; shift 2 || _usage ;;
@@ -1160,7 +1162,7 @@ if [ "$_verb" = open ]; then
   _addr _osess _opart
   [ -n "$_osess" ] || _out usage 2 "usage: mux agent open SESSION \
 [--partition P] [--name N] [--dir D] [--cmd C] [--control CLASS] \
-[--attention CLASS] [--pin]"
+[--attention CLASS] [--pin] [--keep-exit]"
 
   _rp=$_opart
   if [ -z "$_rp" ] && [ -r "$_lib/mux-context_lib" ]; then
@@ -1192,14 +1194,36 @@ $MUX_CTX_CROSS")"
   # NOT IN A `$( )`: the engine reports its reason in a VARIABLE, and a
   # command substitution is a subshell that throws it away, leaving an empty
   # document on the refusal path. See mux-window_lib.
+  # --keep-exit: THE PANE STAYS WHEN ITS COMMAND ENDS, dead, holding its
+  # exit status for `mux agent exited` (vicus's item 4; tmux captures it,
+  # `remain-on-exit`). A RACE-FREE START: the window opens on a placeholder,
+  # the option is set, and only then is the command respawned into it, since
+  # a command that exits before the option lands leaves nothing to read.
+  _ostart=$_ocmd
+  [ -z "$_okeep" ] || _ostart='sleep 2147483647'
   _ow=0
   mux_window_open "${_rp:-global}" "$_osess" "$_oname" "$_odir" \
-    "$_ocmd" "$_octl" "$_oattn" 0 "$_opin" || _ow=$?
+    "$_ostart" "$_octl" "$_oattn" 0 "$_opin" || _ow=$?
   case $_ow in
     0) ;;
     3) _out no-such-name 3 "$MUX_WIN_ERR" ;;
     *) _out usage 2 "$MUX_WIN_ERR" ;;
   esac
+  if [ -n "$_okeep" ]; then
+    _okm="opened $MUX_WIN_ID but could not keep its exit"
+    # A FAILED STEP CLOSES THE WINDOW it opened: a placeholder left behind
+    # would be a window nobody asked for, running nothing.
+    _okv=on
+    _tx set-option -w -t "$MUX_WIN_ID" remain-on-exit "$_okv" 2>/dev/null \
+      || { _tx kill-window -t "$MUX_WIN_ID" 2>/dev/null || :
+           _out refused 1 "$_okm"; }
+    set -- respawn-pane -k -t "$MUX_WIN_ID"
+    [ -z "$_odir" ] || set -- "$@" -c "$_odir"
+    [ -z "$_ocmd" ] || set -- "$@" "$_ocmd"
+    _tx "$@" 2>/dev/null \
+      || { _tx kill-window -t "$MUX_WIN_ID" 2>/dev/null || :
+           _out refused 1 "$_okm"; }
+  fi
 
   # DETACHED, ALWAYS, on this surface: a machine verb that moves the human's
   # view mid-turn is an interrupt nobody asked for. The human verb switches.
@@ -1213,9 +1237,10 @@ $MUX_CTX_CROSS")"
   # learn the handle for the window it had just made.
   printf '"window_id":%s,' \
     "$([ -n "${MUX_WIN_ID:-}" ] && mux_json_str "$MUX_WIN_ID" || printf null)"
-  printf '"control":%s,"attention":%s}\n' \
+  printf '"control":%s,"attention":%s,"keep_exit":%s}\n' \
     "$([ -n "$_octl" ] && mux_json_str "$_octl" || printf null)" \
-    "$([ -n "$_oattn" ] && mux_json_str "$_oattn" || printf null)"
+    "$([ -n "$_oattn" ] && mux_json_str "$_oattn" || printf null)" \
+    "$([ -n "$_okeep" ] && printf true || printf false)"
   exit "$MUX_EC_OK"
 fi
 
@@ -1601,6 +1626,173 @@ if [ "$_verb" = pin ]; then
   printf '"name":%s,"pinned":%s,"at":%s}\n' "$(mux_json_str "$_pnname")" \
     "$_pnst" "$_pnpos"
   exit "$MUX_EC_OK"
+fi
+
+if [ "$_verb" = label ]; then
+  # --- label ---------------------------------------------------------
+  # A DISPLAY LABEL for a window, drawn on its tab in place of the name
+  # (vicus's item 10). The NAME stays the handle a caller re-derives for
+  # --window; the label is only what the human reads, so a supervisor can
+  # name workers for itself and title them for the person. Any window, as
+  # with `pin`: matched by @ID or unique name, written by id.
+  #
+  # NO `#`, NO CONTROL CHARACTERS: the tab format substitutes the value and
+  # tmux then parses the line for `#[style]`, so a `#` would let a caller
+  # restyle (or hide) the bar. Bounded so a label cannot eat the strip; the
+  # tab is measured as drawn, so the width budget sees it either way.
+  _lbsess= _lbwin= _lbpart= _lboff= _lbtext= _lbhas=
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --partition) _lbpart=${2:-}; shift 2 || _usage ;;
+      --window)    _lbwin=${2:-}; shift 2 || _usage ;;
+      --off)       _lboff=1; shift ;;
+      -*) _out usage 2 "unknown option: $1" ;;
+      *)  if [ -z "$_lbsess" ]; then _lbsess=$1
+          elif [ -z "$_lbhas" ]; then _lbtext=$1 _lbhas=1
+          else _out usage 2 "one session and one label, not: $1"; fi
+          shift ;;
+    esac
+  done
+  _addr _lbsess _lbpart
+  _lbu="usage: mux agent label SESSION --window NAME|@ID TEXT|--off"
+  [ -n "$_lbsess" ] && [ -n "$_lbwin" ] || _out usage 2 "$_lbu"
+  # EXACTLY ONE of TEXT and --off.
+  case $_lboff$_lbhas in 1) ;; *) _out usage 2 "$_lbu" ;; esac
+  if [ -z "$_lboff" ]; then
+    [ -n "$_lbtext" ] || _out usage 2 "an empty label: use --off to clear"
+    _lbbad=$(printf '%s' "$_lbtext" | LC_ALL=C tr -d '\001-\037\177#')
+    [ "$_lbbad" = "$_lbtext" ] \
+      || _out usage 2 "a label may not hold '#' or control characters"
+    # BYTES, counted by wc: `${#x}` is bytes in dash and characters in bash.
+    _lbn=$(printf '%s' "$_lbtext" | wc -c | tr -d ' ')
+    [ "$_lbn" -le 32 ] || _out usage 2 "a label is at most 32 bytes"
+  fi
+
+  _rp=$_lbpart
+  [ ! -r "$_lib/mux-context_lib" ] || . "$_lib/mux-context_lib"
+  [ -n "$_rp" ] || _rp=$(mux_ctx_mine)
+  if [ -r "$_lib/mux-context_lib" ]; then
+    mux_ctx_crossing "${_rp:-global}" 'label a window across' || {
+      printf '{"status":%s,"reason":%s,"override":%s,"message":%s}\n' \
+        "$(mux_json_str refused)" \
+        "$(mux_json_str cross-partition)" \
+        "$(mux_json_str none)" \
+        "$(mux_json_str "refusing to label in $_lbsess: $MUX_CTX_CROSS")"
+      exit "$MUX_EC_FAIL"
+    }
+  fi
+  _window_match "$_lbsess" "$_lbwin"
+  _lbwid=$_wmid _lbname=$_wmname
+
+  if [ -n "$_lboff" ]; then set -- -wu -t "$_lbwid" @mux-label
+  else set -- -w -t "$_lbwid" @mux-label "$_lbtext"; fi
+  _lbf="could not set the label on $_lbwid in $_lbsess"
+  _tx set-option "$@" 2>/dev/null || _out refused 1 "$_lbf"
+  mux_log agent "$_lbsess $_lbwid label=${_lbtext:-<none>} via label"
+
+  _lbj=null; [ -n "$_lboff" ] || _lbj=$(mux_json_str "$_lbtext")
+  printf '{"status":%s,"partition":%s,"session":%s,"window":%s,' \
+    "$(mux_json_str ok)" \
+    "$(mux_json_str "${_rp:-global}")" \
+    "$(mux_json_str "$_lbsess")" \
+    "$(mux_json_str "$_lbwid")"
+  printf '"name":%s,"label":%s}\n' "$(mux_json_str "$_lbname")" "$_lbj"
+  exit "$MUX_EC_OK"
+fi
+
+if [ "$_verb" = exited ]; then
+  # --- exited --------------------------------------------------------
+  # HOW A WINDOW'S PANES ENDED (vicus's item 4): each pane's `dead`, exit
+  # `status`, `signal` and the epoch it died (`at`), read from tmux, which
+  # captures them for a pane kept by `remain-on-exit` (`open --keep-exit`).
+  # A window opened without it vanishes with its command, and is then
+  # simply not there (refused, like any unknown window). `kept` says which.
+  #
+  # -t N WAITS up to N seconds for every pane to be dead (0, the default,
+  # answers now); timed-out is its own status. --close kills the window
+  # once every pane is dead, so the caller reads and reaps in one call; it
+  # never closes a window with a live pane.
+  _exsess= _exwin= _expart= _ext=0 _exclose=
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --partition) _expart=${2:-}; shift 2 || _usage ;;
+      --window)    _exwin=${2:-}; shift 2 || _usage ;;
+      -t)          _ext=${2:-}; shift 2 || _usage ;;
+      --close)     _exclose=1; shift ;;
+      -*) _out usage 2 "unknown option: $1" ;;
+      *)  [ -z "$_exsess" ] || _out usage 2 "one session, not two: $1"
+          _exsess=$1; shift ;;
+    esac
+  done
+  _addr _exsess _expart
+  _exu="usage: mux agent exited SESSION --window NAME|@ID [-t N] [--close]"
+  [ -n "$_exsess" ] && [ -n "$_exwin" ] || _out usage 2 "$_exu"
+  case $_ext in ''|*[!0-9]*) _out usage 2 "-t needs seconds" ;; esac
+
+  _rp=$_expart
+  [ ! -r "$_lib/mux-context_lib" ] || . "$_lib/mux-context_lib"
+  [ -n "$_rp" ] || _rp=$(mux_ctx_mine)
+  # --close ACTS, so it may not cross a partition; reading may.
+  if [ -n "$_exclose" ] && [ -r "$_lib/mux-context_lib" ]; then
+    mux_ctx_crossing "${_rp:-global}" 'close a window across' || {
+      printf '{"status":%s,"reason":%s,"override":%s,"message":%s}\n' \
+        "$(mux_json_str refused)" \
+        "$(mux_json_str cross-partition)" \
+        "$(mux_json_str none)" \
+        "$(mux_json_str "refusing to close in $_exsess: $MUX_CTX_CROSS")"
+      exit "$MUX_EC_FAIL"
+    }
+  fi
+  _window_match "$_exsess" "$_exwin"
+  _exwid=$_wmid
+
+  _exf='#{pane_id}|#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}'
+  _exf="$_exf|#{pane_dead_time}"
+  _t0=$(date +%s 2>/dev/null || echo 0)
+  while :; do
+    _exl=$(_tx list-panes -t "$_exwid" -F "$_exf" 2>/dev/null) \
+      || _out refused 1 "$_exwid in $_exsess is gone"
+    _exall=1 _exrows=
+    while IFS='|' read -r _exp _exd _exs _exg _exa; do
+      [ -n "$_exp" ] || continue
+      [ "$_exd" = 1 ] || _exall=0
+      _exdj=false; [ "$_exd" != 1 ] || _exdj=true
+      _exsj=null; [ -z "$_exs" ] || _exsj=$(mux_json_num "$_exs")
+      _exgj=null; [ -z "$_exg" ] || _exgj=$(mux_json_num "$_exg")
+      _exaj=null; [ -z "$_exa" ] || _exaj=$(mux_json_num "$_exa")
+      _exrows="$_exrows${_exrows:+,}$(printf \
+        '{"pane":%s,"dead":%s,"status":%s,"signal":%s,"at":%s}' \
+        "$(mux_json_str "$_exp")" "$_exdj" "$_exsj" "$_exgj" "$_exaj")"
+    done <<EXEOF
+$_exl
+EXEOF
+    _now=$(date +%s 2>/dev/null || echo 0)
+    _el=$((_now - _t0))
+    [ "$_el" -ge 0 ] || _el=0
+    if [ "$_exall" = 1 ] || [ "$_el" -ge "$_ext" ]; then break; fi
+    sleep 1
+  done
+  _exro=remain-on-exit
+  _exkept=$(_tx show-options -wqv -t "$_exwid" "$_exro" 2>/dev/null || true)
+  _exkj=false; [ "$_exkept" != on ] || _exkj=true
+  _exst=ok _exec=$MUX_EC_OK _excl=false
+  if [ "$_exall" = 1 ]; then
+    if [ -n "$_exclose" ]; then
+      _tx kill-window -t "$_exwid" 2>/dev/null \
+        || _out refused 1 "could not close $_exwid in $_exsess"
+      _excl=true
+      mux_log agent "$_exsess $_exwid closed after its panes exited"
+    fi
+  elif [ "$_ext" -gt 0 ]; then
+    _exst=timed-out _exec=$MUX_EC_FAIL
+  fi
+  _exalj=false; [ "$_exall" != 1 ] || _exalj=true
+  printf '{"status":%s,"partition":%s,"session":%s,"window":%s,' \
+    "$(mux_json_str "$_exst")" "$(mux_json_str "${_rp:-global}")" \
+    "$(mux_json_str "$_exsess")" "$(mux_json_str "$_exwid")"
+  printf '"kept":%s,"exited":%s,"closed":%s,"waited":%s,"panes":[%s]}\n' \
+    "$_exkj" "$_exalj" "$_excl" "$(mux_json_num "$_el")" "$_exrows"
+  exit "$_exec"
 fi
 
 # _st_clean TEXT -> _stc, the text as a border draws it literally: control

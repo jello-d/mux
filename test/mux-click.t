@@ -310,7 +310,8 @@ case $(opt 'status-format[0]') in
 esac
 
 # --- tab names go through @mux-win-w with their glyph, and only once ------
-_tab='#I:#{?@mux-wglyph,#{@mux-wglyph} ,}#{=/#{@mux-win-w}/…:window_name}#F'
+_lc='#{=/#{@mux-win-w}/…:#{?@mux-label,#{@mux-label},#{window_name}}}'
+_tab="#I:#{?@mux-wglyph,#{@mux-wglyph} ,}$_lc#F"
 : >"$OPTS"
 printf 'status-format[0]\tX\nwindow-status-format\t#I:#W#F\n' >"$OPTS"
 banner >/dev/null; banner >/dev/null
@@ -324,6 +325,15 @@ printf 'status-format[0]\tX\nwindow-status-format\t%s\n' \
 banner >/dev/null; banner >/dev/null
 [ "$(opt window-status-format)" = "$_tab" ] \
   || fail "an older rewrite did not gain the glyph once: \
+[$(opt window-status-format)]"
+# One with the glyph and no label (mux 0.90) gains the label once.
+: >"$OPTS"
+printf 'status-format[0]\tX\nwindow-status-format\t%s\n' \
+  '#I:#{?@mux-wglyph,#{@mux-wglyph} ,}#{=/#{@mux-win-w}/…:window_name}#F' \
+  >"$OPTS"
+banner >/dev/null; banner >/dev/null
+[ "$(opt window-status-format)" = "$_tab" ] \
+  || fail "a 0.90 rewrite did not gain the label once: \
 [$(opt window-status-format)]"
 
 # --- the PIN POSITIONS: the class the banner matches is the range ---------
@@ -352,6 +362,19 @@ for _pair in 's:$7 1' 'p:r$7 1' 'p:l$2 1' 'v:mode 1' 'window 0' ' 0'; do
   [ "$_got" = "$_want" ] || { tmux_drop_socket "$_so"; fail "the click \
 binding sends range [$_rg] to mux-click=$_got, want $_want"; }
 done
+# THE LABEL DRAWS IN PLACE OF THE NAME, and the tight-mode cut applies to
+# it, on real tmux (the nested conditional inside `#{=...:}` is the part a
+# stub cannot vouch for).
+_rt rename-window -t t:0 worker-3f2a
+[ "$(_rt display -p -t t:0 "$_lc")" = worker-3f2a ] || { tmux_drop_socket \
+  "$_so"; fail "with no label the tab did not draw the window name"; }
+_rt set -w -t t:0 @mux-label 'Build feed'
+[ "$(_rt display -p -t t:0 "$_lc")" = 'Build feed' ] || { tmux_drop_socket \
+  "$_so"; fail "the label did not replace the name on the tab"; }
+_rt set -w -t t:0 @mux-win-w 6
+[ "$(_rt display -p -t t:0 "$_lc")" = 'Build …' ] || { tmux_drop_socket \
+  "$_so"; fail "tight mode did not cut the label: \
+[$(_rt display -p -t t:0 "$_lc")]"; }
 tmux_drop_socket "$_so"
 
 pass
