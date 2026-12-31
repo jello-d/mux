@@ -1,0 +1,73 @@
+# test/macos-shell/Containerfile - macOS's shell, awk and script(1), on Linux.
+#
+# FOR MACOS FAILURES ONLY. Linux testing stays native (`sh test/run`), and
+# nothing in test/run or CI uses this. Reach for it when the macOS runner
+# fails and the box cannot say why: it trades a push per theory for a local
+# rerun. The runner stays the authority; a pass here proves nothing.
+#
+#   podman build -t mux-macos-shell test/macos-shell
+#   podman run --rm --userns=keep-id --user 1000 -v "$PWD":/repo:ro \
+#     -w /repo mux-macos-shell sh test/mux-strip.t
+#
+# WHAT IT REPRODUCES, inside the container only:
+#   /bin/sh   bash 3.2.57 (macOS ships it as /bin/sh, in posix mode),
+#             with macOS's ctype for bytes past 0x7f (macctype.h)
+#   awk       Apple's awk-40, "awk version 20200816", with macOS's
+#             byte-per-character C locale (shim.c)
+#   script    BSD calling convention (no -c; passes on the child's status)
+#
+# WHAT IT DOES NOT: macOS libc COLLATION. Apple awk compares strings with
+# strcoll, and macOS collation calls two different emoji equal; glibc does
+# not, and shim.c stubs Apple's collation lookup as code-point order. So the
+# glyph-equality class of bug shows only on the runner. Nor BSD sed, find,
+# stat or date, nor launchd, nor the absence of /proc.
+#
+# EXPECTED on a clean tree: `sh test/run` fails mux-desktop-notifier-setup
+# only. Its stale-daemon case runs only where /proc exists, and bash 3.2's
+# `-nt` has whole-second resolution, so a file touched in the second the
+# /proc entry appeared is not newer. No Mac has /proc: a rig-only pairing.
+# lint and the notifier suite skip (no shellcheck, no Pillow).
+FROM docker.io/library/ubuntu:26.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+  build-essential curl ca-certificates bison tmux python3 git procps file \
+  >/dev/null && rm -rf /var/lib/apt/lists/*
+# bash 3.2 predates C99 defaults: modern gcc needs every warning it now
+# promotes to an error turned back into a warning. macctype.h gives it
+# macOS's answer for a byte past 0x7f (see the header).
+COPY macctype.h /tmp/inc/macctype.h
+RUN curl -fsSL https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz \
+  | tar -xz -C /tmp && cd /tmp/bash-3.2.57 \
+  && CC='gcc -std=gnu89 -fcommon -Wno-error -include /tmp/inc/macctype.h' \
+  && CC="$CC -Wno-implicit-function-declaration -Wno-int-conversion" \
+  && CC="$CC -Wno-incompatible-pointer-types -Wno-implicit-int" \
+  && CC="$CC -Wno-return-mismatch" \
+  && CC=$CC ./configure --prefix=/opt/bash32 --without-bash-malloc \
+    >/dev/null \
+  && make -s >/dev/null 2>&1 && make -s install >/dev/null 2>&1 \
+  && /opt/bash32/bin/bash --version | head -1
+# Apple's awk wants <xlocale.h> and two libc symbols glibc lacks. fmtcheck
+# must be DECLARED in every file (-include): run.c, which calls it, includes
+# no header naming it, C then assumes it returns int, the pointer is cut to
+# 32 bits and every awk printf segfaults.
+COPY shim.c /tmp/inc/shim.c
+RUN printf '#include <locale.h>\n#include <wctype.h>\n#include <wchar.h>\n' \
+    >/tmp/inc/xlocale.h \
+  && echo 'const char *fmtcheck(const char *, const char *);' \
+    >>/tmp/inc/xlocale.h \
+  && u=https://github.com/apple-oss-distributions/awk/archive/refs/tags \
+  && cd /tmp && curl -fsSL "$u/awk-40.tar.gz" | tar -xz \
+  && cd awk-awk-40/src \
+  && c='gcc -std=gnu99 -w -D_GNU_SOURCE -I/tmp/inc' \
+  && c="$c -include /tmp/inc/xlocale.h" \
+  && (make CC="$c" YACC='bison -d -y' >/dev/null 2>&1 || true) \
+  && gcc -o /opt/awk20200816 ./*.o /tmp/inc/shim.c -lm \
+  && /opt/awk20200816 -version
+COPY script /usr/local/bin/script
+# A Mac runs under a UTF-8 locale; under C, Apple awk refuses UTF-8 input.
+ENV LANG=C.UTF-8
+# LAST, so nothing above ran under them.
+RUN ln -sf /opt/awk20200816 /usr/bin/awk \
+  && ln -sf /opt/bash32/bin/bash /bin/sh \
+  && chmod 755 /usr/local/bin/script \
+  && /bin/sh -c 'echo "sh: $BASH_VERSION"; awk -version'

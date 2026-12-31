@@ -1,0 +1,24 @@
+#!/bin/sh
+# script - BSD script(1)'s calling convention over util-linux script.
+#
+#   script [-q] FILE COMMAND [ARGS...]
+#
+# BSD takes the command as words and exits with the child's status; GNU
+# wants -c and exits 0 unless given -e. This is the macOS side of that, for
+# the macos-shell container only (it is copied over the image's own PATH).
+set -eu
+[ "${1:-}" = -q ] && shift
+case ${1:-} in
+  -*) echo "script: illegal option: $1" >&2; exit 1 ;;
+esac
+f=$1; shift
+r=$(mktemp)
+# The argv, single-quoted, rebuilt as a file for `sh FILE`.
+{ printf 'exec'
+  for a in "$@"; do
+    printf " '%s'" "$(printf '%s' "$a" | sed "s/'/'\\\\''/g")"
+  done
+  printf '\n'; } >"$r"
+rc=0; /usr/bin/script -q -e -c "sh $r" "$f" || rc=$?
+rm -f "$r"
+exit "$rc"
