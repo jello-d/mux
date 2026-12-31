@@ -3004,12 +3004,44 @@ and only while the turn is
 otherwise: an idle agent has nothing to stop, and the same key at a
 permission prompt would ANSWER it). An agent that declares no key is refused
 .RB ( no\-key ).
+An interrupt fires no hook, so mux watches for the turn to end itself: once
+the agent's declared
+.B busy
+marker leaves the pane (asked for up to three seconds), the record is ended
+as
+.B idle
+with
+.B Interrupt
+as its event, which also delivers the pane's next queued message. The answer
+says which happened:
+.B ended
+is
+.B true
+then, and
+.B false
+when the marker never went, in which case the record is left as it was.
+.IP
+A TURN THAT ENDED UNHEARD (an interrupt from a human's own key, or any end no
+hook reported) is caught by the status bar's timer and by
+.BR "mux agent wait" :
+a
+.B working
+record at least five seconds old whose agent shows no
+.B busy
+marker on two looks three seconds apart, and (where /proc exists) used under
+3% of a core between them, is ended with
+.B Stale
+as its event. A record a real hook moved in between is left alone.
 .IP
 WHY A STATE CHANGED rides on each
 .B stream
 announcement:
 .B event
-(the hook event that made the transition),
+(the hook event that made the transition, or
+.B Interrupt
+or
+.B Stale
+when mux ended a turn no hook ended),
 .B via
 .RB ( send
 when a mux send started the turn, claimed within 15 seconds of it),
@@ -3223,7 +3255,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 21" ,
+.BR "agent contract 22" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP

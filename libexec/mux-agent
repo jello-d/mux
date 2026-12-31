@@ -305,7 +305,8 @@ case $_verb in
   send|interrupt|queue|wait)
     : "${MUX_SHARE:=$_libexec/../share}"
     : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
-    for _l in mux-data_lib mux-agentfile_lib mux-deliver_lib; do
+    for _l in mux-data_lib mux-agentfile_lib mux-deliver_lib \
+        mux-agent-stale_lib; do
       [ -r "$_lib/$_l" ] || _out refused 1 "$_l missing (incomplete install)"
       . "$_lib/$_l"
     done ;;
@@ -375,6 +376,26 @@ if [ "$_verb" = read ]; then
   exit "$MUX_EC_OK"
 fi
 
+# _wunstale SESSION: end each of SESSION's `working` records whose turn
+# is over though no hook said so (mux-agent-stale_lib). The status bar
+# does this too, but only while someone is attached: a waiting caller
+# must not sit out its timeout on a turn that ended unheard.
+_wunstale() {   # <session>
+  _wut=$(date +%s 2>/dev/null) || return 0
+  for _wuf in "$_rd"/*; do
+    case ${_wuf##*/} in *.*|'*') continue ;; esac
+    _wus= _wup= _wuep= _wuss=
+    read -r _wus _wuw _wup _wuep _wun _wuss 2>/dev/null <"$_wuf" || continue
+    [ "$_wus" = working ] && [ "$_wuss" = "$1" ] || continue
+    mux_agent_stale "$_wuf" "${_rp:-global}" "$_wut" || continue
+    _wusk=$(_tx display-message -p -t "$_wup" '#{socket_path}' \
+      2>/dev/null) || continue
+    [ -n "$_wusk" ] || continue
+    mux_agent_end_turn "$_libexec/mux-agent-state-emit" "$_wusk" "$_wup" \
+      Stale "$_wuep" || :
+  done
+}
+
 # _wait_id: `wait SESSION --id ID`, until THE TURN THAT MESSAGE STARTED is
 # over (idle, humming) or stopped at a prompt (blocked). A session-wide
 # `wait idle` straight after a send is satisfied by the idle BEFORE the
@@ -394,6 +415,7 @@ _wait_id() {
   [ "$_wss" = "$_wsess" ] || _out no-such-name 3 "$_wm"
   _t0=$(date +%s 2>/dev/null || echo 0)
   while :; do
+    _wunstale "$_wsess"   # its turn may have ended unheard
     _wft=$(mux_dlv_fate "$_wqd" "$_wq")
     _wm="mux knows no fate for message $_wid in partition ${_rp:-global}"
     case $_wft in
@@ -516,6 +538,7 @@ if [ "$_verb" = wait ]; then
   # returns at once rather than after the first poll interval.
   _t0=$(date +%s 2>/dev/null || echo 0)
   while :; do
+    _wunstale "$_wsess"   # a turn may have ended unheard
     _se=$(mux_agent_state "$_rd" "$_wsess")
     _now=$(date +%s 2>/dev/null || echo 0)
     _el=$((_now - _t0))
@@ -848,19 +871,49 @@ be interrupted" ;;
     [ -z "$_iagent" ] || _ikey=$(mux_agent_def "$_iagent" key interrupt)
     _inok="${_iagent:-the agent in $_spane} declares no interrupt key"
     [ -n "$_ikey" ] || _irefuse no-key "$_inok"
+    _irec=$_rd/${_spane#%}
+    _iep=
+    read -r _ist _iw _ip _iep _irest 2>/dev/null <"$_irec" || true
     mux_dlv_keys "${_rp:-global}" "$_spane" "$_ikey" \
       || _out refused 1 "could not press $_ikey in $_spane"
+    _iended=false
+    _iend "$_iagent" "$_iep" && _iended=true
     _iby=$(_caller)
     mux_audit interrupt "$_ssess (${_rp:-global}/${_swin:-?}) $_iagent" \
       "turn interrupted by ${_iby:-a caller with no pane}"
     printf '{"status":"ok","partition":%s,"session":%s,"window":%s,' \
       "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_ssess")" \
       "$(mux_json_str "${_swin:-}")"
-    printf '"pane":%s,"class":%s,"state":%s,"agent":%s,"keys":%s}\n' \
+    printf '"pane":%s,"class":%s,"state":%s,"agent":%s,"keys":%s,' \
       "$(mux_json_str "$_spane")" "$(mux_json_str "$_sclass")" \
       "$(mux_json_str "$_sstate")" "$(mux_json_str "$_iagent")" \
       "$(mux_json_str "$_ikey")"
+    printf '"ended":%s}\n' "$_iended"
     exit "$MUX_EC_OK"
+  }
+
+  # _iend AGENT EPOCH -> 0 once the interrupted turn is seen to END, and
+  # then ended in the record. MEASURED on Claude Code: an interrupt fires
+  # no hook, so nothing else would ever move this pane off `working`.
+  # Seen to end = the agent's busy marker gone (mux-agent-stale_lib), asked
+  # for up to ~3s; never seen, the record is left as it is and the answer
+  # says `"ended": false`, so a key that did not take never reads idle.
+  _iend() {   # <agent> <epoch the record held before the key>
+    case ${2:-} in ''|*[!0-9]*) return 1 ;; esac
+    _ien=0
+    while [ "$_ien" -lt 3 ]; do
+      sleep 1
+      if mux_agent_at_prompt "${_rp:-global}" "$_spane" "$1"; then
+        _isock=$(_tx display-message -p -t "$_spane" '#{socket_path}' \
+          2>/dev/null) || return 1
+        [ -n "$_isock" ] || return 1
+        mux_agent_end_turn "$_libexec/mux-agent-state-emit" "$_isock" \
+          "$_spane" Interrupt "$2" || return 1
+        return 0
+      fi
+      _ien=$((_ien + 1))
+    done
+    return 1
   }
 
   # _irefuse REASON MESSAGE: an interrupt refused for a reason no override

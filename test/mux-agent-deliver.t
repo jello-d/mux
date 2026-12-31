@@ -337,6 +337,27 @@ TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
   </dev/null >/dev/null 2>&1
 eq turn-stale "$(cat "$REC.turn" 2>/dev/null)" "$_tb"
 
+# MUX ENDING A TURN NO HOOK ENDED (an interrupt, a stale record) is a
+# compare-and-swap on the epoch it read, and keeps the turn's cause.
+rm -f "$QD"/[0-9]* "$REC.sent"; : >"$TX/runshell"
+agent_rec "$REC" working %4 500 sess
+printf 'UserPromptSubmit send\nglobal::peer @2\n4-7\n' >"$REC.why"
+cas() {   # EPOCH -> the emit's exit status
+  TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+    "$HERE/libexec/mux-agent-state-emit" idle --source Interrupt \
+    --if-working-since "$1" </dev/null >/dev/null 2>&1 && echo 0 || echo $?
+}
+eq cas-moved-rc "$(cas 499)" 0
+eq cas-moved "$(cut -d' ' -f1,4 "$REC")" 'working 500'
+eq cas-ends "$(cas 500)" 0
+eq cas-ended "$(cut -d' ' -f1 "$REC")" idle
+eq cas-cause "$(sed -n 1p "$REC.why"):$(sed -n 3p "$REC.why")" \
+  'Interrupt send:4-7'
+agent_rec "$REC" blocked %4 500 sess
+cas 500 >/dev/null
+eq cas-not-working "$(cut -d' ' -f1,4 "$REC")" 'blocked 500'
+eq cas-bad-epoch "$(cas soon)" 2
+
 # A HUMAN session holds the message: the gate is asked again at delivery.
 agent_rec "$REC" idle %4 100 sess
 _id=$(enq %4 - 'not now')

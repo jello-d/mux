@@ -106,6 +106,10 @@ case "$*" in
 *display-message*'#{pane_pid}'*) printf '%s\n' "${PANEPID:-}" ;;
 *display-message*'#{session_name}'?'#{window_id}')
   printf '%s\n' "${FROMID:-}" ;;
+# emit's own question (mux ending a turn through it): EMITSESS answers;
+# BEFORE the session_name arm, which this format would also match.
+*display-message*'#{window_index} #{session_name}'*)
+  printf '0 %s\n' "${EMITSESS:-?}" ;;
 *display-message*session_name*)
   _j=$*; _dp=${_j##*-t }; _dp=${_dp%% *}
   awk -F'\t' -v pane="$_dp" -v k="$_sock" \
@@ -114,7 +118,10 @@ case "$*" in
     "${PANESFILE:-/dev/null}" ;;
 *capture-pane*)
   printf 'CAPTURED %s\n' "$*" >>"$CAPLOG"
-  printf 'line one\nhe said "hi" \\ there\n' ;;
+  printf 'line one\nhe said "hi" \\ there\n'
+  # BUSYSCREEN: the agent's declared busy marker, so a turn reads running.
+  [ -z "${BUSYSCREEN:-}" ] || printf '  esc to interrupt\n' ;;
+*display-message*'#{socket_path}'*) printf '/tmp/fake/%s\n' "$_sock" ;;
 # `queue` names each queued pane's session and window, server-wide.
 *list-panes*-a*'#{pane_id}'?'#{session_name}'?'#{window_name}')
   awk -F'\t' -v k="$_sock" '$5 == k { print $4 "\t" $1 "\t" $3 }' \
@@ -753,7 +760,34 @@ eq wid-and-state "$RC" 2
 # Malformed: refused, never read as a plain `wait idle` that succeeds.
 run wait waiter idle --id 40 -t 0
 eq wid-bad "$RC" 2
-rm -f "$_wsd/40" "$_wsd/40.turn" "$_wqd/.seq" "$_wqd/.done" "$_wqd/3"
+# B IN wait: a `working` record whose turn ended unheard (the busy marker
+# gone on two sightings; no /proc here, so no CPU) is ended, and the wait
+# returns instead of sitting out its timeout.
+t_fake_agent claude
+( exec "$T/bin/claude" 120 ) &
+_WAP=$!
+t_trap "kill $_WAP 2>/dev/null || :"
+agent_rec "$_wsd/40" working %40 "$((_wnow - 60))" waiter
+printf '%s ? %s\n' "$((_wnow - 4))" "$((_wnow - 60))" >"$_wsd/40.stale"
+MUX_HUM_PROC=$T/noproc PANEPID=$$ EMITSESS=waiter run wait waiter idle -t 3
+unset MUX_HUM_PROC PANEPID EMITSESS
+kill "$_WAP" 2>/dev/null || true
+eq wait-unstale "$RC:$(jq 'd["state"]')" 0:idle
+eq wait-unstale-cause "$(sed -n 1p "$_wsd/40.why")" 'Stale -'
+# And in `wait --id`: the message's turn, ended unheard, is over.
+( exec "$T/bin/claude" 120 ) &
+_WAP=$!
+t_trap "kill $_WAP 2>/dev/null || :"
+printf '1\n' >"$_wsd/40.turn"
+agent_rec "$_wsd/40" working %40 "$((_wnow - 60))" waiter
+printf '%s ? %s\n' "$((_wnow - 4))" "$((_wnow - 60))" >"$_wsd/40.stale"
+MUX_HUM_PROC=$T/noproc PANEPID=$$ EMITSESS=waiter run wait waiter --id 40-1 \
+  -t 3; unset MUX_HUM_PROC PANEPID EMITSESS
+kill "$_WAP" 2>/dev/null || true
+t_trap :
+eq wid-unstale "$RC:$(jq 'd["state"]')" 0:idle
+rm -f "$_wsd/40" "$_wsd/40.turn" "$_wsd/40.why" "$_wsd/40.stale" \
+  "$_wqd/.seq" "$_wqd/.done" "$_wqd/3"
 rmdir "$_wqd"
 
 # --- send: the hook a higher layer needs ----------------------------------
@@ -989,6 +1023,24 @@ grep -q 'send-keys -t %2 Escape' "$CAPLOG" \
   || fail "interrupt did not press Escape in %2: $(cat "$CAPLOG")"
 grep -q 'interrupt\[.*bravo' "$T/log" \
   || fail "the interrupt was not logged: $(cat "$T/log")"
+eq int-not-seen "$(jq 'd["ended"]')" False
+# A: THE TURN SEEN TO END is ended in the record, with the interrupt as its
+# cause (no hook fires on an interrupt). Still running after ~3s: left.
+_IREC=$XDG_RUNTIME_DIR/mux/agent-state/global/2
+agent_rec "$_IREC" working %2 "$(($(date +%s) - 30))" bravo
+( exec "$T/bin/claude" 120 ) &
+_IAP=$!
+t_trap "chmod 0755 '$T/etc' 2>/dev/null || true; kill $_IAP 2>/dev/null || :"
+BUSYSCREEN=1 PANEPID=$$ run interrupt bravo; unset BUSYSCREEN PANEPID
+eq int-still-running "$(jq 'd["ended"]')" False
+eq int-left-working "$(cut -d' ' -f1 "$_IREC")" working
+PANEPID=$$ run interrupt bravo; unset PANEPID
+kill "$_IAP" 2>/dev/null || true
+t_trap 'chmod 0755 "$T/etc" 2>/dev/null || true'
+eq int-ended "$(jq 'd["ended"]')" True
+eq int-ended-idle "$(cut -d' ' -f1 "$_IREC")" idle
+eq int-ended-cause "$(sed -n 1p "$_IREC.why")" 'Interrupt -'
+rm -f "$_IREC" "$_IREC.why"
 
 # --- an AGENT-CONTROLLED pane, with no policy -----------------------------
 # The class alone is not permission either. Both halves are required.

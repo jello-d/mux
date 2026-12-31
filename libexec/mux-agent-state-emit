@@ -23,6 +23,7 @@ _lib=$_libexec/../lib
 # STATE, plus an optional --beat. Parsed rather than taken as $1 so a
 # hook can pass them in either order.
 state= _beat= _refresh= _src= _unless_working= _unless_blocked= _asked=
+_ifws=
 while [ $# -gt 0 ]; do
   case $1 in
     --beat) _beat=1 ;;
@@ -59,6 +60,16 @@ while [ $# -gt 0 ]; do
     # exact ambiguity is live: on 2026-09-27 a vigilance session on
     # northwood went idle 9 minutes into a 34-minute auto-mode turn and the
     # two candidates were indistinguishable from the record alone.
+    # --if-working-since EPOCH: a COMPARE-AND-SWAP for a caller that is
+    # not a hook (mux ending a turn no hook ended: an interrupt, a stale
+    # record). It applies only while the pane is still `working` with
+    # exactly that epoch; a record a real hook moved meanwhile wins.
+    --if-working-since) shift
+      case ${1:-} in ''|*[!0-9]*)
+        echo "mux-agent-state-emit: --if-working-since wants an epoch" >&2
+        exit "$MUX_EC_USAGE" ;;
+      esac
+      _ifws=$1 ;;
     --source) shift
       [ $# -gt 0 ] || {
         echo "mux-agent-state-emit: --source wants a name" >&2
@@ -75,7 +86,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$state" ] || {
   echo "usage: mux-agent-state-emit STATE [--beat|--refresh]" \
-    "[--unless-working|--unless-blocked] [--asked] [--source NAME]" >&2
+    "[--unless-working|--unless-blocked] [--asked] [--source NAME]" \
+    "[--if-working-since EPOCH]" >&2
   exit "$MUX_EC_USAGE"; }
 
 # No tmux pane means nothing to track. Exit clean so the hook never fails.
@@ -117,6 +129,13 @@ if [ -f "$file" ]; then
   # transition tried to close a notification whose id was `alpha`.
   read -r _pstate _pw _pp _pepoch _pnotif _ps \
     2>/dev/null < "$file" || _pstate=
+fi
+if [ -n "$_ifws" ]; then
+  if [ "$_pstate" != working ] || [ "$_pepoch" != "$_ifws" ]; then
+    mux_log agent "${_ps:-?} moved; $state since $_ifws refused" \
+      "${_src:+via }${_src:-}"
+    exit "$MUX_EC_OK"
+  fi
 fi
 
 # --beat: this caller is a HEARTBEAT, not a turn start. A beat says "still

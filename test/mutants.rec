@@ -3680,8 +3680,8 @@ m hum-wait-idle-rc
 = prune-eats-the-sidecars
 f libexec/mux-agent-state-render
 t mux-strip
--     case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn) continue ;; esac
-+     case $f in zzzz) continue ;; esac
+-     case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn|*.stale) continue ;;
++     case $f in zzzz) continue ;;
 m live background work must draw
 
 = prune-orphans-the-sidecars
@@ -5122,8 +5122,8 @@ m did not find the agent
 = render-never-checks-a-blocked-record
 f libexec/mux-agent-state-render
 t mux-agent-approve
--         [ "$st" = blocked ] && _unblock "$f"; continue ;;
-+         continue ;;
+-         [ "$st" = blocked ] && _unblock "$f"
++         :
 m left an approved prompt blocked
 
 = render-unblock-keeps-the-ask
@@ -5701,6 +5701,198 @@ t mux-agent-deliver
 -   [ "$_ast" != " " ] || _ast=" claude "
 +   [ "$_ast" != "  " ] || _ast=" claude "
 m agentset-none
+
+= stale-asks-a-young-record
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# A turn start may write working before the marker draws.
+-   [ $((_asw - _ase)) -ge "$MUX_STALE_AGE" ] || return 1
++   :
+m stale-young
+
+= stale-never-throttled
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# A status tick would capture every working pane.
+-   if [ -n "$_asc" ] && [ $((_asw - _asc)) -lt "$MUX_STALE_GAP" ]; then
++   if false; then
+m stale-throttle-no-capture
+
+= stale-ignores-the-marker
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# A running turn's marker would count as absent.
+-   if ! mux_agent_at_prompt "$_asn" "$_asp" "${_asa##* }"; then
++   if false; then
+m stale-shown-mark
+
+= stale-first-sighting-decides
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# One look is a sighting, never a verdict.
+-   if [ -z "$_asc" ] || [ "$_asj" = - ]; then
++   if [ "$_asj" = - ]; then
+m stale-first
+
+= stale-ignores-cpu
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# A busy agent between draws would be ended.
+-     if [ "$_aspct" -gt "$MUX_AGENT_BUSY_PCT" ]; then
++     if false; then
+m stale-busy-cpu
+
+= stale-trusts-another-spell
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# A sighting from an earlier working spell.
+-   [ "$_asq" = "$_ase" ] || _asc=
++   :
+m stale-other-epoch
+
+= stale-trusts-a-junk-sighting
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# Junk jiffies reach the arithmetic.
+-   case $_asj in -|'?') ;; ''|*[!0-9]*) _asc= ;; esac
++   :
+m stale-junk
+
+= stale-idle-keeps-its-sighting
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# An ended turn's sighting outlives it.
+-   if [ "$_ass" != working ]; then rm -f "$_asr.stale"; return 1; fi
++   if [ "$_ass" != working ]; then return 1; fi
+m stale-idle
+
+= stale-noproc-reads-as-shown
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# Without /proc the second sighting could never decide.
+-     printf '%s %s %s\n' "$_asw" "${_asn2:-?}" "$_ase" \
++     printf '%s %s %s\n' "$_asw" "${_asn2:--}" "$_ase" \
+m stale-noproc-mark
+
+= stale-no-agent-still-sighted
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# A pane with no agent is asked as if it had one.
+-   [ -n "$_asa" ] || { rm -f "$_asr.stale"; return 1; }
++   :
+m stale-no-agent-mark
+
+= at-prompt-ignores-the-marker
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# The marker on screen would read as no turn.
+-   case $_apc in *"$_apb"*) return 1 ;; esac
++   :
+m stale-shown-mark
+
+= at-prompt-captures-undeclared
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# An agent with no marker is captured for nothing.
+-   [ -n "$_apb" ] || return 1
++   :
+m at-prompt-undeclared-no-capture
+
+= at-prompt-trusts-an-empty-screen
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# An empty capture would read as no turn.
+-   [ -n "$_apc" ] || return 1
++   :
+m at-prompt-empty
+
+= emit-cas-ignored
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+# A record a real hook moved would be overwritten.
+-   if [ "$_pstate" != working ] || [ "$_pepoch" != "$_ifws" ]; then
++   if false; then
+m cas-moved
+
+= emit-cas-ends-any-state
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+# Only a working record has a turn to end.
+-   if [ "$_pstate" != working ] || [ "$_pepoch" != "$_ifws" ]; then
++   if [ "$_pepoch" != "$_ifws" ]; then
+m cas-not-working
+
+= interrupt-claims-it-ended
+f libexec/mux-agent
+t mux-agent
+# An interrupt never seen to take says so.
+-     _iend "$_iagent" "$_iep" && _iended=true
++     _iended=true
+m int-not-seen
+
+= interrupt-ends-a-running-turn
+f libexec/mux-agent
+t mux-agent
+# Ended while the busy marker still shows.
+-       if mux_agent_at_prompt "${_rp:-global}" "$_spane" "$1"; then
++       if true; then
+m int-still-running
+
+= interrupt-never-ends-the-turn
+f libexec/mux-agent
+t mux-agent
+# Seen to end, but the record still says working.
+-         mux_agent_end_turn "$_libexec/mux-agent-state-emit" "$_isock" \
++         false \
+m int-ended
+
+= wait-never-unstales
+f libexec/mux-agent
+t mux-agent
+# A wait sits out its timeout on a turn that ended.
+-     _wunstale "$_wsess"   # a turn may have ended unheard
++     :
+m wait-unstale
+
+= wait-id-never-unstales
+f libexec/mux-agent
+t mux-agent
+# wait --id sits out its timeout on a turn that ended.
+-     _wunstale "$_wsess"   # its turn may have ended unheard
++     :
+m wid-unstale
+
+= render-never-unstales
+f libexec/mux-agent-state-render
+t mux-strip
+# The bar never ends a turn no hook ended.
+-         [ "$st" = working ] && _unstale "$f"
++         :
+m a turn that ended unheard was left working
+
+= render-unstales-a-running-turn
+f libexec/mux-agent-state-render
+t mux-strip
+# Ended with the marker still on screen.
+-   mux_agent_stale "$1" "${dir##*/}" "$_unow" || return 0
++   :
+m whose agent shows its busy marker was ended
+
+= render-prunes-the-stale-sighting
+f libexec/mux-agent-state-render
+t mux-strip
+# The sighting is read as a record and pruned.
+-     case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn|*.stale) continue ;;
++     case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn) continue ;;
+m deleted the stale sighting of a live pane
+
+= render-orphans-the-stale-sighting
+f libexec/mux-agent-state-render
+t mux-strip
+# A dead pane's sighting is never collected.
+-     rm -f "$f.stale"
++     :
+m stale sighting was left behind
 
 = deliver-stashes-blind
 f lib/mux-deliver_lib
@@ -7396,8 +7588,8 @@ m wid-bad
 = prune-eats-the-turn
 f libexec/mux-agent-state-render
 t mux-strip
--     case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn) continue ;; esac
-+     case $f in *.beat|*.hum|*.ask|*.why|*.sent) continue ;; esac
+-     case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn|*.stale) continue ;;
++     case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.stale) continue ;;
 m turn sidecar of a live pane
 
 = prune-orphans-the-turn

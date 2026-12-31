@@ -1,0 +1,159 @@
+#!/bin/sh
+# test/mux-agent-stale.t - mux-agent-stale_lib: a `working` record whose
+# turn ended with no hook (an interrupt fires none) is recognised from the
+# agent's own busy marker and its CPU, twice, and nothing else is.
+#
+# The agent is a REAL process named like one (t_fake_agent), because the
+# lib finds it through `ps`; its CPU comes from a fabricated /proc
+# (MUX_HUM_PROC), so the threshold is exercised on cue. tmux is a stub:
+# `display-message` names that process as the pane's, `capture-pane`
+# prints $T/screen and counts itself.
+set -eu
+_name=mux-agent-stale
+. "$(dirname "$0")/harness_lib"
+
+MUX_SHARE=$HERE/share MUX_DIR=$T/conf
+export MUX_SHARE MUX_DIR
+mkdir -p "$T/bin" "$MUX_DIR"
+t_fake_agent claude
+( exec "$T/bin/claude" 600 ) &
+APID=$!
+# t_trap, never a bare trap: that would replace the harness's own cleanup.
+_ak=$APID; t_trap "kill $_ak 2>/dev/null || :"
+export APID
+
+cat >"$T/bin/tmux" <<'EOF'
+#!/bin/sh
+case $* in
+*display-message*) printf '%s\n' "${PANE_PID:-$APID}" ;;
+*capture-pane*) printf 'x\n' >>"$T/captures"; cat "$T/screen" ;;
+esac
+EOF
+chmod +x "$T/bin/tmux"
+PATH=$T/bin:$PATH
+export T PATH
+
+for _l in mux-exit_lib mux-conf_lib mux-data_lib mux-agentfile_lib \
+    mux-agent-stale_lib; do
+  . "$HERE/lib/$_l"
+done
+
+eq() { [ "$2" = "$3" ] || fail "$1: got [$2] want [$3]"; }
+P=$T/proc
+MUX_HUM_PROC=$P
+export MUX_HUM_PROC
+cpu() {   # JIFFIES: the agent's utime, stime 0
+  mkdir -p "$P/$APID"
+  printf '%s (claude) S 1 1 1 0 -1 0 0 0 0 0 %s 0 0 0\n' "$APID" "$1" \
+    >"$P/$APID/stat"
+}
+busy() { printf 'thinking\n  esc to interrupt\n' >"$T/screen"; }
+quiet() { printf '> \n  ? for shortcuts\n' >"$T/screen"; }
+captures() {
+  if [ -f "$T/captures" ]; then wc -l <"$T/captures" | tr -d ' '
+  else echo 0; fi
+}
+
+D=$T/run/mux/agent-state/live
+REC=$D/3
+EP=1000
+st() {   # NOW -> yes|no
+  if mux_agent_stale "$REC" live "$1"; then echo yes; else echo no; fi
+}
+fresh() {
+  rm -f "$REC.stale" "$T/captures"
+  agent_rec "$REC" "${1:-working}" %3 "$EP" sess
+  cpu 500
+}
+
+# YOUNG: a turn start may write `working` before the marker draws.
+fresh; quiet
+eq stale-young "$(st $((EP + 4)))" no
+[ ! -e "$REC.stale" ] || fail "stale-young: a young record left a sighting"
+eq stale-young-no-capture "$(captures)" 0
+
+# SHOWN: a running turn, marked as checked so the next look waits.
+fresh; busy
+eq stale-shown "$(st $((EP + 10)))" no
+eq stale-shown-mark "$(cat "$REC.stale")" "$((EP + 10)) - $EP"
+eq stale-throttled "$(st $((EP + 11)))" no
+eq stale-throttle-no-capture "$(captures)" 1
+
+# ABSENT TWICE, CPU idle: the turn is over. Once is only a sighting.
+fresh; quiet
+eq stale-first "$(st $((EP + 10)))" no
+eq stale-first-mark "$(cat "$REC.stale")" "$((EP + 10)) 500 $EP"
+eq stale-too-soon "$(st $((EP + 12)))" no
+eq stale-second "$(st $((EP + 13)))" yes
+[ ! -e "$REC.stale" ] || fail "stale-second: the sighting outlived its use"
+
+# ABSENT TWICE, CPU busy: a turn between draws, not over.
+fresh; quiet
+st $((EP + 10)) >/dev/null
+cpu 900
+eq stale-busy-cpu "$(st $((EP + 13)))" no
+eq stale-busy-remarks "$(cat "$REC.stale")" "$((EP + 13)) 900 $EP"
+
+# SHOWN BETWEEN: an absent, then a shown, then an absent is a first again.
+fresh; quiet
+st $((EP + 10)) >/dev/null
+busy; st $((EP + 13)) >/dev/null
+quiet
+eq stale-reshown "$(st $((EP + 16)))" no
+
+# A SIGHTING OF AN EARLIER SPELL: the epoch moved, so it is a first.
+fresh; quiet
+printf '%s 500 %s\n' "$((EP + 10))" 900 >"$REC.stale"
+eq stale-other-epoch "$(st $((EP + 13)))" no
+
+# A JUNK SIGHTING is no sighting, and no arithmetic error.
+fresh; quiet
+printf '%s x7 %s\n' "$((EP + 10))" "$EP" >"$REC.stale"
+eq stale-junk "$(st $((EP + 13)))" no
+
+# NOT WORKING: nothing to end, and an old sighting is dropped.
+fresh idle; quiet
+printf '%s 500 %s\n' "$((EP + 10))" "$EP" >"$REC.stale"
+eq stale-idle "$(st $((EP + 13)))" no
+[ ! -e "$REC.stale" ] || fail "stale-idle: the sighting outlived the turn"
+
+# NO /proc: two absent sightings stand alone.
+fresh; quiet
+MUX_HUM_PROC=$T/noproc
+eq stale-noproc-first "$(st $((EP + 10)))" no
+eq stale-noproc-mark "$(cat "$REC.stale")" "$((EP + 10)) ? $EP"
+eq stale-noproc-second "$(st $((EP + 13)))" yes
+MUX_HUM_PROC=$P
+
+# NO AGENT under the pane: cannot tell, so not stale. A plain process,
+# never pid 1: in a pid namespace that is the jail, with claude under it.
+fresh; quiet
+( exec sleep 600 ) &
+PANE_PID=$!; export PANE_PID
+_ak="$_ak $PANE_PID"; t_trap "kill $_ak 2>/dev/null || :"
+st $((EP + 10)) >/dev/null
+eq stale-no-agent "$(st $((EP + 13)))" no
+[ ! -e "$REC.stale" ] || fail "stale-no-agent-mark: a pane with no agent
+kept a sighting: $(cat "$REC.stale")"
+unset PANE_PID
+
+# AN AGENT THAT DECLARES NO MARKER cannot be read: never at a prompt, and
+# its screen is not even captured.
+quiet; rm -f "$T/captures"
+if mux_agent_at_prompt live %3 gemini; then
+  fail "at-prompt-undeclared: an agent with no busy marker read as idle"
+fi
+eq at-prompt-undeclared-no-capture "$(captures)" 0
+if ! mux_agent_at_prompt live %3 claude; then
+  fail "at-prompt-absent: claude with no marker on screen read as busy"
+fi
+busy
+if mux_agent_at_prompt live %3 claude; then
+  fail "at-prompt-shown: claude's marker on screen read as idle"
+fi
+: >"$T/screen"
+if mux_agent_at_prompt live %3 claude; then
+  fail "at-prompt-empty: an empty capture read as idle"
+fi
+
+pass

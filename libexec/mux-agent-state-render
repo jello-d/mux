@@ -254,6 +254,38 @@ _unblock() {   # <record file>
   return 0
 }
 
+# A TURN THAT ENDED WITH NO HOOK (an interrupt fires none) leaves its
+# record `working` until the next prompt, so a `working` record is asked
+# here, on the timer, whether its turn is over (mux-agent-stale_lib: the
+# agent's busy marker gone and its CPU idle, twice, a few seconds apart).
+# If so the turn is ended through emit exactly as a hook would, which also
+# flushes the pane's queue; a record a real hook moved meanwhile wins. The
+# libs load only for a record old enough to be asked, and the lib spaces
+# its own checks, so a steady bar pays a capture per working pane at most
+# once per few seconds.
+_unstale() {   # <record file>
+  [ -n "${_unow:-}" ] || _unow=$(date +%s)
+  if [ -z "${_stale_libs:-}" ]; then
+    _stale_libs=1
+    # bin/mux exports both; a direct run gets the defaults it would have.
+    : "${MUX_SHARE:=$_libexec/../share}"
+    : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
+    for _sl in mux-conf_lib mux-data_lib mux-agentfile_lib \
+        mux-agent-stale_lib; do
+      [ -r "$_lib/$_sl" ] || { _stale_libs=0; break; }
+      # shellcheck source=/dev/null
+      . "$_lib/$_sl"
+    done
+  fi
+  [ "$_stale_libs" = 1 ] || return 0
+  [ $((_unow - ep)) -ge "$MUX_STALE_AGE" ] 2>/dev/null || return 0
+  mux_agent_stale "$1" "${dir##*/}" "$_unow" || return 0
+  [ -n "${TMUX:-}" ] || return 0
+  mux_agent_end_turn "$_libexec/mux-agent-state-emit" "${TMUX%%,*}" \
+    "$pane" Stale "$ep" || :
+  return 0
+}
+
 _RREC=
 if [ -d "$dir" ] && [ -n "${live# }" ]; then
   for f in "$dir"/*; do
@@ -272,7 +304,8 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
     # lines in two days of logs, on two boxes" while the path corroborates
     # first time when driven directly: the auto-mode recovery built in 0.49 has
     # never once been able to fire in production, and this is the reason.
-    case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn) continue ;; esac
+    case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn|*.stale) continue ;;
+    esac
     read -r st win pane ep nid ss <"$f" || continue
     case "$live" in
       *" $pane "*)
@@ -281,11 +314,14 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
         if [ "$st" = idle ] && mux_agent_humming "$f"; then _dst=humming; fi
         _RREC="$_RREC$pane $_dst $ep
 "
-        [ "$st" = blocked ] && _unblock "$f"; continue ;;
+        [ "$st" = blocked ] && _unblock "$f"
+        [ "$st" = working ] && _unstale "$f"
+        continue ;;
     esac
     # The sidecars go WITH the record they describe, or a pruned pane leaves
     # orphans nothing will ever collect.
     rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent" "$f.turn"
+    rm -f "$f.stale"
   done
   # A QUEUE DIES WITH ITS PANE (mux-deliver_lib): messages for a pane that is
   # gone have nowhere to go, and nothing else would ever collect them.

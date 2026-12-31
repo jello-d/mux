@@ -790,6 +790,7 @@ same background [$(_bg "$_hsty")], so the only thing separating 'done' from
 printf '%s\n' 1 >"$T/run/mux/agent-state/global/3.beat"
 printf '%s\n' 999999 >"$T/run/mux/agent-state/global/3.hum"
 printf '%s\n' 4 >"$T/run/mux/agent-state/global/3.turn"
+printf '%s\n' '1 - 1' >"$T/run/mux/agent-state/global/3.stale"
 render charlie 400 >/dev/null
 [ -f "$T/run/mux/agent-state/global/3.beat" ] \
   || fail "a render DELETED the beat sidecar of a live pane. The strip draws
@@ -799,6 +800,8 @@ enough for a second beat to find it."
   || fail "a render deleted the humming sidecar of a live pane"
 [ -f "$T/run/mux/agent-state/global/3.turn" ] \
   || fail "a render deleted the turn sidecar of a live pane (wait --id)"
+[ -f "$T/run/mux/agent-state/global/3.stale" ] \
+  || fail "a render deleted the stale sighting of a live pane"
 
 # AND A DEAD PANE'S SIDECARS GO WITH ITS RECORD, or pruning leaves orphans
 # that nothing will ever collect. %9 is in no live pane list.
@@ -806,6 +809,7 @@ st %9 idle charlie
 printf '%s\n' 1 >"$T/run/mux/agent-state/global/9.beat"
 printf '%s\n' 2 >"$T/run/mux/agent-state/global/9.hum"
 printf '%s\n' 3 >"$T/run/mux/agent-state/global/9.turn"
+printf '%s\n' '1 - 1' >"$T/run/mux/agent-state/global/9.stale"
 render charlie 400 >/dev/null
 [ ! -e "$T/run/mux/agent-state/global/9" ] \
   || fail "precondition: the dead pane's record was not pruned, so the
@@ -816,6 +820,51 @@ sidecar assertion below proves nothing"
   || fail "the record was pruned and its beat sidecar was left behind"
 [ ! -e "$T/run/mux/agent-state/global/9.turn" ] \
   || fail "the record was pruned and its turn sidecar was left behind"
+[ ! -e "$T/run/mux/agent-state/global/9.stale" ] \
+  || fail "the record was pruned and its stale sighting was left behind"
+
+# --- B: A TURN THAT ENDED WITH NO HOOK is ended on the bar's timer -------
+# An interrupt fires no hook. A `working` record whose agent shows no busy
+# marker on a second sighting (no /proc here, so no CPU) is ended through
+# emit, with that as its cause; one still showing the marker is left. The
+# stub in force, plus the pane's process and screen.
+mkdir -p "$T/sbin"
+sed 's|^case "\$\*" in$|&\
+*"#{pane_pid}"*) printf "%s\\n" "${PANEPID:-}" ;;\
+*capture-pane*) cat "${SCREEN:-/dev/null}" ;;|' "$T/bin/tmux" >"$T/sbin/tmux"
+chmod +x "$T/sbin/tmux"
+grep -q 'capture-pane' "$T/sbin/tmux" \
+  || fail "B: the stub was not extended: $(head -5 "$T/sbin/tmux")"
+t_fake_agent claude
+( exec "$T/bin/claude" 120 ) &
+_SAP=$!
+t_trap "kill $_SAP 2>/dev/null || :"
+_sd=$T/run/mux/agent-state/global
+_sn=$(date +%s)
+printf 'working 0 %%3 %s - charlie\n' "$((_sn - 60))" >"$_sd/3"
+printf '%s ? %s\n' "$((_sn - 4))" "$((_sn - 60))" >"$_sd/3.stale"
+printf '  esc to interrupt\n' >"$T/screen"
+srender() {
+  env TMUX=/tmp/fake/global,0,0 PANEPID="$_SAP" SCREEN="$T/screen" \
+    MUX_HUM_PROC="$T/noproc" MUX_SHARE="$HERE/share" MUX_DIR="$T/conf" \
+    XDG_RUNTIME_DIR="$T/run" MUX_LOG="$T/log" MUX_AUDIT=none \
+    PATH="$T/sbin:$T/bin:$PATH" \
+    "$HERE/libexec/mux-agent-state-render" charlie testclient \
+    >/dev/null 2>&1 || :
+}
+srender
+[ "$(cut -d' ' -f1 "$_sd/3")" = working ] \
+  || fail "B: a record whose agent shows its busy marker was ended"
+printf '%s ? %s\n' "$((_sn - 4))" "$((_sn - 60))" >"$_sd/3.stale"
+printf '> \n' >"$T/screen"
+srender
+kill "$_SAP" 2>/dev/null || :
+t_trap :
+[ "$(cut -d' ' -f1 "$_sd/3")" = idle ] \
+  || fail "B: a turn that ended unheard was left working: $(cat "$_sd/3")"
+[ "$(sed -n 1p "$_sd/3.why")" = 'Stale -' ] \
+  || fail "B: the ended turn does not name its cause: $(cat "$_sd/3.why")"
+rm -f "$_sd/3.why" "$_sd/3.stale"
 
 # --- a chip's CLICK RANGE carries the session ID, never the name ---------
 # tmux keeps only the first 15 bytes of a range's user string (measured on

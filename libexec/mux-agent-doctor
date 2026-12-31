@@ -55,13 +55,15 @@ _lib=$_libexec/../lib
 . "$_lib/mux-exit_lib"
 # mux-conf_lib for mux_conf_clean: the `busy` marker is read through the same
 # comment-and-whitespace cleaner every other mux config file uses, rather
-# than a private parser. Omitting it made _busy_pat silently return nothing,
+# than a private parser. Omitting it made the marker silently read as nothing,
 # which degraded to the old verdict instead of failing loudly: a graceful
 # fallback hiding a missing dependency.
 # mux-log_lib for mux_log: --repair MUTATES a record, and a mutation nobody can
 # see afterwards is exactly what made the original bug expensive to find.
+# mux-agent-stale_lib for the busy-marker test and the CPU threshold,
+# which the status bar's automatic repair asks too: one rule, two askers.
 for _l in mux-agent-state_lib mux-data_lib mux-context_lib mux-conf_lib \
-    mux-log_lib mux-agentfile_lib
+    mux-log_lib mux-agentfile_lib mux-agent-stale_lib
 do
   [ -r "$_lib/$_l" ] || {
     echo "mux: $_l missing (incomplete install)" >&2; exit "$MUX_EC_FAIL"; }
@@ -131,10 +133,6 @@ _cpu() {
   awk '{print $14 + $15}' "$_pr/$1/stat" 2>/dev/null || true
 }
 
-# _busy_pat AGENT -> the `busy` string from that agent's own definition, or
-# empty. OPTIONAL by design: an agent that does not declare one leaves the
-# verdict exactly where it was.
-_busy_pat() { mux_agent_def "$1" busy; }
 
 # _at_prompt PANE AGENT -> true when that agent's busy marker is ABSENT from the
 # pane, i.e. no turn is in progress.
@@ -149,14 +147,7 @@ _busy_pat() { mux_agent_def "$1" busy; }
 # claude.agent declares it. No marker declared, or capture fails, and this
 # returns false, so the verdict is unchanged.
 _at_prompt() {  # <pane id> <agent command name>
-  _bp=$(_busy_pat "$2")
-  [ -n "$_bp" ] || return 1
-  _pc=$(_dt capture-pane -p -t "$1" 2>/dev/null) || return 1
-  [ -n "$_pc" ] || return 1
-  case $_pc in
-    *"$_bp"*) return 1 ;;   # marker present: a turn IS running
-  esac
-  return 0
+  mux_agent_at_prompt "$_ns" "$1" "$2"
 }
 
 # --- gather, sample, then report -------------------------------------------
@@ -238,7 +229,8 @@ _rows="$_rows$_orph"
 # and "clearly working" sits a band this cannot call from CPU alone, and
 # reporting it as DRIFT would cry wolf. It is shown and not counted.
 _win=${MUX_DOCTOR_WINDOW:-3}
-_busy_pct=${MUX_DOCTOR_BUSY_PCT:-3}     # above this: working, and so, drift
+# above this: working, and so, drift
+_busy_pct=${MUX_DOCTOR_BUSY_PCT:-$MUX_AGENT_BUSY_PCT}
 # above _susp_pct: worth a look, but not a verdict
 _susp_pct=${MUX_DOCTOR_SUSPECT_PCT:-1}
 _hz=$(getconf CLK_TCK 2>/dev/null || echo 100)

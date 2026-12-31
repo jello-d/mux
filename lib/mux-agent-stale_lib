@@ -1,0 +1,119 @@
+# shellcheck shell=sh
+# mux-agent-stale_lib: is a `working` record describing a turn that ENDED?
+#
+# A turn can end without a hook. MEASURED on Claude Code: an interrupt
+# (the agent's own key, pressed by `mux agent interrupt` or by a human)
+# fires no Stop, and the idle-prompt notification never came either; the
+# record said `working` for minutes with the agent at its prompt. Until
+# the next prompt, sends queue behind a turn that is over and `wait`
+# times out.
+#
+# THE EVIDENCE, in the order it is asked (cheapest first):
+#   1. the record is `working` and at least STALE_AGE seconds old (a turn
+#      start can write `working` before the agent draws its busy marker);
+#   2. the agent's own declared `busy` marker (its agent file) is ABSENT
+#      from the pane; measured on Claude Code, the marker is on screen for
+#      the whole of a real turn, at 160 and at 50 columns;
+#   3. on a SECOND sighting at least STALE_GAP seconds later, still absent,
+#      the record unmoved, and the agent below the busy CPU threshold over
+#      that gap (Linux /proc; elsewhere the two sightings stand alone).
+# Any doubt (no marker declared, a capture that fails or is empty, no
+# agent process found) answers "not stale": a wrong idle would let a
+# queued message be typed into a running turn.
+#
+# THE SIDECAR `.stale` holds the last sighting, `CHECKED JIFFIES EPOCH`
+# (JIFFIES `-` when the marker was shown, `?` when absent but no CPU can
+# be read): it spaces the checks, so a status tick pays for a capture at
+# most once per gap per working pane.
+#
+# Needs mux-conf_lib, mux-data_lib and mux-agentfile_lib (the caller
+# sources them: a lib cannot source a lib).
+
+MUX_STALE_AGE=5     # seconds a `working` record must be before it is asked
+MUX_STALE_GAP=3     # seconds between the two sightings
+MUX_AGENT_BUSY_PCT=3  # above this percent of a core over the gap: working
+
+# mux_agent_at_prompt NS PANE AGENT -> 0 when AGENT declares a busy marker
+# and PANE does not show it, i.e. no turn is running. 1 otherwise,
+# including every case that cannot tell.
+mux_agent_at_prompt() {   # <ns> <pane id> <agent command name>
+  _apb=$(mux_agent_def "$3" busy)
+  [ -n "$_apb" ] || return 1
+  _apc=$(tmux -u -L "$1" capture-pane -p -t "$2" 2>/dev/null) || return 1
+  [ -n "$_apc" ] || return 1
+  case $_apc in *"$_apb"*) return 1 ;; esac
+  return 0
+}
+
+# mux_agent_jiffies PID -> CPU jiffies (user + system) that pid has used,
+# or nothing where there is no /proc or no such pid.
+mux_agent_jiffies() {   # <pid>
+  _ajp=${MUX_HUM_PROC:-/proc}
+  [ -r "$_ajp/$1/stat" ] || return 0
+  _ajs=$(cat "$_ajp/$1/stat" 2>/dev/null) || return 0
+  # utime and stime are fields 14 and 15, 12 and 13 once everything
+  # through the parenthesised comm is stripped (a comm may hold spaces).
+  printf '%s\n' "${_ajs##*) }" | awk '{ print $12 + $13 }'
+}
+
+# mux_agent_stale RECORD NS NOW -> 0 when that pane's `working` record
+# outlived its turn and should be ended now; 1 otherwise. Keeps
+# RECORD.stale between calls (see the header).
+mux_agent_stale() {   # <record file> <ns> <now>
+  _asr=$1 _asn=$2 _asw=$3
+  _ass= _asp= _ase=
+  read -r _ass _asx _asp _ase _asy _asz 2>/dev/null <"$_asr" || return 1
+  if [ "$_ass" != working ]; then rm -f "$_asr.stale"; return 1; fi
+  case $_ase$_asw in ''|*[!0-9]*) return 1 ;; esac
+  [ $((_asw - _ase)) -ge "$MUX_STALE_AGE" ] || return 1
+  _asc= _asj= _asq=
+  read -r _asc _asj _asq 2>/dev/null <"$_asr.stale" || true
+  case $_asc in ''|*[!0-9]*) _asc= ;; esac
+  case $_asj in -|'?') ;; ''|*[!0-9]*) _asc= ;; esac
+  # A sighting of an EARLIER working spell is no sighting of this one.
+  [ "$_asq" = "$_ase" ] || _asc=
+  if [ -n "$_asc" ] && [ $((_asw - _asc)) -lt "$MUX_STALE_GAP" ]; then
+    return 1
+  fi
+  _asd=$(tmux -u -L "$_asn" display-message -p -t "$_asp" \
+    '#{pane_pid}' 2>/dev/null) || _asd=
+  case $_asd in ''|*[!0-9]*) rm -f "$_asr.stale"; return 1 ;; esac
+  _asa=$(mux_agent_under "$_asd" "$(ps -A -o pid= -o ppid= -o comm= \
+    2>/dev/null)" "$(mux_agent_set)")
+  [ -n "$_asa" ] || { rm -f "$_asr.stale"; return 1; }
+  if ! mux_agent_at_prompt "$_asn" "$_asp" "${_asa##* }"; then
+    printf '%s - %s\n' "$_asw" "$_ase" 2>/dev/null >"$_asr.stale" || :
+    return 1
+  fi
+  _asn2=$(mux_agent_jiffies "${_asa%% *}")
+  # The first sighting of an absent marker only marks; the second decides.
+  if [ -z "$_asc" ] || [ "$_asj" = - ]; then
+    # `?`: absent, and no CPU to read here (no /proc).
+    printf '%s %s %s\n' "$_asw" "${_asn2:-?}" "$_ase" \
+      2>/dev/null >"$_asr.stale" || :
+    return 1
+  fi
+  if [ -n "$_asn2" ] && [ "$_asj" != '?' ]; then
+    _asg=$((_asw - _asc))
+    _ashz=$(getconf CLK_TCK 2>/dev/null) || _ashz=100
+    case $_ashz in ''|0|*[!0-9]*) _ashz=100 ;; esac
+    _aspct=$(( ( (_asn2 - _asj) * 100 ) / (_ashz * _asg) ))
+    if [ "$_aspct" -gt "$MUX_AGENT_BUSY_PCT" ]; then
+      printf '%s %s %s\n' "$_asw" "$_asn2" "$_ase" \
+        2>/dev/null >"$_asr.stale" || :
+      return 1
+    fi
+  fi
+  rm -f "$_asr.stale"
+  return 0
+}
+
+# mux_agent_end_turn EMIT SOCKET PANE SOURCE EPOCH -> end PANE's turn
+# through EMIT (mux-agent-state-emit), exactly as a hook would: the
+# record, its cause in `.why` (SOURCE as the event) and the queue's flush
+# all follow. SOCKET is the server's path; EPOCH makes it a
+# compare-and-swap, so a record a real hook moved meanwhile is left alone.
+mux_agent_end_turn() {   # <emit> <socket path> <pane> <source> <epoch>
+  TMUX="$2,0,0" TMUX_PANE=$3 "$1" idle --source "$4" \
+    --if-working-since "$5" >/dev/null 2>&1
+}

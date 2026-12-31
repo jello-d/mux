@@ -821,8 +821,11 @@ sends the message alone, and the agent restores the draft. The keys and the
 shape of the input box are DATA in the agent's definition
 (`share/agents/claude.agent`), so mux core names no agent and another CLI
 teaches it by shipping lines. `mux agent interrupt` stops a working turn
-with the agent's own key. Each stream announcement says which event caused
-it and, when a mux send started the turn, who sent it.
+with the agent's own key, and ends it in the record once the agent's busy
+marker goes (an interrupt fires no hook). A turn that ended unheard any
+other way is caught the same way by the status bar and by `wait`. Each
+stream announcement says which event caused it and, when a mux send
+started the turn, who sent it.
 
 A supervised session has one window per worker, so `--window` names one, by
 the `window_id` `peers` reports or by the window's name. An **index is not
