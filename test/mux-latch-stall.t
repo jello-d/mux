@@ -90,15 +90,22 @@ PORT=$((21000 + $$ % 900))
 
 for _mode in silent banner kexinit; do
   PORT=$((PORT + 1))
-  python3 "$T/stall.py" "$_mode" "$PORT" 2>"$T/ready" &
+  # A READY FILE PER PHASE: the background job truncates its redirect in
+  # the CHILD, so a shared file could still show the previous phase's
+  # `ready` to the loop below, and ssh then dialled a port nothing listened
+  # on yet (rc 255 at 0s; reproduced under CPU load, phases 2 and 3 only).
+  _rf=$T/ready-$_mode
+  python3 "$T/stall.py" "$_mode" "$PORT" 2>"$_rf" &
   _srv=$!
   # Wait for the listener rather than sleeping: a fixed sleep is either
   # wasted or flaky, and this suite has paid for that before.
   _n=0
-  while [ "$_n" -lt 100 ]; do
-    grep -q ready "$T/ready" 2>/dev/null && break
+  while [ "$_n" -lt 600 ]; do
+    grep -q ready "$_rf" 2>/dev/null && break
     sleep 0.05; _n=$((_n + 1))
   done
+  grep -q ready "$_rf" 2>/dev/null || fail "[$_mode] the stall peer never
+listened within 30s, so nothing could be measured: $(cat "$_rf")"
 
   _t0=$(date +%s)
   # `|| _rc=$?`, never a bare call: ssh failing is the EXPECTED outcome
@@ -117,7 +124,7 @@ for _mode in silent banner kexinit; do
   kill "$_srv" 2>/dev/null || true
 
   # An ssh that never reached the peer bounds nothing: it measured itself.
-  grep -q accepted "$T/ready" || fail "[$_mode] ssh never reached the
+  grep -q accepted "$_rf" || fail "[$_mode] ssh never reached the
 stall peer (rc $_rc after ${_el}s), so nothing here was measured."
   [ "$_rc" = 124 ] && fail "stalling at [$_mode] was NOT bounded: ssh was
 still waiting after ${CEILING}s with mux's shipped transport options.
