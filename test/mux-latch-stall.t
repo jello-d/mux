@@ -78,6 +78,7 @@ def handle(c):
         pass
 while True:
     conn, _ = srv.accept()
+    sys.stderr.write("accepted\n"); sys.stderr.flush()
     threading.Thread(target=handle, args=(conn,), daemon=True).start()
 PY
 
@@ -105,14 +106,19 @@ for _mode in silent banner kexinit; do
   # before the next line runs: no ok, no FAIL, just a silent exit. This
   # file did exactly that on its first run.
   _rc=0
+  # -F /dev/null: only mux's options are under test, and a config file
+  # ssh refuses (a jail shows root-owned files as foreign) ends it at once.
   # shellcheck disable=SC2086   # OPTS is a list of -o flags, split on purpose
-  timeout "$CEILING" ssh -p "$PORT" -t $OPTS \
+  timeout "$CEILING" ssh -F /dev/null -p "$PORT" -t $OPTS \
     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -o BatchMode=yes -o PasswordAuthentication=no \
     127.0.0.1 true >/dev/null 2>&1 || _rc=$?
   _el=$(( $(date +%s) - _t0 ))
   kill "$_srv" 2>/dev/null || true
 
+  # An ssh that never reached the peer bounds nothing: it measured itself.
+  grep -q accepted "$T/ready" || fail "[$_mode] ssh never reached the
+stall peer (rc $_rc after ${_el}s), so nothing here was measured."
   [ "$_rc" = 124 ] && fail "stalling at [$_mode] was NOT bounded: ssh was
 still waiting after ${CEILING}s with mux's shipped transport options.
   options: $OPTS

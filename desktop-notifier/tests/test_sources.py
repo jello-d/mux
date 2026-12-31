@@ -21,6 +21,7 @@ invisible from the bar:
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from mux_desktop_notifier import sources
 from mux_desktop_notifier.sources import (DEFAULT_TRANSPORT, latched, load,
@@ -329,11 +330,14 @@ class LockReading(unittest.TestCase):
     def test_a_pid_owned_by_SOMEONE_ELSE_counts_as_alive(self):
         """`os.kill(pid, 0)` raises PermissionError for a live process owned by
         another uid. Reading that as dead would drop a host from the tray
-        because of who started it: pid 1 is always there and never ours."""
+        because of who started it. The refusal is RAISED here, not found:
+        in a pid namespace (a jail, a container) pid 1 is our own."""
         d = tempfile.mkdtemp(prefix="muxlock")
         with open(os.path.join(d, "init.lock"), "w") as fh:
             fh.write("1\nrover\n")
-        self.assertEqual(latched(d), [("rover", "rover")])
+        with mock.patch.object(sources.os, "kill",
+                               side_effect=PermissionError):
+            self.assertEqual(latched(d), [("rover", "rover")])
 
     def test_a_NON_NUMERIC_pid_is_skipped(self):
         d = tempfile.mkdtemp(prefix="muxlock")

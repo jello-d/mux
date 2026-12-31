@@ -21,6 +21,9 @@
 set -eu
 _name=mux-desktop-notifier-setup
 . "$(dirname "$0")/harness_lib"
+# The jail passes this through for mux-desktop-notifier.t's dbus half; here
+# every case names its own venv, and the default case must see none.
+unset MUX_DESKTOP_NOTIFIER_VENV
 
 SETUP=$HERE/desktop-notifier/setup.sh
 [ -x "$SETUP" ] || fail "desktop-notifier/setup.sh is missing or not executable"
