@@ -66,6 +66,8 @@ RUN printf '#include <locale.h>\n#include <wctype.h>\n#include <wchar.h>\n' \
 COPY script /usr/local/bin/script
 # A Mac runs under a UTF-8 locale; under C, Apple awk refuses UTF-8 input.
 ENV LANG=C.UTF-8
+# The container is the sandbox test/jail stands in for (no bwrap here).
+ENV TEST_SUBSTRATE=vm
 # LAST, so nothing above ran under them.
 RUN ln -sf /opt/awk20200816 /usr/bin/awk \
   && ln -sf /opt/bash32/bin/bash /bin/sh \

@@ -31,6 +31,11 @@
 set -eu
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+# IN THE JAIL (test/jail, vendored; walls in test/jail.conf): no host
+# process, network, /run or HOME, and a cleared environment. TEST_JAILED
+# says the decision is made, so one jail holds a whole run.
+[ -n "${TEST_JAILED:-}" ] \
+  || exec "$HERE/test/jail" sh "$HERE/test/mutate" "$@"
 CORPUS=$HERE/test/mutants.rec
 # THE SAME RULE THE HARNESS NOW FOLLOWS, and for the same reason: `rm -rf` is
 # never run with variable expansion, and a trap is the sharpest case because it

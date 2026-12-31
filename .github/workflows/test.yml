@@ -153,6 +153,10 @@ jobs:
       - name: suite
         # `setup.sh test` is the one entry point a consumer uses, so CI runs
         # what a person would run rather than poking at test/run directly.
+        # A runner is a throwaway VM, so it is the sandbox the jail stands in
+        # for elsewhere (test/jail; macOS has no bwrap at all).
+        env:
+          TEST_SUBSTRATE: vm
         run: ./setup.sh test
 
       - name: check (against a real install)

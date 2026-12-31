@@ -24,6 +24,10 @@
 # run uses, so a parallel run and a serial one are comparable line for line.
 set -eu
 _dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# IN THE JAIL (test/jail, vendored; walls in test/jail.conf): no host
+# process, network, /run or HOME, and a cleared environment. TEST_JAILED
+# says the decision is made, so one jail holds a whole run.
+[ -n "${TEST_JAILED:-}" ] || exec "$_dir/jail" sh "$_dir/run" "$@"
 _rc=0
 _silent=
 

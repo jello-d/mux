@@ -19,6 +19,11 @@
 # nothing outside T is touched. POSIX sh; run one test with `sh test/<name>.t`
 # or all with test/run.
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+# IN THE JAIL (test/jail, vendored; walls in test/jail.conf): no host
+# process, network, /run or HOME, and a cleared environment. TEST_JAILED
+# says the decision is made, so one jail holds a whole run.
+[ -n "${TEST_JAILED:-}" ] \
+  || exec "$HERE/test/jail" sh "$HERE/test/${0##*/}" "$@"
 
 # T IS CANONICAL, and that is a portability fix rather than tidiness. mux
 # RESOLVES a project root before recording it, correctly: a root stored once per
