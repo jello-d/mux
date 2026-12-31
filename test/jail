@@ -157,7 +157,7 @@ _env() {
   _e=
   for _v in PATH HOME USER LOGNAME LANG TERM TZ SHELL $_KEEP \
             $(env | sed -n 's/^\(LC_[A-Z_]*\)=.*/\1/p'); do
-    _set= _val=
+    _set='' _val=''
     eval "_set=\${$_v+y}"
     [ -n "$_set" ] || continue
     eval "_val=\$$_v"
@@ -187,7 +187,7 @@ if [ -z "$_PRINT" ]; then
   command -v bwrap >/dev/null 2>&1 || _no "bwrap not found"
 fi
 _repo=$(_root)
-_CONF=$_repo/test/jail.conf _ARGS= _KEEP=
+_CONF=$_repo/test/jail.conf _ARGS='' _KEEP=''
 _conf "$_CONF"
 _uid=$(id -u)
 _cwd=$(pwd -P)
