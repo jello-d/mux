@@ -209,24 +209,50 @@ mux_dlv_unlock() {   # <qdir>
   rmdir "$1.lock" 2>/dev/null || true
 }
 
-# mux_dlv_enqueue SOCK PANE FROM TEXT -> prints the message id (`N-SEQ`).
-mux_dlv_enqueue() {   # <sock> <pane> <from> <text>
+# mux_dlv_reserve SOCK PANE -> prints the next sequence number of PANE's
+# queue, taken under its lock. EVERY submitted send takes one, queued or
+# not, so its id (`N-SEQ`) exists before the text is signed with it and a
+# direct delivery can be asked about the same way a queued one can.
+mux_dlv_reserve() {   # <sock> <pane>
+  _drq=$(mux_dlv_qdir "$1" "$2")
+  mux_dlv_lock "$_drq" || return 1
+  _drs=0
+  read -r _drs 2>/dev/null <"$_drq/.seq" || true
+  case $_drs in ''|*[!0-9]*) _drs=0 ;; esac
+  _drs=$((_drs + 1))
+  if ( umask 077; mkdir -p "$_drq" \
+      && printf '%s\n' "$_drs" >"$_drq/.seq" ); then
+    mux_dlv_unlock "$_drq"
+    printf '%s' "$_drs"
+    return 0
+  fi
+  mux_dlv_unlock "$_drq"
+  return 1
+}
+
+# mux_dlv_enqueue SOCK PANE SEQ FROM TEXT -> hold TEXT as message SEQ (from
+# mux_dlv_reserve) for the turn's end.
+mux_dlv_enqueue() {   # <sock> <pane> <seq> <from> <text>
   _deq=$(mux_dlv_qdir "$1" "$2")
   mux_dlv_lock "$_deq" || return 1
-  _des=0
-  read -r _des 2>/dev/null <"$_deq/.seq" || true
-  case $_des in ''|*[!0-9]*) _des=0 ;; esac
-  _des=$((_des + 1))
   if ( umask 077; mkdir -p "$_deq" \
-      && printf '%s\n' "$_des" >"$_deq/.seq" \
-      && printf '%s %s\n%s' "$(date +%s)" "${3:--}" "$4" >"$_deq/.new" \
-      && mv -f "$_deq/.new" "$_deq/$_des" ); then
+      && printf '%s %s\n%s' "$(date +%s)" "${4:--}" "$5" >"$_deq/.new" \
+      && mv -f "$_deq/.new" "$_deq/$3" ); then
     mux_dlv_unlock "$_deq"
-    printf '%s-%s' "${2#%}" "$_des"
     return 0
   fi
   mux_dlv_unlock "$_deq"
   return 1
+}
+
+# mux_dlv_settle SOCK PANE SEQ -> record a DIRECT delivery's fate, under
+# the queue's lock like every other `.done` write. Best effort.
+mux_dlv_settle() {   # <sock> <pane> <seq>
+  _dsq=$(mux_dlv_qdir "$1" "$2")
+  mux_dlv_lock "$_dsq" || return 0
+  mux_dlv_done "$_dsq" "$3" delivered
+  mux_dlv_unlock "$_dsq"
+  return 0
 }
 
 # mux_dlv_oldest QDIR -> the oldest message's sequence number, or nothing.
@@ -241,17 +267,32 @@ mux_dlv_oldest() {   # <qdir>
   printf '%s' "$_dob"
 }
 
-# mux_dlv_mark SOCK PANE FROM -> leave the `.sent` sidecar beside the pane's
-# record: the epoch, then on line 2 the sender's address (or `-`). The next
-# turn start claims it (mux-agent-state-emit), which is how a state change
-# can say it was a mux send that started the turn. Line 1 holds ONE word so
-# no reader of the state directory can parse it as a record.
-mux_dlv_mark() {   # <sock> <pane> <from>
+# mux_dlv_mark SOCK PANE FROM SEQ -> leave the `.sent` sidecar beside the
+# pane's record: the epoch, then on line 2 the sender's address (or `-`), on
+# line 3 the message's sequence number. The next turn start claims it
+# (mux-agent-state-emit), which is how a state change can say it was a mux
+# send that started the turn, and which message's turn it is (`.turn`).
+# Line 1 holds ONE word so no reader of the state directory can parse it as
+# a record.
+mux_dlv_mark() {   # <sock> <pane> <from> <seq>
   _dmd=$(mux_agent_dir "$1")
   [ -d "$_dmd" ] || return 0
-  { printf '%s\n%s\n' "$(date +%s)" "${3:--}" >"$_dmd/${2#%}.sent.$$" \
+  { printf '%s\n%s\n%s\n' "$(date +%s)" "${3:--}" "${4:--}" \
+      >"$_dmd/${2#%}.sent.$$" \
     && mv -f "$_dmd/${2#%}.sent.$$" "$_dmd/${2#%}.sent"; } 2>/dev/null \
     || rm -f "$_dmd/${2#%}.sent.$$" 2>/dev/null || true
+  return 0
+}
+
+# mux_dlv_turn SOCK PANE SEQ -> write `.turn`: message SEQ belongs to the
+# pane's CURRENT turn. The turn start that claims a `.sent` mark writes it;
+# a send typed into a turn already running (`--now`) writes it directly.
+mux_dlv_turn() {   # <sock> <pane> <seq>
+  _dtd=$(mux_agent_dir "$1")
+  [ -d "$_dtd" ] || return 0
+  { printf '%s\n' "$3" >"$_dtd/${2#%}.turn.$$" \
+    && mv -f "$_dtd/${2#%}.turn.$$" "$_dtd/${2#%}.turn"; } 2>/dev/null \
+    || rm -f "$_dtd/${2#%}.turn.$$" 2>/dev/null || true
   return 0
 }
 

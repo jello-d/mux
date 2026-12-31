@@ -3680,14 +3680,14 @@ m hum-wait-idle-rc
 = prune-eats-the-sidecars
 f libexec/mux-agent-state-render
 t mux-strip
--     case $f in *.beat|*.hum|*.ask|*.why|*.sent) continue ;; esac
+-     case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn) continue ;; esac
 +     case $f in zzzz) continue ;; esac
 m live background work must draw
 
 = prune-orphans-the-sidecars
 f libexec/mux-agent-state-render
 t mux-strip
--     rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent"
+-     rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent" "$f.turn"
 +     rm -f "$f"
 m sidecar was left behind
 
@@ -5491,7 +5491,7 @@ m peers-class-from-mode
 = agent-send-from-signs-the-text
 f libexec/mux-agent
 t mux-agent
--     _stext="[from $_sfaddr via mux agent send] $_stext"
+-     _stext="[$_ssig via mux agent send] $_stext"
 +     :
 m from-text
 
@@ -7228,3 +7228,164 @@ t mux-agent
 -   [ -z "$_ap" ] || _out usage 2 "$_am"
 +   [ -z "$_ap" ] || :
 m addr-twice
+
+= send-id-not-numbered
+f libexec/mux-agent
+t mux-agent
+-     _sid=${_spane#%}-$_sseq
++     _sid=
+m send-id
+
+= signature-drops-the-id
+f libexec/mux-agent
+t mux-agent
+-     _ssig="from $_sfaddr${_sid:+ msg $_sid}${_sre:+ re $_sre}"
++     _ssig="from $_sfaddr${_sre:+ re $_sre}"
+m from-text
+
+= signature-drops-the-reply
+f libexec/mux-agent
+t mux-agent
+-     _ssig="from $_sfaddr${_sid:+ msg $_sid}${_sre:+ re $_sre}"
++     _ssig="from $_sfaddr${_sid:+ msg $_sid}"
+m reply-text
+
+= reply-without-from-accepted
+f libexec/mux-agent
+t mux-agent
+-   [ -z "$_sre" ] || [ "$_sfrom" -eq 1 ] || _out usage 2 "$_sru"
++   [ -z "$_sre" ] || [ "$_sfrom" -eq 1 ] || :
+m reply-unsigned
+
+= reply-bad-id-accepted
+f libexec/mux-agent
+t mux-agent
+-           [ -n "$_sre" ] || _out usage 2 "--reply wants an ID like 12-3"
++           [ -n "$_sre" ] || :
+m reply-bad-id
+
+= direct-send-has-no-fate
+f libexec/mux-agent
+t mux-agent
+-     mux_dlv_settle "${_rp:-global}" "$_spane" "$_sseq"
++     :
+m send-fate
+
+= now-send-names-no-turn
+f libexec/mux-agent
+t mux-agent
+-       || mux_dlv_turn "${_rp:-global}" "$_spane" "$_sseq"
++       || :
+m send-now-turn
+
+= flush-mark-loses-the-seq
+f libexec/mux-agent-flush
+t mux-agent-deliver
+-   mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq"
++   mux_dlv_mark "$_ns" "$_pane" "${_from:--}"
+m turn-claimed
+
+= turn-start-writes-no-turn
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+-       ''|*[!0-9]*) ;;   # no sequence number: an unnumbered mark
++       *) ;;
+m turn-claimed
+
+= stale-mark-names-a-turn
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+-     else _vfrom=- _vseq=
++     else _vfrom=-
+m turn-stale
+
+= reserve-never-counts
+f lib/mux-deliver_lib
+t mux-agent-deliver
+-   _drs=$((_drs + 1))
++   _drs=$((_drs + 0))
+m q-id
+
+= wait-id-ignores-the-turn
+f libexec/mux-agent
+t mux-agent
+-     if [ "${_wft%% *}" = delivered ] && [ "$_wtn" -ge "$_wq" ]; then
++     if [ "${_wft%% *}" = delivered ]; then
+m wid-not-started
+
+= wait-id-ignores-the-fate
+f libexec/mux-agent
+t mux-agent
+-     if [ "${_wft%% *}" = delivered ] && [ "$_wtn" -ge "$_wq" ]; then
++     if [ "$_wtn" -ge "$_wq" ]; then
+m wid-queued
+
+= wait-id-working-counts-as-ended
+f libexec/mux-agent
+t mux-agent
+-         idle|humming) _wdone=1 ;;
++         idle|humming|working) _wdone=1 ;;
+m wid-working
+
+= wait-id-any-block-ends-it
+f libexec/mux-agent
+t mux-agent
+-         blocked) [ "${_wep:-0}" -lt "$_wat" ] || _wdone=1 ;;
++         blocked) _wdone=1 ;;
+m wid-old-block
+
+= wait-id-no-block-ends-it
+f libexec/mux-agent
+t mux-agent
+-         blocked) [ "${_wep:-0}" -lt "$_wat" ] || _wdone=1 ;;
++         blocked) ;;
+m wid-blocked
+
+= wait-id-dropped-waits
+f libexec/mux-agent
+t mux-agent
+-       dropped*) _out refused 1 "message $_wid was dropped, so no turn ran" ;;
++       dropped*) ;;
+m wid-dropped
+
+= wait-id-unknown-waits
+f libexec/mux-agent
+t mux-agent
+-       '') _out no-such-name 3 "$_wm" ;;
++       '') ;;
+m wid-unknown
+
+= wait-id-any-session
+f libexec/mux-agent
+t mux-agent
+-   [ "$_wss" = "$_wsess" ] || _out no-such-name 3 "$_wm"
++   :
+m wid-other-session
+
+= wait-id-with-state-accepted
+f libexec/mux-agent
+t mux-agent
+-     [ -n "$_wsess" ] && [ -z "$_want" ] || _out usage 2 "$_wu"
++     :
+m wid-and-state
+
+= wait-id-bad-id-accepted
+f libexec/mux-agent
+t mux-agent
+-           [ -n "$_wid" ] || _out usage 2 "--id wants an ID like 12-3"
++           [ -n "$_wid" ] || :
+m wid-bad
+
+= prune-eats-the-turn
+f libexec/mux-agent-state-render
+t mux-strip
+-     case $f in *.beat|*.hum|*.ask|*.why|*.sent|*.turn) continue ;; esac
++     case $f in *.beat|*.hum|*.ask|*.why|*.sent) continue ;; esac
+m turn sidecar of a live pane
+
+= prune-orphans-the-turn
+f libexec/mux-agent-state-render
+t mux-strip
+-     rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent" "$f.turn"
++     rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent"
+m turn sidecar was left behind

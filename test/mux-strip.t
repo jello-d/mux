@@ -789,6 +789,7 @@ same background [$(_bg "$_hsty")], so the only thing separating 'done' from
 # while the path corroborates first time when driven directly.
 printf '%s\n' 1 >"$T/run/mux/agent-state/global/3.beat"
 printf '%s\n' 999999 >"$T/run/mux/agent-state/global/3.hum"
+printf '%s\n' 4 >"$T/run/mux/agent-state/global/3.turn"
 render charlie 400 >/dev/null
 [ -f "$T/run/mux/agent-state/global/3.beat" ] \
   || fail "a render DELETED the beat sidecar of a live pane. The strip draws
@@ -796,12 +797,15 @@ every status-interval, so the corroboration mark can never survive long
 enough for a second beat to find it."
 [ -f "$T/run/mux/agent-state/global/3.hum" ] \
   || fail "a render deleted the humming sidecar of a live pane"
+[ -f "$T/run/mux/agent-state/global/3.turn" ] \
+  || fail "a render deleted the turn sidecar of a live pane (wait --id)"
 
 # AND A DEAD PANE'S SIDECARS GO WITH ITS RECORD, or pruning leaves orphans
 # that nothing will ever collect. %9 is in no live pane list.
 st %9 idle charlie
 printf '%s\n' 1 >"$T/run/mux/agent-state/global/9.beat"
 printf '%s\n' 2 >"$T/run/mux/agent-state/global/9.hum"
+printf '%s\n' 3 >"$T/run/mux/agent-state/global/9.turn"
 render charlie 400 >/dev/null
 [ ! -e "$T/run/mux/agent-state/global/9" ] \
   || fail "precondition: the dead pane's record was not pruned, so the
@@ -810,6 +814,8 @@ sidecar assertion below proves nothing"
   || fail "the record was pruned and its sidecar was left behind"
 [ ! -e "$T/run/mux/agent-state/global/9.beat" ] \
   || fail "the record was pruned and its beat sidecar was left behind"
+[ ! -e "$T/run/mux/agent-state/global/9.turn" ] \
+  || fail "the record was pruned and its turn sidecar was left behind"
 
 # --- a chip's CLICK RANGE carries the session ID, never the name ---------
 # tmux keeps only the first 15 bytes of a range's user string (measured on

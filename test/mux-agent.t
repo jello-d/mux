@@ -703,6 +703,59 @@ eq wait-noargs-rc "$RC" 2
 run wait alpha idle -t x
 eq wait-badt-rc "$RC" 2
 
+# --- wait --id: THE TURN A MESSAGE STARTED ---------------------------------
+# A session-wide `wait idle` right after a send is satisfied by the idle
+# BEFORE the turn starts. `--id` asks for that message's turn: delivered (its
+# fate), named by `.turn` (or a later message), and no longer working. Built
+# by hand on a pane of its own, removed afterwards; -t 0 checks once.
+_wsd=$XDG_RUNTIME_DIR/mux/agent-state/global
+_wqd=$XDG_RUNTIME_DIR/mux/send-queue/global/40
+_wnow=$(date +%s)
+mkdir -p "$_wqd"
+printf '3\n' >"$_wqd/.seq"
+printf '1 delivered %s\n2 dropped %s\n' "$_wnow" "$_wnow" >"$_wqd/.done"
+printf '%s -\nqueued text' "$_wnow" >"$_wqd/3"
+agent_rec "$_wsd/40" idle %40 "$((_wnow - 50))" waiter
+run wait waiter --id 40-1 -t 0
+eq wid-not-started "$RC:$(jq 'd["status"]')" 1:timed-out
+printf '1\n' >"$_wsd/40.turn"
+agent_rec "$_wsd/40" working %40 "$_wnow" waiter
+run wait waiter --id 40-1 -t 0
+eq wid-working "$RC:$(jq 'd["status"]')" 1:timed-out
+agent_rec "$_wsd/40" idle %40 "$_wnow" waiter
+run wait waiter --id 40-1 -t 0
+eq wid-ended "$RC:$(jq 'd["status"]'):$(jq 'd["state"]')" 0:ok:idle
+eq wid-echo "$(jq 'd["id"]')" 40-1
+# A BLOCK BEFORE THE DELIVERY is the prompt the message answered, not one
+# its turn stopped at; a block since then is.
+agent_rec "$_wsd/40" blocked %40 "$((_wnow - 50))" waiter
+run wait waiter --id 40-1 -t 0
+eq wid-old-block "$RC:$(jq 'd["status"]')" 1:timed-out
+agent_rec "$_wsd/40" blocked %40 "$_wnow" waiter
+run wait waiter --id 40-1 -t 0
+eq wid-blocked "$RC:$(jq 'd["state"]')" 0:blocked
+# A LATER message's turn means this one's is over.
+printf '5\n' >"$_wsd/40.turn"
+agent_rec "$_wsd/40" idle %40 "$_wnow" waiter
+run wait waiter --id 40-1 -t 0
+eq wid-later "$RC" 0
+# Still queued, dropped, never issued, someone else's pane, malformed.
+run wait waiter --id 40-3 -t 0
+eq wid-queued "$RC:$(jq '"queued" in d["message"]')" 1:True
+run wait waiter --id 40-2 -t 0
+eq wid-dropped "$RC:$(jq 'd["status"]')" 1:refused
+run wait waiter --id 40-9 -t 0
+eq wid-unknown "$RC:$(jq 'd["status"]')" 3:no-such-name
+run wait alpha --id 40-1 -t 0
+eq wid-other-session "$RC:$(jq 'd["status"]')" 3:no-such-name
+run wait waiter idle --id 40-1
+eq wid-and-state "$RC" 2
+# Malformed: refused, never read as a plain `wait idle` that succeeds.
+run wait waiter idle --id 40 -t 0
+eq wid-bad "$RC" 2
+rm -f "$_wsd/40" "$_wsd/40.turn" "$_wqd/.seq" "$_wqd/.done" "$_wqd/3"
+rmdir "$_wqd"
+
 # --- send: the hook a higher layer needs ----------------------------------
 # mux already knows which pane is the agent's, which partition it is in, and
 # (the part only mux knows) whether it is BLOCKED. Without this verb an
@@ -726,7 +779,14 @@ eq send-ok "$(jq 'd["status"]')" ok
 eq send-pane "$(jq 'd["pane"]')" %2
 eq send-bytes "$(jq 'd["bytes"]')" 11
 eq send-delivery "$(jq 'd["delivery"]')" submitted
-eq send-no-id "$(jq 'd["id"]')" None
+# EVERY SUBMITTED SEND IS NUMBERED (contract 20), queued or not: pane 2's
+# first message.
+eq send-id "$(jq 'd["id"]')" 2-1
+# A DIRECT delivery has a fate too, and --now joined the running turn, so
+# `.turn` names it (no turn start is coming to claim it).
+run queue --id 2-1
+eq send-fate "$(jq 'd["state"]')" delivered
+eq send-now-turn "$(cat "$XDG_RUNTIME_DIR/mux/agent-state/global/2.turn")" 1
 
 # BRACKETED PASTE, so the TUI sees pasted text rather than a stream of
 # keystrokes. Anything multi-line would otherwise submit its first line alone
@@ -817,7 +877,19 @@ FROMID=$_fid TMUX_PANE=%9 run send bravo 'hi' --from --now
 unset FROMID TMUX_PANE
 eq from-rc "$RC" 0
 eq from-text "$(cat "$CAPLOG.buf")" \
-  '[from global::alpha @9 via mux agent send] hi'
+  "[from global::alpha @9 msg $(jq 'd["id"]') via mux agent send] hi"
+eq from-id-shape "$(jq 'd["id"]' | sed 's/^2-[0-9][0-9]*$/ok/')" ok
+# --reply THREADS IT: the answered message's id rides in the signature.
+: >"$CAPLOG.buf"
+FROMID=$_fid TMUX_PANE=%9 run send bravo 'yes' --from --now --reply 9-3
+unset FROMID TMUX_PANE
+eq reply-text "$(cat "$CAPLOG.buf")" \
+  "[from global::alpha @9 msg $(jq 'd["id"]') re 9-3 via mux agent send] yes"
+# Unsigned, there is nowhere to name it; and an id must look like one.
+run send bravo 'yes' --now --reply 9-3
+eq reply-unsigned "$RC:$(jq 'd["status"]')" 2:usage
+run send bravo 'yes' --from --now --reply 9
+eq reply-bad-id "$RC:$(jq 'd["status"]')" 2:usage
 # NO PANE, NO SIGNATURE: refused rather than sent unsigned.
 : >"$CAPLOG.buf"
 run send bravo 'hi' --from
@@ -846,7 +918,7 @@ _qf=$XDG_RUNTIME_DIR/mux/send-queue/global/2/${_qid#2-}
 [ -f "$_qf" ] || fail "no queue entry at $_qf"
 eq q-file-from "$(sed -n '1s/^[0-9]* //p' "$_qf")" 'global::alpha @9'
 eq q-file-text "$(sed 1d "$_qf")" \
-  '[from global::alpha @9 via mux agent send] later please'
+  "[from global::alpha @9 msg $_qid via mux agent send] later please"
 run queue bravo
 eq ql-rc "$RC" 0
 eq ql-has "$(jq '[q["id"] for q in d["queued"]].count("'"$_qid"'")')" 1

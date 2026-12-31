@@ -157,11 +157,18 @@ eq nostash-nothing "$(cat "$TX/submitted")" ''
 # --- the QUEUE: enqueue, then the turn's end delivers it ------------------
 # A pane mid-turn, a queued message, then the idle that ends the turn. The
 # flush runs through tmux run-shell, as it does live.
+# A message is NUMBERED before it is queued (mux_dlv_reserve), so a send can
+# sign the text with its own id: enq does both, and answers the id.
+enq() {   # <pane> <from> <text>
+  _es=$(mux_dlv_reserve global "$1") || return 1
+  mux_dlv_enqueue global "$1" "$_es" "$2" "$3" || return 1
+  printf '%s-%s' "${1#%}" "$_es"
+}
 REC=$XDG_RUNTIME_DIR/mux/agent-state/global/4
 agent_rec "$REC" working %4 100 sess
-_id=$(mux_dlv_enqueue global %4 'global::peer @2' 'queued one')
+_id=$(enq %4 'global::peer @2' 'queued one')
 eq q-id "$_id" 4-1
-_id2=$(mux_dlv_enqueue global %4 - 'queued two')
+_id2=$(enq %4 - 'queued two')
 eq q-id2 "$_id2" 4-2
 QD=$XDG_RUNTIME_DIR/mux/send-queue/global/4
 eq q-oldest "$(mux_dlv_oldest "$QD")" 1
@@ -221,6 +228,8 @@ TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
 eq why-line1 "$(sed -n 1p "$REC.why")" 'UserPromptSubmit send'
 eq why-from "$(sed -n 2p "$REC.why")" 'global::peer @2'
 [ ! -e "$REC.sent" ] || fail "the turn start did not claim the mark"
+# AND NAMES THE MESSAGE whose turn this is (mux agent wait --id reads it).
+eq turn-claimed "$(cat "$REC.turn" 2>/dev/null)" 1
 # A turn nobody sent says so.
 TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
   "$HERE/libexec/mux-agent-state-emit" idle --source Stop \
@@ -249,10 +258,17 @@ TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
   </dev/null >/dev/null 2>&1
 eq why-stale "$(sed -n 1p "$REC.why")" 'UserPromptSubmit -'
 eq why-stale-from "$(sed -n 2p "$REC.why")" '-'
+# A stale mark names no turn: `.turn` keeps the last real claim.
+printf '100\nglobal::old @1\n7\n' >"$REC.sent"
+agent_rec "$REC" idle %4 100 sess
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+  "$HERE/libexec/mux-agent-state-emit" working --source UserPromptSubmit \
+  </dev/null >/dev/null 2>&1
+eq turn-stale "$(cat "$REC.turn" 2>/dev/null)" 1
 
 # A HUMAN session holds the message: the gate is asked again at delivery.
 agent_rec "$REC" idle %4 100 sess
-_id=$(mux_dlv_enqueue global %4 - 'not now')
+_id=$(enq %4 - 'not now')
 : >"$TX/submitted"; setbox ''
 MODE=human "$HERE/libexec/mux-agent-flush" global %4
 eq human-held "$(cat "$TX/submitted")" ''

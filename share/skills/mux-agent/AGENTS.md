@@ -219,6 +219,17 @@ That distinction matters. `state: working` means be more patient.
 **`state: blocked` means a human is needed** - more waiting will not help, and
 answering it yourself is the thing you must not do.
 
+**To wait for the turn YOUR message started**, wait on its id:
+
+```sh
+mux agent wait api --id 12-3 -t 600
+```
+
+A plain `wait api idle` straight after a send can be satisfied by the idle
+BEFORE the turn begins. `--id` returns once that message's turn is over
+(`idle`, `humming`) or has stopped at a prompt (`blocked`); a message still
+queued keeps it waiting, and a dropped one is `refused`.
+
 ## Handing work to an agent
 
 ```sh
@@ -245,7 +256,10 @@ session does not let a charge through to a `blocked` worker.
 
 Sending to a `working` agent is fine, and is the normal way to give it its
 next instruction: mux HOLDS the text and types it in when the turn ends, one
-message per turn end. The answer is `"status":"queued"` (exit 0) with an `id`.
+message per turn end. The answer is `"status":"queued"` (exit 0).
+
+Every send answers an `id` (`12-3`), queued or typed in at once: keep it to
+wait on the turn it starts, ask its fate, or cancel it while queued.
 Leave it queued: a message landing mid-turn redirects work already under way.
 Only when it must change the turn now, pass `--now`.
 
@@ -273,10 +287,10 @@ mux agent queue --id 12-3
  "at":1798503511}
 ```
 
-`state` is `queued` (in flight counts), `delivered` (typed in at a turn end)
-or `dropped`; `at` is the epoch it settled, null while queued. An id mux has
-no fate for answers `no-such-name`: never issued, its pane gone, or settled
-long ago.
+`state` is `queued` (in flight counts), `delivered` (typed in, at once or
+at a turn end) or `dropped`; `at` is the epoch it settled, null while
+queued. An id mux has no fate for answers `no-such-name`: never issued, its
+pane gone, or settled long ago.
 
 ## Stopping a peer's turn
 
@@ -489,8 +503,14 @@ open a session, and must not try. Read it in `peers` before you send:
   mux agent send builder --from 'TM2 is done; your turn on the formula'
   ```
 
-  To reply to a signed message, send to the `PARTITION::SESSION` it names:
-  every verb taking a SESSION accepts that address.
+  The signature reads `[from PARTITION::SESSION @WINDOW msg ID via mux
+  agent send]`. To reply, send to the `PARTITION::SESSION` it names (every
+  verb taking a SESSION accepts that address) with `--reply ID`, which adds
+  `re ID` to your signature so the two are threaded:
+
+  ```sh
+  mux agent send global::builder --from --reply 4-7 'done, see the log'
+  ```
 
 - `control` is `human`, the peer is in another partition, or no session
   exists: do not send. Leave the request where the repo's notes say
@@ -580,8 +600,9 @@ statement of what the human wants, because that is exactly what it is.
 Hand work to a peer, wait for it, read the result:
 
 ```sh
-mux agent send builder 'add the retry test and run it'
-mux agent wait builder idle -t 600 || echo "still not done"
+id=$(mux agent send builder 'add the retry test and run it' \
+  | sed -n 's/.*"id":"\([0-9]*-[0-9]*\)".*/\1/p')
+mux agent wait builder --id "$id" -t 600 || echo "still not done"
 mux agent read builder -n 100
 ```
 

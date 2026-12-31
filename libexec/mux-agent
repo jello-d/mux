@@ -301,7 +301,7 @@ case $_verb in
   # DELIVERY reads agent definitions (their keys and input box), so these
   # verbs need the data resolver; bin/mux exports both roots, and a direct
   # run gets the defaults it would have computed.
-  send|interrupt|queue)
+  send|interrupt|queue|wait)
     : "${MUX_SHARE:=$_libexec/../share}"
     : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
     for _l in mux-data_lib mux-agentfile_lib mux-deliver_lib; do
@@ -374,6 +374,70 @@ if [ "$_verb" = read ]; then
   exit "$MUX_EC_OK"
 fi
 
+# _wait_id: `wait SESSION --id ID`, until THE TURN THAT MESSAGE STARTED is
+# over (idle, humming) or stopped at a prompt (blocked). A session-wide
+# `wait idle` straight after a send is satisfied by the idle BEFORE the
+# turn starts; this one asks for that turn by name. It is over when
+#   the message was delivered at T (its fate, as `queue --id` reads it),
+#   `.turn` names it or a later message (a later turn ran, so its ended),
+#   and the record is idle or humming, or blocked since T.
+# Several messages may share a turn: the latest one names it, and waiting
+# for an earlier one waits for that turn too.
+_wait_id() {
+  _wn=${_wid%-*} _wq=${_wid#*-}
+  _wqd=$(mux_dlv_qdir "${_rp:-global}" "$_wn")
+  _wrec=$_rd/$_wn
+  _wss= _wnow=
+  read -r _wnow _w2 _w3 _w4 _w5 _wss 2>/dev/null <"$_wrec" || true
+  _wm="message $_wid is not for a pane of $_wsess in ${_rp:-global}"
+  [ "$_wss" = "$_wsess" ] || _out no-such-name 3 "$_wm"
+  _t0=$(date +%s 2>/dev/null || echo 0)
+  while :; do
+    _wft=$(mux_dlv_fate "$_wqd" "$_wq")
+    _wm="mux knows no fate for message $_wid in partition ${_rp:-global}"
+    case $_wft in
+      '') _out no-such-name 3 "$_wm" ;;
+      dropped*) _out refused 1 "message $_wid was dropped, so no turn ran" ;;
+    esac
+    _wnow= _wep=
+    read -r _wnow _w2 _w3 _wep _w5 _wss 2>/dev/null <"$_wrec" || true
+    [ "$_wnow" != idle ] || ! mux_agent_humming "$_wrec" || _wnow=humming
+    _wtn=
+    read -r _wtn 2>/dev/null <"$_wrec.turn" || true
+    case $_wtn in ''|*[!0-9]*) _wtn=0 ;; esac
+    _wat=${_wft#delivered }
+    _now=$(date +%s 2>/dev/null || echo 0)
+    _el=$((_now - _t0))
+    [ "$_el" -ge 0 ] || _el=0
+    _wdone=0
+    if [ "${_wft%% *}" = delivered ] && [ "$_wtn" -ge "$_wq" ]; then
+      case $_wnow in
+        idle|humming) _wdone=1 ;;
+        blocked) [ "${_wep:-0}" -lt "$_wat" ] || _wdone=1 ;;
+      esac
+    fi
+    if [ "$_wdone" -eq 1 ]; then
+      printf '{"status":"ok","partition":%s,"session":%s,"id":%s,' \
+        "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_wsess")" \
+        "$(mux_json_str "$_wid")"
+      printf '"state":%s,"waited":%s}\n' \
+        "$(mux_json_str "$_wnow")" "$(mux_json_num "$_el")"
+      exit "$MUX_EC_OK"
+    fi
+    if [ "$_el" -ge "$_wt" ]; then break; fi
+    sleep 1
+  done
+  _wm="the turn of message $_wid has not ended after ${_el}s"
+  _wm="$_wm (it is ${_wft%% *}; $_wsess is ${_wnow:-unknown})"
+  printf '{"status":"timed-out","partition":%s,"session":%s,"id":%s,' \
+    "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_wsess")" \
+    "$(mux_json_str "$_wid")"
+  printf '"state":%s,"waited":%s,"message":%s}\n' \
+    "$(mux_json_str "${_wnow:-}")" "$(mux_json_num "$_el")" \
+    "$(mux_json_str "$_wm")"
+  exit "$MUX_EC_FAIL"   # the turn did not end in time
+}
+
 if [ "$_verb" = wait ]; then
   # --- wait ----------------------------------------------------------
   # Block until a session reaches a state. The verb that makes the other
@@ -386,6 +450,7 @@ if [ "$_verb" = wait ]; then
   _wpart=
   _wsess=
   _want=
+  _wid=
   while [ $# -gt 0 ]; do
     case $1 in
       -t) shift
@@ -398,6 +463,14 @@ if [ "$_verb" = wait ]; then
           _wpart=${1:-}
           [ -n "$_wpart" ] || _out usage 2 "--partition needs a name"
           shift ;;
+      --id) shift
+          _wid=${1:-}
+          case $_wid in
+            [0-9]*-[0-9]*) case $_wid in *[!0-9-]*|*-*-*) _wid= ;; esac ;;
+            *) _wid= ;;
+          esac
+          [ -n "$_wid" ] || _out usage 2 "--id wants an ID like 12-3"
+          shift ;;
       --) shift; break ;;
       -*) _out usage 2 "unknown option: $1" ;;
       *)  if [ -z "$_wsess" ]; then _wsess=$1
@@ -408,6 +481,12 @@ if [ "$_verb" = wait ]; then
     esac
   done
   _addr _wsess _wpart
+  if [ -n "$_wid" ]; then
+    _wu="usage: mux agent wait SESSION --id ID [-t N] (no STATE: the turn's)"
+    [ -n "$_wsess" ] && [ -z "$_want" ] || _out usage 2 "$_wu"
+    _resolve "$_wsess" "$_wpart"
+    _wait_id
+  fi
   [ -n "$_wsess" ] && [ -n "$_want" ] \
     || _out usage 2 "usage: mux agent wait SESSION STATE [-t N]"
   case $_want in
@@ -597,7 +676,7 @@ if [ "$_verb" = send ] || [ "$_verb" = interrupt ]; then
   # `interrupt` SHARES THIS BLOCK, options and gates alike, because it acts on
   # the same pane under the same rules: what differs is only what it presses.
   _spart= _sack_prompt=0 _sack_blind=0 _senter=1 _snow=0
-  _ssess= _stext= _shave_text=0 _ssel= _sfrom=0
+  _ssess= _stext= _shave_text=0 _ssel= _sfrom=0 _sre=
   while [ $# -gt 0 ]; do
     case $1 in
       --partition) shift
@@ -621,6 +700,16 @@ if [ "$_verb" = send ] || [ "$_verb" = interrupt ]; then
       # from an argument, so a sender cannot claim to be somebody else
       # through this flag.
       --from)          _sfrom=1; shift ;;
+      # --reply ID: the message this one answers, named in the signature
+      # (`re ID`) so the two can be threaded. Needs --from to sign it.
+      --reply) shift
+          _sre=${1:-}
+          case $_sre in
+            [0-9]*-[0-9]*) case $_sre in *[!0-9-]*|*-*-*) _sre= ;; esac ;;
+            *) _sre= ;;
+          esac
+          [ -n "$_sre" ] || _out usage 2 "--reply wants an ID like 12-3"
+          shift ;;
       --) shift; break ;;
       -)  # stdin, so a long charge is not an argv-length problem
           [ "$_shave_text" -eq 0 ] || _out usage 2 "send takes one TEXT"
@@ -638,9 +727,11 @@ if [ "$_verb" = send ] || [ "$_verb" = interrupt ]; then
     [ -n "$_ssess" ] && [ "$_shave_text" -eq 0 ] \
       || _out usage 2 "usage: mux agent interrupt SESSION [--window NAME|@ID]"
     [ "$((_sack_prompt + _sack_blind + _sfrom + _snow))" -eq 0 ] \
-      && [ "$_senter" -eq 1 ] \
+      && [ "$_senter" -eq 1 ] && [ -z "$_sre" ] \
       || _out usage 2 "interrupt takes only --window and --partition"
   fi
+  _sru="--reply names the answered message in a signature: --from"
+  [ -z "$_sre" ] || [ "$_sfrom" -eq 1 ] || _out usage 2 "$_sru"
   [ -n "$_ssess" ] && [ "$_shave_text" -eq 1 ] || [ "$_verb" = interrupt ] \
     || _out usage 2 \
     "usage: mux agent send SESSION TEXT|- [--window NAME|@ID]"
@@ -797,12 +888,12 @@ be interrupted" ;;
   #   --no-enter      pasted only, never submitted, never set aside (the
   #                   agent puts a draft back on SUBMIT, which is not coming)
   _send_deliver() {
-    _sdel=submitted _sid= _sstashed=0
+    _sdel=submitted _sstashed=0
     _sagent=$(mux_dlv_agent "${_rp:-global}" "$_spane")
     if [ "$_senter" -eq 0 ]; then
       mux_dlv_paste "${_rp:-global}" "$_spane" "$_stext" \
         || _out refused 1 "could not paste into $_spane"
-      _sdel=pasted
+      _sdel=pasted _sid=
       return 0
     fi
     case $_sstate in
@@ -813,13 +904,18 @@ be interrupted" ;;
         mux_dlv_paste "${_rp:-global}" "$_spane" "$_stext" \
           || _out refused 1 "could not paste into $_spane"
         _tx send-keys -t "$_spane" Enter 2>/dev/null || true
-        mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr"
+        mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr" "$_sseq"
+        mux_dlv_settle "${_rp:-global}" "$_spane" "$_sseq"
         return 0 ;;
     esac
     mux_dlv_send "${_rp:-global}" "$_spane" "$_sagent" "$_stext" \
       || _out refused 1 "$_ssess: $MUX_DLV_WHY"
     _sstashed=$MUX_DLV_STASHED
-    mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr"
+    mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr" "$_sseq"
+    mux_dlv_settle "${_rp:-global}" "$_spane" "$_sseq"
+    # --now JOINED THE TURN ALREADY RUNNING, which no turn start will claim.
+    [ "$_sstate" != working ] \
+      || mux_dlv_turn "${_rp:-global}" "$_spane" "$_sseq"
   }
 
   # _send_queue: hold the text for the turn's end. THE TURN MAY END WHILE
@@ -827,8 +923,8 @@ be interrupted" ;;
   # and then no idle is coming to send it: so the record is read again, and
   # an idle one is flushed from here.
   _send_queue() {
-    _sid=$(mux_dlv_enqueue "${_rp:-global}" "$_spane" "$_sfaddr" \
-      "$_stext") || _out refused 1 "could not queue the text for $_spane"
+    mux_dlv_enqueue "${_rp:-global}" "$_spane" "$_sseq" "$_sfaddr" \
+      "$_stext" || _out refused 1 "could not queue the text for $_spane"
     _sdel=queued
     _sqst=
     read -r _sqst _sqrest 2>/dev/null <"$_rd/${_spane#%}" || true
@@ -963,6 +1059,14 @@ be interrupted" ;;
   # --from, SIGNED BY MUX: the sender's partition, session and window id,
   # read from its own pane (_caller). A sender with no pane cannot be named,
   # and is refused rather than sending unsigned text it asked to sign.
+  # THE ID FIRST, so the signature can carry it: every submitted send has
+  # one (`N-SEQ`), queued or not; `--no-enter` submits nothing and has none.
+  _sseq= _sid=
+  if [ "$_senter" -eq 1 ]; then
+    _sseq=$(mux_dlv_reserve "${_rp:-global}" "$_spane") \
+      || _out refused 1 "could not number the message for $_spane"
+    _sid=${_spane#%}-$_sseq
+  fi
   _sfaddr=-
   if [ "$_sfrom" -eq 1 ]; then
     [ -n "${TMUX_PANE:-}" ] \
@@ -970,7 +1074,8 @@ be interrupted" ;;
     _sfaddr=$(_caller)
     [ -n "$_sfaddr" ] \
       || _out refused 1 "--from: $TMUX_PANE is not a pane on this server"
-    _stext="[from $_sfaddr via mux agent send] $_stext"
+    _ssig="from $_sfaddr${_sid:+ msg $_sid}${_sre:+ re $_sre}"
+    _stext="[$_ssig via mux agent send] $_stext"
   fi
 
   _send_deliver

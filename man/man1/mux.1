@@ -2877,12 +2877,18 @@ and
 .B working
 are ordinary.
 .IP
+EVERY SUBMITTED MESSAGE HAS AN
+.BR id ,
+.IB PANE \- SEQ
+(the pane's number, then a count), queued or typed in at once; only
+.B \-\-no\-enter
+answers null, since it submits nothing.
+.IP
 A WORKING AGENT'S MESSAGE IS QUEUED, not typed in: a message landing
 mid\-turn redirects work already under way. The answer is status
 .B queued
-(exit 0) with an
-.BR id ,
-and the pane's next turn END delivers the oldest one, a message per turn.
+(exit 0), and the pane's next turn END delivers the oldest one, a message
+per turn.
 The gates are asked again at delivery, so a session switched to
 .B human
 in the meantime holds it.
@@ -2894,7 +2900,7 @@ lists what is waiting (id, session, window, sender, bytes, age), and
 cancels one, so an instruction overtaken by events need not arrive after
 them.
 .B mux agent queue \-\-id " " \fIID\fR
-says what became of one:
+says what became of any message, queued or not:
 .B state
 is
 .BR queued ,
@@ -2963,11 +2969,37 @@ No policy grants it.
 .IP
 .B \-\-from
 SIGNS the text: mux prefixes
-.I "[from PARTITION::SESSION @WINDOW via mux agent send]"
+.I "[from PARTITION::SESSION @WINDOW msg ID via mux agent send]"
 derived from the caller's own
 .BR $TMUX_PANE ,
 never from an argument, so a sender cannot claim another's name through it.
 With no pane to name it refuses rather than sending unsigned.
+.B \-\-reply " " \fIID\fR
+(with
+.BR \-\-from )
+adds
+.BI re " ID"
+after the message's own id, naming the message this one answers, so a
+conversation can be threaded. A reply goes to the
+.I PARTITION::SESSION
+the signature names.
+.IP
+.B mux agent wait " " \fISESSION\fR " \-\-id " \fIID\fR
+waits for THE TURN THAT MESSAGE STARTED, where a plain
+.B "wait idle"
+straight after a send is satisfied by the idle BEFORE the turn begins. It
+returns when that turn is over
+.RB ( idle " or " humming )
+or has stopped at a prompt since the delivery
+.RB ( blocked ),
+with the state reached. A message still queued keeps it waiting (the
+timeout says so), a dropped one is refused, and an id mux has no fate for,
+or one for another session's pane, is
+.BR no\-such\-name .
+Several messages may share a turn: the latest one names it, and waiting for
+an earlier one waits for that turn too. A
+.B \-\-now
+message joins the turn already running, and that turn's end ends its wait.
 .IP
 AND IT NEVER TYPES ACROSS A PARTITION, which is the one refusal with no
 override of any kind. A partition can be a boundary enforced by the kernel
@@ -3126,7 +3158,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 19" ,
+.BR "agent contract 20" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP
