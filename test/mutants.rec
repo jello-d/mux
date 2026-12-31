@@ -5745,8 +5745,8 @@ m the idle started no flush
 = emit-claims-a-stale-send
 f libexec/mux-agent-state-emit
 t mux-agent-deliver
--     if [ "$(($(date +%s) - _vt))" -le 15 ]; then _via=send
-+     if [ "$(($(date +%s) - _vt))" -ge 0 ]; then _via=send
+-     if [ "$(($(date +%s) - _vt))" -le 15 ]; then _via=send _vclaim=1
++     if [ "$(($(date +%s) - _vt))" -ge 0 ]; then _via=send _vclaim=1
 m why-stale
 
 = emit-claims-on-a-turn-end
@@ -7389,3 +7389,31 @@ t mux-strip
 -     rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent" "$f.turn"
 +     rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent"
 m turn sidecar was left behind
+
+= turn-end-drops-the-cause
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+-         _via=${_vv:--} _vfrom=${_vf:--} _vid=${_vi:--}
++         :
+m why-end-carried
+
+= turn-claim-loses-to-the-carry
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+-       if [ -z "$_vclaim" ] && [ -f "$file.why" ]; then
++       if [ -f "$file.why" ]; then
+m why-claim-wins
+
+= turn-start-names-no-message
+f libexec/mux-agent-state-emit
+t mux-agent-deliver
+-       *) _vid=${TMUX_PANE#%}-$_vseq
++       *) _vid=-
+m why-id
+
+= announce-drops-the-id
+f lib/mux-agent-announce_lib
+t mux-announce
+-       "$(_ann_opt "$_avia")" "$(_ann_opt "$_afrom")" "$(_ann_opt "$_aid")"
++       "$(_ann_opt "$_avia")" "$(_ann_opt "$_afrom")" null
+m the cause was not carried

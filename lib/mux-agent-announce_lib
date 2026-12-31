@@ -103,17 +103,18 @@ EOF
     case $_ast in blocked) _akind=blocked ;; *) _akind=finished ;; esac
     # THE CAUSE, from the pane's `.why` (mux-agent-state-emit): the event
     # that made this transition, and who started the turn when a mux send
-    # did. The gate above found the pane; no pane, no cause (null).
-    _aev= _avia= _afrom=
+    # did, with that message's id (the one `send` answered). The gate above
+    # found the pane; no pane, no cause (null).
+    _aev= _avia= _afrom= _aid=
     if [ -n "${_gpane:-}" ] && [ -f "$_gd/${_gpane#%}.why" ]; then
-      { read -r _aev _avia; read -r _afrom; } 2>/dev/null \
+      { read -r _aev _avia; read -r _afrom; read -r _aid; } 2>/dev/null \
         <"$_gd/${_gpane#%}.why" || true
     fi
     printf '{"status":"ok","announce":{"partition":%s,"session":%s,' \
       "$(mux_json_str "$_ap")" "$(mux_json_str "$_asn")"
-    printf '"kind":%s,"event":%s,"via":%s,"from":%s}}\n' \
+    printf '"kind":%s,"event":%s,"via":%s,"from":%s,"id":%s}}\n' \
       "$(mux_json_str "$_akind")" "$(_ann_opt "$_aev")" \
-      "$(_ann_opt "$_avia")" "$(_ann_opt "$_afrom")"
+      "$(_ann_opt "$_avia")" "$(_ann_opt "$_afrom")" "$(_ann_opt "$_aid")"
   done
 }
 

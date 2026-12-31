@@ -183,12 +183,14 @@ _spart=
 # made the transition and whether a mux send started the turn. Absent, every
 # field is null rather than missing, so a reader need not tell the two apart.
 _o=$(ann 'global working api' 'global idle api')
-case $_o in *'"event":null,"via":null,"from":null'*) ;;
+case $_o in *'"event":null,"via":null,"from":null,"id":null'*) ;;
 *) fail "no .why should answer null causes: [$_o]" ;; esac
-printf 'Stop send\nglobal::peer @2\n' \
+# Line 3 is the id of the message that started the turn (`send` answered it).
+printf 'Stop send\nglobal::peer @2\n1-4\n' \
   >"$XDG_RUNTIME_DIR/mux/agent-state/global/1.why"
 _o=$(ann 'global working api' 'global idle api')
-case $_o in *'"event":"Stop","via":"send","from":"global::peer @2"'*) ;;
+_w='"event":"Stop","via":"send","from":"global::peer @2","id":"1-4"'
+case $_o in *"$_w"*) ;;
 *) fail "the cause was not carried from .why: [$_o]" ;; esac
 rm -f "$XDG_RUNTIME_DIR/mux/agent-state/global/1.why"
 

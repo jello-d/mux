@@ -230,11 +230,36 @@ eq why-from "$(sed -n 2p "$REC.why")" 'global::peer @2'
 [ ! -e "$REC.sent" ] || fail "the turn start did not claim the mark"
 # AND NAMES THE MESSAGE whose turn this is (mux agent wait --id reads it).
 eq turn-claimed "$(cat "$REC.turn" 2>/dev/null)" 1
-# A turn nobody sent says so.
+eq why-id "$(sed -n 3p "$REC.why")" 4-1
+# THE TURN KEEPS ITS CAUSE TO ITS END: the announcement that matters reads
+# `.why` at the transition OUT of working, so only the event is new there.
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+  "$HERE/libexec/mux-agent-state-emit" idle --source Stop \
+  </dev/null >/dev/null 2>&1
+eq why-end-carried "$(sed -n 1p "$REC.why")" 'Stop send'
+eq why-end-from "$(sed -n 2p "$REC.why")" 'global::peer @2'
+eq why-end-id "$(sed -n 3p "$REC.why")" 4-1
+# A turn nobody sent says so: a new turn starts with no cause. (The idle
+# above flushed message 2 and left its mark: that is a sent turn.)
+rm -f "$QD/2" "$REC.sent"; : >"$TX/runshell"
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+  "$HERE/libexec/mux-agent-state-emit" working --source UserPromptSubmit \
+  </dev/null >/dev/null 2>&1
 TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
   "$HERE/libexec/mux-agent-state-emit" idle --source Stop \
   </dev/null >/dev/null 2>&1
 eq why-idle "$(sed -n 1p "$REC.why")" 'Stop -'
+eq why-idle-id "$(sed -n 3p "$REC.why")" -
+# A SEND CLAIMED INSIDE A TURN (pasted into a prompt, the turn resumes)
+# names itself, not the cause carried from before.
+agent_rec "$REC" blocked %4 100 sess
+printf 'PermissionRequest send\nglobal::old @1\n4-2\n' >"$REC.why"
+printf '%s\nglobal::new @3\n9\n' "$(date +%s)" >"$REC.sent"
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+  "$HERE/libexec/mux-agent-state-emit" working --source UserPromptSubmit \
+  </dev/null >/dev/null 2>&1
+eq why-claim-wins "$(sed -n 2p "$REC.why"):$(sed -n 3p "$REC.why")" \
+  'global::new @3:4-9'
 
 # A mark is claimed by a turn START only: an idle does not consume it. The
 # queue is emptied first, or this idle's flush would leave a fresh mark.
@@ -242,6 +267,7 @@ rm -f "$QD/2"
 : >"$TX/runshell"
 printf '%s\nglobal::peer @2\n' "$(date +%s)" >"$REC.sent"
 agent_rec "$REC" blocked %4 100 sess
+printf 'PermissionRequest -\n-\n-\n' >"$REC.why"   # a turn nobody sent
 TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
   "$HERE/libexec/mux-agent-state-emit" idle --source Stop \
   </dev/null >/dev/null 2>&1
@@ -261,10 +287,11 @@ eq why-stale-from "$(sed -n 2p "$REC.why")" '-'
 # A stale mark names no turn: `.turn` keeps the last real claim.
 printf '100\nglobal::old @1\n7\n' >"$REC.sent"
 agent_rec "$REC" idle %4 100 sess
+_tb=$(cat "$REC.turn" 2>/dev/null)
 TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
   "$HERE/libexec/mux-agent-state-emit" working --source UserPromptSubmit \
   </dev/null >/dev/null 2>&1
-eq turn-stale "$(cat "$REC.turn" 2>/dev/null)" 1
+eq turn-stale "$(cat "$REC.turn" 2>/dev/null)" "$_tb"
 
 # A HUMAN session holds the message: the gate is asked again at delivery.
 agent_rec "$REC" idle %4 100 sess

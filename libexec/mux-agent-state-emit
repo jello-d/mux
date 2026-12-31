@@ -355,32 +355,50 @@ notif=-
 #
 # THE CAUSE goes beside the record as `.why`, on a real transition only: line
 # 1 is "EVENT VIA" (the --source, or `-`; then `send` when a mux send started
-# this turn, else `-`), line 2 the sender's address or `-`. A send leaves a
-# `.sent` mark (mux_dlv_mark) and the next turn START claims it if it is at
-# most 15s old; anything older was not this turn's. Line 1 holds two words so
-# no reader of this directory can mistake the sidecar for a record.
+# this turn, else `-`), line 2 the sender's address or `-`, line 3 the
+# message id (`PANE-SEQ`) or `-`. A send leaves a `.sent` mark
+# (mux_dlv_mark) and the next turn START claims it if it is at most 15s old;
+# anything older was not this turn's. Line 1 holds two words so no reader of
+# this directory can mistake the sidecar for a record.
+#
+# A TURN KEEPS ITS CAUSE TO ITS END. The announcement that matters is the
+# one OUT of working (finished, blocked), and it reads `.why` then: so a
+# transition out of a turn (from working or blocked, claiming nothing)
+# carries via, sender and id forward and only the event is new. Rewriting
+# them as `-` there made every live announcement say the turn had no cause.
 if [ "$state" != "${_pstate:-}" ]; then
-  _via=- _vfrom=-
+  _via=- _vfrom=- _vid=- _vclaim=
   if [ "$state" = working ] && [ -f "$file.sent" ]; then
     _vt= _vseq=
     { read -r _vt; read -r _vfrom; read -r _vseq; } 2>/dev/null \
       <"$file.sent" || true
     case ${_vt:-} in ''|*[!0-9]*) _vt=0 ;; esac
-    if [ "$(($(date +%s) - _vt))" -le 15 ]; then _via=send
+    if [ "$(($(date +%s) - _vt))" -le 15 ]; then _via=send _vclaim=1
     else _vfrom=- _vseq=
     fi
     # WHICH MESSAGE'S TURN THIS IS, for `mux agent wait --id`: `.turn`,
     # one word, kept until a later send's turn replaces it.
     case ${_vseq:-} in
       ''|*[!0-9]*) ;;   # no sequence number: an unnumbered mark
-      *) { printf '%s\n' "$_vseq" >"$file.turn.$$" \
+      *) _vid=${TMUX_PANE#%}-$_vseq
+         { printf '%s\n' "$_vseq" >"$file.turn.$$" \
              && mv -f "$file.turn.$$" "$file.turn"; } 2>/dev/null \
            || rm -f "$file.turn.$$" 2>/dev/null || true ;;
     esac
     rm -f "$file.sent" 2>/dev/null || true
   fi
-  { printf '%s %s\n%s\n' "${_src:--}" "$_via" "${_vfrom:--}" \
-      >"$file.why.$$" && mv -f "$file.why.$$" "$file.why"; } 2>/dev/null \
+  case ${_pstate:-} in
+    working|blocked)
+      if [ -z "$_vclaim" ] && [ -f "$file.why" ]; then
+        _vx= _vv= _vf= _vi=
+        { read -r _vx _vv; read -r _vf; read -r _vi; } 2>/dev/null \
+          <"$file.why" || true
+        _via=${_vv:--} _vfrom=${_vf:--} _vid=${_vi:--}
+      fi ;;
+  esac
+  { printf '%s %s\n%s\n%s\n' "${_src:--}" "$_via" "${_vfrom:--}" \
+      "${_vid:--}" >"$file.why.$$" \
+    && mv -f "$file.why.$$" "$file.why"; } 2>/dev/null \
     || rm -f "$file.why.$$" 2>/dev/null || true
   _vby=
   if [ "$_via" = send ]; then

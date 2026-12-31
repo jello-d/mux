@@ -2953,9 +2953,15 @@ announcement:
 (the hook event that made the transition),
 .B via
 .RB ( send
-when a mux send started the turn, claimed within 15 seconds of it) and
+when a mux send started the turn, claimed within 15 seconds of it),
 .B from
-(the sender's address), each null when unknown.
+(the sender's address) and
+.B id
+(that message's id, as
+.B send
+answered it), each null when unknown. They describe the TURN, so the
+announcement of its end names the message that started it: a stream
+consumer learns which message's work just finished without asking.
 .IP
 A HUMAN PANE TAKES NOTHING FROM AN AGENT, in any state, with reason
 .BR human :
@@ -3158,7 +3164,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 20" ,
+.BR "agent contract 21" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP
