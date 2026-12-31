@@ -119,8 +119,17 @@ case "$*" in
 *capture-pane*)
   printf 'CAPTURED %s\n' "$*" >>"$CAPLOG"
   printf 'line one\nhe said "hi" \\ there\n'
-  # BUSYSCREEN: the agent's declared busy marker, so a turn reads running.
-  [ -z "${BUSYSCREEN:-}" ] || printf '  esc to interrupt\n' ;;
+  # BUSYSCREEN: the agent's declared busy marker, so a turn reads running;
+  # BUSYONCE, a file: the marker on the first capture only (it is removed).
+  [ -z "${BUSYSCREEN:-}" ] || printf '  esc to interrupt\n'
+  if [ -n "${BUSYONCE:-}" ] && [ -e "$BUSYONCE" ]; then
+    rm -f "$BUSYONCE"; printf '  esc to interrupt\n'
+  fi
+  # BOXSCREEN: the agent's input box, empty or holding that draft.
+  if [ -n "${BOXSCREEN+x}" ]; then
+    printf '\342\224\200\342\224\200\n\342\235\257 %s\n' "$BOXSCREEN"
+    printf '\342\224\200\342\224\200\n'
+  fi ;;
 *display-message*'#{socket_path}'*) printf '/tmp/fake/%s\n' "$_sock" ;;
 # `queue` names each queued pane's session and window, server-wide.
 *list-panes*-a*'#{pane_id}'?'#{session_name}'?'#{window_name}')
@@ -769,8 +778,14 @@ _WAP=$!
 t_trap "kill $_WAP 2>/dev/null || :"
 agent_rec "$_wsd/40" working %40 "$((_wnow - 60))" waiter
 printf '%s ? %s\n' "$((_wnow - 4))" "$((_wnow - 60))" >"$_wsd/40.stale"
-MUX_HUM_PROC=$T/noproc PANEPID=$$ EMITSESS=waiter run wait waiter idle -t 3
-unset MUX_HUM_PROC PANEPID EMITSESS
+# A DRAFT IN THE BOX hides the marker mid-turn (measured on Claude Code), so
+# an absent marker over one proves nothing: left working.
+BOXSCREEN=draft MUX_HUM_PROC=$T/noproc PANEPID=$$ EMITSESS=waiter \
+  run wait waiter idle -t 3; unset BOXSCREEN MUX_HUM_PROC PANEPID EMITSESS
+eq wait-unstale-draft "$RC:$(jq 'd["state"]')" 1:working
+printf '%s ? %s\n' "$((_wnow - 4))" "$((_wnow - 60))" >"$_wsd/40.stale"
+BOXSCREEN= MUX_HUM_PROC=$T/noproc PANEPID=$$ EMITSESS=waiter \
+  run wait waiter idle -t 3; unset BOXSCREEN MUX_HUM_PROC PANEPID EMITSESS
 kill "$_WAP" 2>/dev/null || true
 eq wait-unstale "$RC:$(jq 'd["state"]')" 0:idle
 eq wait-unstale-cause "$(sed -n 1p "$_wsd/40.why")" 'Stale -'
@@ -781,8 +796,9 @@ t_trap "kill $_WAP 2>/dev/null || :"
 printf '1\n' >"$_wsd/40.turn"
 agent_rec "$_wsd/40" working %40 "$((_wnow - 60))" waiter
 printf '%s ? %s\n' "$((_wnow - 4))" "$((_wnow - 60))" >"$_wsd/40.stale"
-MUX_HUM_PROC=$T/noproc PANEPID=$$ EMITSESS=waiter run wait waiter --id 40-1 \
-  -t 3; unset MUX_HUM_PROC PANEPID EMITSESS
+BOXSCREEN= MUX_HUM_PROC=$T/noproc PANEPID=$$ EMITSESS=waiter \
+  run wait waiter --id 40-1 -t 3
+unset BOXSCREEN MUX_HUM_PROC PANEPID EMITSESS
 kill "$_WAP" 2>/dev/null || true
 t_trap :
 eq wid-unstale "$RC:$(jq 'd["state"]')" 0:idle
@@ -1034,7 +1050,16 @@ t_trap "chmod 0755 '$T/etc' 2>/dev/null || true; kill $_IAP 2>/dev/null || :"
 BUSYSCREEN=1 PANEPID=$$ run interrupt bravo; unset BUSYSCREEN PANEPID
 eq int-still-running "$(jq 'd["ended"]')" False
 eq int-left-working "$(cut -d' ' -f1 "$_IREC")" working
+# NOT SHOWN BEFORE THE KEY (a draft hides it): its absence after proves
+# nothing, so the record stays.
 PANEPID=$$ run interrupt bravo; unset PANEPID
+eq int-hidden-before "$(jq 'd["ended"]')" False
+eq int-hidden-left "$(cut -d' ' -f1 "$_IREC")" working
+# Shown, then gone, with the interrupted prompt put back in the box (as
+# Claude Code does): ended.
+: >"$T/busyonce"
+BUSYONCE=$T/busyonce BOXSCREEN='the prompt' PANEPID=$$ run interrupt bravo
+unset BUSYONCE BOXSCREEN PANEPID
 kill "$_IAP" 2>/dev/null || true
 t_trap 'chmod 0755 "$T/etc" 2>/dev/null || true'
 eq int-ended "$(jq 'd["ended"]')" True

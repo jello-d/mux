@@ -306,7 +306,8 @@ problem.
 
 The answer's `ended` says whether the turn was seen to stop (within about
 three seconds). `true`: the pane is `idle` now and its next queued message
-goes in. `false`: it may still be running; `mux agent wait` it.
+goes in. `false`: it may still be running (or a draft in its box hid the
+evidence); `mux agent wait` it.
 
 ## Opening a window for a worker
 

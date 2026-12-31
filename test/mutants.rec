@@ -5786,15 +5786,15 @@ m stale-no-agent-mark
 f lib/mux-agent-stale_lib
 t mux-agent-stale
 # The marker on screen would read as no turn.
--   case $_apc in *"$_apb"*) return 1 ;; esac
-+   :
+-   case $_apc in *"$_apb"*) printf shown ;; *) printf absent ;; esac
++   printf absent
 m stale-shown-mark
 
 = at-prompt-captures-undeclared
 f lib/mux-agent-stale_lib
 t mux-agent-stale
 # An agent with no marker is captured for nothing.
--   [ -n "$_apb" ] || return 1
+-   [ -n "$_apb" ] || { printf unknown; return 0; }
 +   :
 m at-prompt-undeclared-no-capture
 
@@ -5802,9 +5802,9 @@ m at-prompt-undeclared-no-capture
 f lib/mux-agent-stale_lib
 t mux-agent-stale
 # An empty capture would read as no turn.
--   [ -n "$_apc" ] || return 1
+-   [ -n "$_apc" ] || { printf unknown; return 0; }
 +   :
-m at-prompt-empty
+m marker-empty-capture
 
 = emit-cas-ignored
 f libexec/mux-agent-state-emit
@@ -5826,7 +5826,7 @@ m cas-not-working
 f libexec/mux-agent
 t mux-agent
 # An interrupt never seen to take says so.
--     _iend "$_iagent" "$_iep" && _iended=true
+-     [ "$_ibefore" != shown ] || { _iend "$_iagent" "$_iep" && _iended=true; }
 +     _iended=true
 m int-not-seen
 
@@ -5834,8 +5834,8 @@ m int-not-seen
 f libexec/mux-agent
 t mux-agent
 # Ended while the busy marker still shows.
--       if mux_agent_at_prompt "${_rp:-global}" "$_spane" "$1"; then
-+       if true; then
+-       if [ "$(mux_agent_marker "${_rp:-global}" "$_spane" "$1")" = absent ]
++       if true
 m int-still-running
 
 = interrupt-never-ends-the-turn
@@ -7696,3 +7696,99 @@ t mux-agent-exited
 -     _okv=on
 +     _okv=off
 m exited-rc
+
+= at-prompt-ignores-a-draft
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# A draft hides the marker mid-turn; its absence would end a running turn.
+-   [ "$(mux_dlv_box "$1" "$2" "$3")" = empty ]
++   :
+m stale-draft-mark
+
+= wait-unstales-over-a-draft
+f lib/mux-agent-stale_lib
+t mux-agent
+# wait would end a running turn whose box holds a draft.
+-   [ "$(mux_dlv_box "$1" "$2" "$3")" = empty ]
++   :
+m wait-unstale-draft
+
+= render-unstales-over-a-draft
+f lib/mux-agent-stale_lib
+t mux-strip
+# The bar's timer would end a running turn whose box holds a draft.
+-   [ "$(mux_dlv_box "$1" "$2" "$3")" = empty ]
++   :
+m B: a turn with a draft in its box was ended
+
+= at-prompt-needs-a-box-always
+f lib/mux-agent-stale_lib
+t mux-agent-stale
+# An agent with no box to read would never be seen at its prompt.
+-   [ -n "$(mux_agent_def "$3" input)" ] || return 0
++   [ -n "$(mux_agent_def "$3" input)" ] || return 1
+m at-prompt-no-input-box
+
+= interrupt-trusts-a-hidden-marker
+f libexec/mux-agent
+t mux-agent
+# A marker hidden before the key proves nothing by its absence after.
+-     [ "$_ibefore" != shown ] || { _iend "$_iagent" "$_iep" && _iended=true; }
++     { _iend "$_iagent" "$_iep" && _iended=true; }
+m int-hidden-before
+
+= interrupt-asks-the-box
+f libexec/mux-agent
+t mux-agent
+# The prompt put back in the box would hide every interrupt's end.
+-       if [ "$(mux_agent_marker "${_rp:-global}" "$_spane" "$1")" = absent ]
++       if mux_agent_at_prompt "${_rp:-global}" "$_spane" "$1"
+m int-ended
+
+= ui-check-stamps-a-failure
+f libexec/mux-agent-ui-check
+t mux-agent-ui-check
+# A failing version would be remembered as passed.
+- if [ "$_fails" -eq 0 ]; then
++ if true; then
+m moved-rc
+
+= ui-check-skips-every-version
+f libexec/mux-agent-ui-check
+t mux-agent-ui-check
+# An upgrade would never be checked.
+- if [ "$_ifc" -eq 1 ] && [ "$_last" = "$_ver" ]; then
++ if [ "$_ifc" -eq 1 ]; then
+m moved-rc
+
+= ui-check-never-skips
+f libexec/mux-agent-ui-check
+t mux-agent-ui-check
+# A version that passed would be run again on every call.
+- if [ "$_ifc" -eq 1 ] && [ "$_last" = "$_ver" ]; then
++ if false; then
+m skip-says
+
+= ui-check-runs-without-the-agent
+f libexec/mux-agent-ui-check
+t mux-agent-ui-check
+# No agent installed would not be said.
+- [ -n "$_ver" ] || _stop "$_agent is not installed (its recipe found no" \
++ [ -n "$_ver" ] || echo \
+m gone-rc
+
+= ui-check-sees-any-marker
+f libexec/mux-agent-ui-check
+t mux-agent-ui-check
+# A moved busy marker would pass.
+- _busy_shown() { _shows "$_busy"; }
++ _busy_shown() { :; }
+m moved-names-marker
+
+= ui-check-ignores-the-draft
+f libexec/mux-agent-ui-check
+t mux-agent-ui-check
+# A draft sent with the message would pass.
+-     _bad "the draft was sent WITH the message: [$_asked]" ;;
++     _ok "the draft was sent WITH the message: [$_asked]" ;;
+m moved-merged

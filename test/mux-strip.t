@@ -856,7 +856,13 @@ srender
 [ "$(cut -d' ' -f1 "$_sd/3")" = working ] \
   || fail "B: a record whose agent shows its busy marker was ended"
 printf '%s ? %s\n' "$((_sn - 4))" "$((_sn - 60))" >"$_sd/3.stale"
-printf '> \n' >"$T/screen"
+# A draft in the box: the absent marker proves nothing (left working).
+printf '\342\224\200\n\342\235\257 draft\n\342\224\200\n' >"$T/screen"
+srender
+[ "$(cut -d' ' -f1 "$_sd/3")" = working ] \
+  || fail "B: a turn with a draft in its box was ended: $(cat "$_sd/3")"
+printf '%s ? %s\n' "$((_sn - 4))" "$((_sn - 60))" >"$_sd/3.stale"
+printf '\342\224\200\n\342\235\257 \n\342\224\200\n' >"$T/screen"
 srender
 kill "$_SAP" 2>/dev/null || :
 t_trap :

@@ -965,6 +965,8 @@ mux scan                     rebuild the project discovery map
 mux why [NAME]               show each resolved value and where it came from
 mux views [auto|floor|ceil]  who is attached, at what size, what it costs
 mux agent-doctor             does recorded agent state match reality?
+mux agent-ui-check AGENT     does mux still read that agent's screen right?
+                             (run the real agent alone; for upgrades)
 mux ls                       list sessions (with agent-state glyphs)
 mux new NAME                 create NAME here, binding the name if needed
 mux save [NAME]              snapshot this session (records only deltas)

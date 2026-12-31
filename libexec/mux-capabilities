@@ -80,6 +80,7 @@ capabilities contract 1
 agent-list contract 1
 agent-summary contract 1
 agent-doctor contract 1
+agent-ui-check contract 1
 check contract 1
 notify contract 1
 context contract 1

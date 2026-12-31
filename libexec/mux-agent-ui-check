@@ -1,0 +1,227 @@
+#!/bin/sh
+# shellcheck disable=SC2329  # the _until probes are called by name
+# mux-agent-ui-check: does mux still read this agent's screen right?
+#
+#   mux agent-ui-check AGENT [--if-changed]
+#
+# mux reads an agent's TUI in four places, all declared in its agent file:
+# the input box (`input`, `input-end`: is a draft there?), its keys
+# (`submit`, `stash`, `interrupt`), and its `busy` marker (is a turn
+# running? `interrupt` and the stale-turn repair end a turn on its absence,
+# because neither an interrupt nor an unheard end fires any hook). A new
+# agent release can move any of them, and the first sign would be a send
+# typed into a running turn or a turn never seen to end.
+#
+# So this runs the REAL agent in a scratch tmux server and asks each one,
+# the way mux itself asks: the box through mux_dlv_box, delivery through
+# mux_dlv_send, the marker through mux_agent_at_prompt. The agent runs
+# against a recipe in `share/agents/probe/AGENT` (see that file): Claude's
+# talks to a local stand-in for its API, so a run needs no account, sends
+# nothing off the box and costs nothing. An integrator calls it when the
+# agent is upgraded (`--if-changed` passes at once for a version that
+# already passed here).
+#
+# Prints `[OK]`/`[FAIL]` per question, each saying what it measured;
+# exit 0 all passed, 1 any failed or the run could not be made (no
+# recipe, the agent not installed: said, never skipped silently).
+set -eu
+# The scratch server is reached by -L alone; nothing inherited points
+# elsewhere (a bare tmux follows $TMUX to the live server).
+unset TMUX TMUX_PANE
+_libexec=$(dirname "$0")
+_lib=$_libexec/../lib
+[ -r "$_lib/mux-exit_lib" ] \
+  || { echo "mux: $_lib/mux-exit_lib missing" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$_lib/mux-exit_lib"
+: "${MUX_SHARE:=$_libexec/../share}"
+: "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
+: "${MUX_CACHE:=${XDG_CACHE_HOME:-$HOME/.cache}/mux}"
+for _l in mux-conf_lib mux-data_lib mux-agentfile_lib mux-agent-stale_lib \
+    mux-deliver_lib; do
+  [ -r "$_lib/$_l" ] || { echo "mux: $_l missing" >&2; exit "$MUX_EC_FAIL"; }
+  # shellcheck source=/dev/null
+  . "$_lib/$_l"
+done
+
+_agent= _ifc=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --if-changed) _ifc=1 ;;
+    -*) echo "usage: mux agent-ui-check AGENT [--if-changed]" >&2
+        exit "$MUX_EC_USAGE" ;;
+    *) [ -z "$_agent" ] || { echo "mux: one AGENT only" >&2
+         exit "$MUX_EC_USAGE"; }
+       _agent=$1 ;;
+  esac
+  shift
+done
+[ -n "$_agent" ] || { echo "usage: mux agent-ui-check AGENT" \
+  "[--if-changed]" >&2; exit "$MUX_EC_USAGE"; }
+
+_fails=0
+_ok() { printf '  [OK]   %s\n' "$*"; }
+_bad() { printf '  [FAIL] %s\n' "$*"; _fails=$((_fails + 1)); }
+_stop() { printf '  [FAIL] %s\n' "$*"; exit "$MUX_EC_FAIL"; }
+
+[ -n "$(mux_data_find agents "$_agent" .agent)" ] \
+  || _stop "no agent file for $_agent (agents/$_agent.agent)"
+_probe=$(mux_data_find agents/probe "$_agent" "")
+[ -n "$_probe" ] && [ -x "$_probe" ] \
+  || _stop "no recipe to run $_agent alone (agents/probe/$_agent)"
+_ver=$("$_probe" version 2>/dev/null) || _ver=
+[ -n "$_ver" ] || _stop "$_agent is not installed (its recipe found no" \
+  "version)"
+_stamp=$MUX_CACHE/agent-ui/$_agent.version
+_last=
+read -r _last 2>/dev/null <"$_stamp" || true
+if [ "$_ifc" -eq 1 ] && [ "$_last" = "$_ver" ]; then
+  _ok "$_agent $_ver already passed here (agent-ui-check)"
+  exit "$MUX_EC_OK"
+fi
+printf '%s %s: does mux still read its screen?\n' "$_agent" "$_ver"
+
+_busy=$(mux_agent_def "$_agent" busy)
+_in=$(mux_agent_def "$_agent" input)
+_isub=$(mux_agent_def "$_agent" key submit)
+_iint=$(mux_agent_def "$_agent" key interrupt)
+[ -n "$_busy" ] || _stop "$_agent declares no busy marker: nothing to check"
+[ -n "$_in" ] || _stop "$_agent declares no input marker: nothing to check"
+
+# THE SCRATCH: one directory and one tmux server, both this run's, both
+# gone at exit. The literal is baked into the trap (never a variable
+# expanded at exit time), and the server is killed by its own socket.
+_d=$(mktemp -d "${TMPDIR:-/tmp}/mux-ui-check.XXXXXX") \
+  || _stop "could not make a scratch directory"
+case $_d in "${TMPDIR:-/tmp}"/mux-ui-check.?*) ;; *)
+  _stop "mktemp answered an unexpected path: [$_d]" ;; esac
+_sock=muxuicheck$$
+_srv= _sp=
+_D="'$_d'"
+# shellcheck disable=SC2064  # the literal is baked in now, on purpose
+trap "tmux -u -L $_sock kill-server 2>/dev/null; \
+  [ -z \"\$_sp\" ] || rm -f \"\$_sp\"; \
+  [ -z \"\$_srv\" ] || kill \"\$_srv\" 2>/dev/null; rm -rf $_D" EXIT
+trap 'exit "$MUX_EC_FAIL"' INT TERM
+_t() { tmux -u -L "$_sock" "$@"; }
+
+"$_probe" prepare "$_d" >"$_d/prepare.log" 2>&1 \
+  || _stop "the recipe could not prepare a run: $(tail -3 "$_d/prepare.log")"
+printf '1\n' >"$_d/delay"
+( exec "$_d/serve" >"$_d/serve.log" 2>&1 ) &
+_srv=$!
+_n=0
+while [ ! -s "$_d/port" ] && [ "$_n" -lt 20 ]; do sleep 1; _n=$((_n + 1)); done
+[ -s "$_d/port" ] || _stop "the stand-in never listened: $(tail -3 \
+  "$_d/serve.log")"
+
+_t -f /dev/null new-session -d -s probe -x 120 -y 40 "$_d/launch" \
+  || _stop "could not start a scratch tmux server"
+_t set-option -g remain-on-exit on >/dev/null
+_pane=$(_t display-message -p -t probe '#{pane_id}')
+# A killed server leaves its socket FILE: removed by the trap too.
+_sp=$(_t display-message -p -t probe '#{socket_path}') || _sp=
+
+# _screen: the visible pane, joined.
+_screen() { _t capture-pane -p -J -t "$_pane" 2>/dev/null || :; }
+# _until SECONDS TEST...: poll once a second until TEST passes.
+_until() {
+  _us=$1; shift; _un=0
+  while [ "$_un" -lt "$_us" ]; do
+    if "$@"; then return 0; fi
+    sleep 1; _un=$((_un + 1))
+  done
+  "$@"
+}
+_shows() { case $(_screen) in *"$1"*) return 0 ;; esac; return 1; }
+_busy_shown() { _shows "$_busy"; }
+_busy_gone() { [ "$(mux_agent_marker "$_sock" "$_pane" "$_agent")" = absent ]; }
+_at_prompt() { mux_agent_at_prompt "$_sock" "$_pane" "$_agent" \
+  && _shows "$_in"; }
+_tail() { _screen | grep -v '^[[:space:]]*$' | tail -6 | sed 's/^/         /'; }
+
+# 1. IT STARTS AT ITS PROMPT, with the box mux reads.
+if _until 40 _at_prompt; then
+  _ok "reached its prompt: input marker shown, busy marker absent"
+else
+  _bad "never reached its prompt in 40s; the screen:"
+  _tail
+  exit "$MUX_EC_FAIL"
+fi
+
+# 2. THE EMPTY BOX READS EMPTY (a placeholder is not a draft), and a draft
+#    reads as text: what `send` asks before it stashes.
+_box=$(mux_dlv_box "$_sock" "$_pane" "$_agent")
+if [ "$_box" = empty ]; then _ok "an empty box reads empty"
+else _bad "an empty box reads [$_box], not empty"; _tail; fi
+_t send-keys -t "$_pane" -l 'mux probe draft'
+sleep 1
+_box=$(mux_dlv_box "$_sock" "$_pane" "$_agent")
+if [ "$_box" = text ]; then _ok "a typed draft reads as text"
+else _bad "a typed draft reads [$_box], not text"; _tail; fi
+
+# 3. DELIVERY, exactly as `send` does it: the draft set aside, the
+#    message alone submitted, the draft back once the reply is in. (With
+#    a draft in the box the busy marker proves nothing either way, which
+#    mux_agent_at_prompt allows for, so this turn is timed by its reply.)
+printf '1\n' >"$_d/delay"
+if mux_dlv_send "$_sock" "$_pane" "$_agent" "mux probe one"; then
+  _ok "delivered with ${_isub:-?} (box $MUX_DLV_BOX, stashed" \
+    "$MUX_DLV_STASHED)"
+else
+  _bad "delivery refused: $MUX_DLV_WHY"
+fi
+_replied() { _shows PROBE-REPLY; }
+_until 30 _replied || { _bad "no reply drawn within 30s"; _tail; }
+sleep 1
+_asked=$(tail -1 "$_d/asked" 2>/dev/null || :)
+case $_asked in
+  *'mux probe one'*'mux probe draft'*|*'mux probe draft'*'mux probe one'*)
+    _bad "the draft was sent WITH the message: [$_asked]" ;;
+  *'mux probe one'*) _ok "the agent sent the message alone" ;;
+  '') _bad "the agent never reached the stand-in (no request logged)" ;;
+  *) _bad "the agent sent [$_asked], not the message" ;;
+esac
+_box=$(mux_dlv_box "$_sock" "$_pane" "$_agent")
+if [ "$_box" = text ]; then _ok "the draft came back, and reads as text"
+else _bad "the draft did not come back (box reads [$_box])"; _tail; fi
+
+# 4. OVER AN EMPTY BOX THE MARKER IS THE TURN: shown while it runs, gone
+#    when it ends. This is what the stale-turn repair stands on.
+_t send-keys -t "$_pane" C-u 2>/dev/null || :
+_empty() { [ "$(mux_dlv_box "$_sock" "$_pane" "$_agent")" = empty ]; }
+_until 3 _empty || { _bad "C-u did not empty the box"; _tail; }
+printf '2\n' >"$_d/delay"
+mux_dlv_send "$_sock" "$_pane" "$_agent" "mux probe two" \
+  || _bad "delivery refused: $MUX_DLV_WHY"
+if _until 10 _busy_shown; then _ok "the turn shows its busy marker"
+else _bad "no busy marker within 10s of a delivered message"; _tail; fi
+if _until 30 _at_prompt; then _ok "the busy marker went when the turn ended"
+else _bad "the busy marker stayed 30s after the reply"; _tail; fi
+
+# 5. THE INTERRUPT KEY ENDS A TURN visibly within the window `interrupt`
+#    waits (three seconds): the key, then the marker gone.
+printf '10\n' >"$_d/delay"
+_until 3 _empty || { _t send-keys -t "$_pane" C-u 2>/dev/null || :; }
+mux_dlv_send "$_sock" "$_pane" "$_agent" "mux probe three" >/dev/null 2>&1 \
+  || :
+if _until 10 _busy_shown; then
+  mux_dlv_keys "$_sock" "$_pane" "$_iint" || :
+  if _until 3 _busy_gone; then
+    _ok "${_iint:-?} ended a running turn within 3s"
+  else
+    _bad "${_iint:-?} left the busy marker up for 3s"; _tail
+  fi
+else
+  _bad "the third turn never showed its busy marker"; _tail
+fi
+
+if [ "$_fails" -eq 0 ]; then
+  mkdir -p "${_stamp%/*}" 2>/dev/null || :
+  printf '%s\n' "$_ver" 2>/dev/null >"$_stamp" || :
+  printf '%s %s: every check passed\n' "$_agent" "$_ver"
+  exit "$MUX_EC_OK"
+fi
+printf '%s %s: %s check(s) FAILED; mux may misread this agent\n' \
+  "$_agent" "$_ver" "$_fails"
+exit "$MUX_EC_FAIL"

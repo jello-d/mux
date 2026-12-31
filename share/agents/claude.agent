@@ -15,6 +15,10 @@ resume  claude --resume
 # Validated against 12 live panes across two machines: present on every pane
 # whose record said `working`, absent on every `idle` one, no exceptions.
 #
+# NOT WHILE THE BOX HOLDS TEXT: measured on 2.1.352 (`mux agent-ui-check
+# claude`), a draft in the input box hides it for the whole turn, so mux
+# reads its absence only over an empty box.
+#
 # OPTIONAL. An agent with no `busy` line simply leaves the doctor where it was,
 # reporting a quiet working agent as mid-turn rather than calling it stale.
 busy    esc to interrupt

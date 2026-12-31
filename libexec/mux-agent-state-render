@@ -271,7 +271,7 @@ _unstale() {   # <record file>
     : "${MUX_SHARE:=$_libexec/../share}"
     : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
     for _sl in mux-conf_lib mux-data_lib mux-agentfile_lib \
-        mux-agent-stale_lib; do
+        mux-deliver_lib mux-agent-stale_lib; do
       [ -r "$_lib/$_sl" ] || { _stale_libs=0; break; }
       # shellcheck source=/dev/null
       . "$_lib/$_sl"

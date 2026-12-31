@@ -693,6 +693,58 @@ and
 .B MUX_DOCTOR_SUSPECT_PCT
 set the thresholds.
 .TP
+.B mux agent-ui-check " \fIAGENT\fR [" \-\-if\-changed ]
+Does mux still read
+.IR AGENT 's
+screen the way it was measured? Every marker and key in
+.I agents/<name>.agent
+is a fact about one release of that agent's interface, and an upgrade can
+move any of them; the first sign would otherwise be a send typed into a
+running turn, or a turn never seen to end. This runs the REAL agent alone,
+in a scratch tmux server it removes afterwards, and asks each question the
+way mux itself asks it: it reaches its prompt; an empty box reads empty and
+a typed draft reads as text; a send sets the draft aside, the agent
+receives the message alone and the draft comes back; over an empty box the
+.B busy
+marker shows while a turn runs and leaves when it ends; and the
+.B interrupt
+key clears it within the three seconds
+.B "mux agent interrupt"
+waits.
+.IP
+How to run the agent alone is a recipe,
+.IR agents/probe/<name> ,
+an executable answering
+.B version
+and
+.BI prepare " DIR"
+(which writes
+.IB DIR /serve
+and
+.IB DIR /launch ;
+the check feeds
+.IB DIR /delay
+and reads
+.IB DIR /asked ).
+The shipped
+.B claude
+recipe points Claude Code at a local stand\-in for its API, with its own
+home and config inside the scratch directory: no account, nothing sent off
+the box, nothing spent. It needs
+.BR python3 .
+.IP
+Prints one
+.B [OK]
+or
+.B [FAIL]
+line per question and exits 0 when all pass, 1 otherwise, including when
+there is no recipe or the agent is not installed (said, never a silent
+pass). A passing version is remembered under
+.BR $MUX_CACHE/agent\-ui/ ;
+.B \-\-if\-changed
+passes at once for that version, so an installer can call it on every run
+and pay only when the agent changed. Takes about half a minute.
+.TP
 .B mux agent-emit " \fISTATE\fR [" \-\-beat ]
 Record this pane's agent state, called from an agent's lifecycle hooks, never by
 hand. STATE is
@@ -3004,10 +3056,11 @@ and only while the turn is
 otherwise: an idle agent has nothing to stop, and the same key at a
 permission prompt would ANSWER it). An agent that declares no key is refused
 .RB ( no\-key ).
-An interrupt fires no hook, so mux watches for the turn to end itself: once
+An interrupt fires no hook, so mux watches for the turn to end itself: when
 the agent's declared
 .B busy
-marker leaves the pane (asked for up to three seconds), the record is ended
+marker was on screen as the key went in and then leaves the pane (asked for
+up to three seconds), the record is ended
 as
 .B idle
 with
@@ -3019,7 +3072,9 @@ is
 .B true
 then, and
 .B false
-when the marker never went, in which case the record is left as it was.
+when the marker never went or was not showing to begin with (a draft in
+the box hides it on Claude Code), in which case the record is left as it
+was.
 .IP
 A TURN THAT ENDED UNHEARD (an interrupt from a human's own key, or any end no
 hook reported) is caught by the status bar's timer and by
@@ -3028,8 +3083,10 @@ a
 .B working
 record at least five seconds old whose agent shows no
 .B busy
-marker on two looks three seconds apart, and (where /proc exists) used under
-3% of a core between them, is ended with
+marker on two looks three seconds apart OVER AN EMPTY INPUT BOX (a draft
+hides the marker for a whole turn on Claude Code, so the absence then says
+nothing), and (where /proc exists) used under 3% of a core between them,
+is ended with
 .B Stale
 as its event. A record a real hook moved in between is left alone.
 .IP

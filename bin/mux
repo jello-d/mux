@@ -232,6 +232,7 @@ case ${1:-} in
   scan)          shift; exec "$LIBEXEC/mux-scan" "$@" ;;
   views)         shift; exec "$LIBEXEC/mux-views" "$@" ;;
   agent-doctor)  shift; exec "$LIBEXEC/mux-agent-doctor" "$@" ;;
+  agent-ui-check) shift; exec "$LIBEXEC/mux-agent-ui-check" "$@" ;;
   latch)         shift; exec "$LIBEXEC/mux-latch" "$@" ;;
   sane)          shift; exec "$LIBEXEC/mux-sane" "$@" ;;
   agent-hook)    shift; exec "$LIBEXEC/mux-agent-hook" "$@" ;;

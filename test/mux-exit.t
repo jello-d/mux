@@ -227,7 +227,7 @@ esac
 # longer tell mux's answer from the transport's.
 for _v in go resume kill reload ls hide show show-all save new help theme \
     rename edit why check views scan agent-list agent-summary \
-    agent-doctor migrate-profiles
+    agent-doctor agent-ui-check migrate-profiles
 do
   _got=$(rc "$_v")
   case $_got in

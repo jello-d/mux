@@ -874,10 +874,11 @@ be interrupted" ;;
     _irec=$_rd/${_spane#%}
     _iep=
     read -r _ist _iw _ip _iep _irest 2>/dev/null <"$_irec" || true
+    _ibefore=$(mux_agent_marker "${_rp:-global}" "$_spane" "$_iagent")
     mux_dlv_keys "${_rp:-global}" "$_spane" "$_ikey" \
       || _out refused 1 "could not press $_ikey in $_spane"
     _iended=false
-    _iend "$_iagent" "$_iep" && _iended=true
+    [ "$_ibefore" != shown ] || { _iend "$_iagent" "$_iep" && _iended=true; }
     _iby=$(_caller)
     mux_audit interrupt "$_ssess (${_rp:-global}/${_swin:-?}) $_iagent" \
       "turn interrupted by ${_iby:-a caller with no pane}"
@@ -895,15 +896,20 @@ be interrupted" ;;
   # _iend AGENT EPOCH -> 0 once the interrupted turn is seen to END, and
   # then ended in the record. MEASURED on Claude Code: an interrupt fires
   # no hook, so nothing else would ever move this pane off `working`.
-  # Seen to end = the agent's busy marker gone (mux-agent-stale_lib), asked
-  # for up to ~3s; never seen, the record is left as it is and the answer
-  # says `"ended": false`, so a key that did not take never reads idle.
+  # Seen to end = the agent's busy marker, SHOWN just before the key, gone
+  # (mux-agent-stale_lib), asked for up to ~3s. The box is not asked: the
+  # agent may put the interrupted prompt back in it (measured on Claude
+  # Code), and a draft there hides the marker, which is why it must have
+  # been shown first. Never seen, the record is left as it is and the
+  # answer says `"ended": false`, so a key that did not take never reads
+  # idle.
   _iend() {   # <agent> <epoch the record held before the key>
     case ${2:-} in ''|*[!0-9]*) return 1 ;; esac
     _ien=0
     while [ "$_ien" -lt 3 ]; do
       sleep 1
-      if mux_agent_at_prompt "${_rp:-global}" "$_spane" "$1"; then
+      if [ "$(mux_agent_marker "${_rp:-global}" "$_spane" "$1")" = absent ]
+      then
         _isock=$(_tx display-message -p -t "$_spane" '#{socket_path}' \
           2>/dev/null) || return 1
         [ -n "$_isock" ] || return 1

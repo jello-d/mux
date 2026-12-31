@@ -34,7 +34,7 @@ PATH=$T/bin:$PATH
 export T PATH
 
 for _l in mux-exit_lib mux-conf_lib mux-data_lib mux-agentfile_lib \
-    mux-agent-stale_lib; do
+    mux-deliver_lib mux-agent-stale_lib; do
   . "$HERE/lib/$_l"
 done
 
@@ -47,8 +47,15 @@ cpu() {   # JIFFIES: the agent's utime, stime 0
   printf '%s (claude) S 1 1 1 0 -1 0 0 0 0 0 %s 0 0 0\n' "$APID" "$1" \
     >"$P/$APID/stat"
 }
-busy() { printf 'thinking\n  esc to interrupt\n' >"$T/screen"; }
-quiet() { printf '> \n  ? for shortcuts\n' >"$T/screen"; }
+busy() {   # over an empty box, so the box never masks the marker
+  printf 'thinking\n\342\224\200\n\342\235\257 \n\342\224\200\n' >"$T/screen"
+  printf '  esc to interrupt\n' >>"$T/screen"
+}
+# The box as Claude Code draws it: rules above and below the input line.
+quiet() {   # [DRAFT]
+  printf '\342\224\200\n\342\235\257 %s\n\342\224\200\n' "${1:-}" >"$T/screen"
+  printf '  ? for shortcuts\n' >>"$T/screen"
+}
 captures() {
   if [ -f "$T/captures" ]; then wc -l <"$T/captures" | tr -d ' '
   else echo 0; fi
@@ -86,6 +93,17 @@ eq stale-first-mark "$(cat "$REC.stale")" "$((EP + 10)) 500 $EP"
 eq stale-too-soon "$(st $((EP + 12)))" no
 eq stale-second "$(st $((EP + 13)))" yes
 [ ! -e "$REC.stale" ] || fail "stale-second: the sighting outlived its use"
+
+# A DRAFT IN THE BOX hides the marker for the whole turn (measured on
+# Claude Code): an absent marker over one is no sighting at all.
+fresh; quiet draft
+eq stale-draft "$(st $((EP + 10)))" no
+eq stale-draft-mark "$(cat "$REC.stale")" "$((EP + 10)) - $EP"
+eq stale-draft-second "$(st $((EP + 13)))" no
+# No box on screen at all (a dialog over it): cannot tell either.
+fresh; printf 'some dialog\n' >"$T/screen"
+st $((EP + 10)) >/dev/null
+eq stale-no-box "$(st $((EP + 13)))" no
 
 # ABSENT TWICE, CPU busy: a turn between draws, not over.
 fresh; quiet
@@ -155,5 +173,24 @@ fi
 if mux_agent_at_prompt live %3 claude; then
   fail "at-prompt-empty: an empty capture read as idle"
 fi
+
+# AN AGENT THAT DRAWS NO BOX mux can read (no `input` line): the marker
+# alone decides.
+mkdir -p "$MUX_DIR/agents"
+printf 'busy    esc to interrupt\n' >"$MUX_DIR/agents/plain.agent"
+printf 'all done\n' >"$T/screen"
+mux_agent_at_prompt live %3 plain || fail "at-prompt-no-input-box: an agent
+with a marker and no box was never at its prompt"
+
+# THE MARKER ALONE (what `interrupt` asks: the box may hold the prompt
+# the interrupt put back): shown, absent whatever the box, unknown when
+# undeclared or unreadable.
+busy
+eq marker-shown "$(mux_agent_marker live %3 claude)" shown
+quiet draft
+eq marker-absent-over-draft "$(mux_agent_marker live %3 claude)" absent
+eq marker-undeclared "$(mux_agent_marker live %3 gemini)" unknown
+: >"$T/screen"
+eq marker-empty-capture "$(mux_agent_marker live %3 claude)" unknown
 
 pass

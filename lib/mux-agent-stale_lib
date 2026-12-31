@@ -12,8 +12,9 @@
 #   1. the record is `working` and at least STALE_AGE seconds old (a turn
 #      start can write `working` before the agent draws its busy marker);
 #   2. the agent's own declared `busy` marker (its agent file) is ABSENT
-#      from the pane; measured on Claude Code, the marker is on screen for
-#      the whole of a real turn, at 160 and at 50 columns;
+#      from the pane, over an EMPTY input box; measured on Claude Code, the
+#      marker is on screen for the whole of a real turn, at 160 and at 50
+#      columns, unless the box holds a draft (then never);
 #   3. on a SECOND sighting at least STALE_GAP seconds later, still absent,
 #      the record unmoved, and the agent below the busy CPU threshold over
 #      that gap (Linux /proc; elsewhere the two sightings stand alone).
@@ -26,23 +27,39 @@
 # be read): it spaces the checks, so a status tick pays for a capture at
 # most once per gap per working pane.
 #
-# Needs mux-conf_lib, mux-data_lib and mux-agentfile_lib (the caller
-# sources them: a lib cannot source a lib).
+# Needs mux-conf_lib, mux-data_lib, mux-agentfile_lib and mux-deliver_lib
+# (mux_dlv_box; the caller sources them: a lib cannot source a lib).
 
 MUX_STALE_AGE=5     # seconds a `working` record must be before it is asked
 MUX_STALE_GAP=3     # seconds between the two sightings
 MUX_AGENT_BUSY_PCT=3  # above this percent of a core over the gap: working
 
-# mux_agent_at_prompt NS PANE AGENT -> 0 when AGENT declares a busy marker
-# and PANE does not show it, i.e. no turn is running. 1 otherwise,
-# including every case that cannot tell.
-mux_agent_at_prompt() {   # <ns> <pane id> <agent command name>
+# mux_agent_marker NS PANE AGENT -> `shown` or `absent`: AGENT's declared
+# busy marker in PANE right now. `unknown` when AGENT declares none or the
+# pane cannot be read.
+mux_agent_marker() {   # <ns> <pane id> <agent command name>
   _apb=$(mux_agent_def "$3" busy)
-  [ -n "$_apb" ] || return 1
-  _apc=$(tmux -u -L "$1" capture-pane -p -t "$2" 2>/dev/null) || return 1
-  [ -n "$_apc" ] || return 1
-  case $_apc in *"$_apb"*) return 1 ;; esac
-  return 0
+  [ -n "$_apb" ] || { printf unknown; return 0; }
+  _apc=$(tmux -u -L "$1" capture-pane -p -t "$2" 2>/dev/null) \
+    || { printf unknown; return 0; }
+  [ -n "$_apc" ] || { printf unknown; return 0; }
+  case $_apc in *"$_apb"*) printf shown ;; *) printf absent ;; esac
+}
+
+# mux_agent_at_prompt NS PANE AGENT -> 0 when the marker is absent OVER AN
+# EMPTY BOX, i.e. no turn is running. 1 otherwise, including every case
+# that cannot tell.
+#
+# MEASURED on Claude Code 2.1.352 (`mux agent-ui-check`): while its input
+# box holds text the footer drops `esc to interrupt` for the whole turn,
+# and a stashed send restores the draft the moment it submits. So when
+# the agent declares an `input` marker its box must read empty
+# (mux_dlv_box) for the absence to say anything. (`interrupt` asks the
+# marker itself instead: Escape puts the prompt back in the box.)
+mux_agent_at_prompt() {   # <ns> <pane id> <agent command name>
+  [ "$(mux_agent_marker "$1" "$2" "$3")" = absent ] || return 1
+  [ -n "$(mux_agent_def "$3" input)" ] || return 0
+  [ "$(mux_dlv_box "$1" "$2" "$3")" = empty ]
 }
 
 # mux_agent_jiffies PID -> CPU jiffies (user + system) that pid has used,
