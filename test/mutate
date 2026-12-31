@@ -299,8 +299,15 @@ _run_one() {   # name file tests old new msg
     # output and no diagnosis. That is the worst failure an
     # instrument can have: it looks like slowness, so you wait.
     # A hang is a RESULT, and this reports it as one.
-    _out=$(_timed "$T/tree/test/$_t.t" 2>&1) && continue
-    if [ "$?" = "$MUT_TIMEOUT_RC" ]; then
+    # TO A FILE, NEVER `$( )`: that waits for EOF on the pipe, not for the
+    # test, so a process the test left behind (a fake agent its failure
+    # skipped killing) held the pipe open and hung the run for 36 minutes
+    # with the test itself already dead and the timeout never reached.
+    _rc=0
+    _timed "$T/tree/test/$_t.t" >"$T/out" 2>&1 || _rc=$?
+    _out=$(cat "$T/out")
+    [ "$_rc" -ne 0 ] || continue
+    if [ "$_rc" = "$MUT_TIMEOUT_RC" ]; then
       _err "$_n: '$_t' did not finish within ${MUT_TIMEOUT}s" \
         "The mutation probably turned a bounded loop into an" \
         "unbounded one. That is a real finding, but it is not a" \

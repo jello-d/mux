@@ -331,12 +331,15 @@ pass() { MUX_T_SAID=1; printf 'ok   %s\n' "$_name"; exit 0; }
 # as `( exec "$T/bin/NAME" 120 ) &`. A COPY of sleep where that works: on
 # the macOS runner a script was not found under its own name. A script where
 # sleep is a multi-call binary that refuses another name; Linux reports a
-# script under its own name, so it is seen.
+# script under its own name, so it is seen. THE SCRIPT HONOURS ITS SECONDS
+# like the copy does: it looped forever, so one a failing test left behind
+# held that test's output open and hung `sh test/mutate` (measured: 36 min).
 t_fake_agent() {   # NAME
   mkdir -p "$T/bin"
   cp "$(command -v sleep)" "$T/bin/$1"
   "$T/bin/$1" 0 2>/dev/null && return 0
-  printf '#!/bin/sh\nwhile :; do sleep 1; done\n' >"$T/bin/$1"
+  printf '#!/bin/sh\n_n=0\nwhile [ "$_n" -lt "${1:-120}" ]; do %s\ndone\n' \
+    'sleep 1; _n=$((_n + 1))' >"$T/bin/$1"
   chmod +x "$T/bin/$1"
 }
 
