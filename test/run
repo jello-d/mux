@@ -1,174 +1,299 @@
 #!/bin/sh
-# test/run - run every mux shell test (test/*.t) and report. Non-zero if any
-# test fails. POSIX sh, no dependency beyond a shell and the repo checkout.
+# SPDX-License-Identifier: Apache-2.0
+# test/run - every test/*.t, and a VERDICT from each, or the run fails.
 #
-# IT RUNS THEM IN PARALLEL, and the measurement is the whole reason: serial,
-# this suite takes 196s, and 85s of that is THREE tests that are SLEEP-bound
-# rather than CPU-bound (mux-latch-stall waits out real ssh timeouts at 40s,
-# mux-agent-doctor samples CPU over a window at 20s, mux-strip pays 23 forks
-# at 24s). Eight lanes brings the wall clock to 47s and twenty to 42s, which
-# is the floor: no arrangement beats the longest single test.
+# A canonical from agent-tools (lib/test/run), vendored as test/run: change it
+# there and re-vendor, never in place (`vendor check` says which). What differs
+# per repo is DATA, in test/run.conf.
 #
-#     serial      196s
-#     -j 8         47s      measured green three times over
-#     -j 20        42s      the floor is mux-latch-stall alone
+# WHY IT EXISTS: a test that dies early under `set -e` (an unguarded
+# `x=$(cmd)`, a `set -u` miss, a parse error) exits having printed nothing,
+# and 13 of the fleet's 18 hand-rolled runners counted that as a PASS
+# (measured 2026-12-31: a test printing nothing and exiting 0 went unnoticed;
+# one runner printed "1 failed" and exited 0). Eleven such deaths are in the
+# history of six repos. So the rule, applied to every test:
 #
-# `-j 1` IS EXACTLY THE OLD BEHAVIOUR and is the escape hatch, which matters
-# because this package has a recorded history of a real-tmux test flaking
-# under concurrent load (mux-undo-pane, four sightings, one of them caused by
-# a mutation sweep running alongside). If a flake ever appears here, reach for
-# `-j 1` to tell contention from a defect rather than re-running and hoping.
+#   PASS  exit 0, and the LAST verdict line is `ok ...` or `skip ...`
+#   FAIL  anything else, each with its reason: a non-zero exit, a FAIL
+#         verdict, NO verdict at all, or an `ok` contradicted by the exit
 #
-# OUTPUT IS GROUPED AND ORDERED, never interleaved: each test's output is
-# captured to its own file and printed in the SAME alphabetical order a serial
-# run uses, so a parallel run and a serial one are comparable line for line.
-set -eu
-_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-# IN THE JAIL (test/jail, vendored; walls in test/jail.conf): no host
-# process, network, /run or HOME, and a cleared environment. TEST_JAILED
-# says the decision is made, so one jail holds a whole run.
-[ -n "${TEST_JAILED:-}" ] || exec "$_dir/jail" sh "$_dir/run" "$@"
-_rc=0
-_silent=
+# A VERDICT LINE BEGINS with the word (`ok`, `skip`/`SKIP`, `FAIL`) followed by
+# a space, a colon or the end of the line. Anchored, because three runners
+# matched `*ok*` anywhere, and "token" or "broken" then read as a verdict.
+# A test that left NO verdict is re-run under `sh -x`, serially, and the tail
+# of the trace names the command that died (mux 6b043b7's idea): that is
+# where the investigation starts, and on a box someone else owns it is all
+# there is.
+#
+#     sh test/run [-j N] [-t] [NAME...]
+#
+# -j N lanes (default 1, or `jobs` in run.conf); -t times each test; a NAME
+# runs only the tests whose name contains it, and a NAME matching nothing is
+# an error, never an empty green run. Exit: 0 all passed, 1 any failed or no
+# test ran, 2 usage or a bad run.conf.
+#
+# test/run.conf, one directive per line, `#` comments:
+#   name PKG        the package named in the summary (default: the root's
+#                   directory name)
+#   jobs N          default lanes
+#   timing          as if -t were always given
+#   retrace off     no `sh -x` re-run (a test with side effects outside $T)
+#   nojail REASON   run without a jail, saying why (else a missing jail FAILS)
+#   note TEXT       printed every run, before the summary (what this suite
+#                   does NOT cover); repeatable, one line each
+#
+# TEST_RUNNING_FILE=PATH, when set, holds the name of the test running (the
+# latest started, in lanes) and is emptied when the run ends: a caller that
+# bounds the run reads it after a hang. The jail clears the environment, so
+# a jailed run needs `keep TEST_RUNNING_FILE` and a path both sides see.
+set -u
+_me=test/run
+_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+_root=$(CDPATH='' cd -- "$_dir/.." && pwd)
+_die() { printf '%s: %s\n' "$_me" "$*" >&2; exit 2; }
 
-# --- how many lanes -------------------------------------------------------
-# Capped at 8 by default rather than set to the core count: the floor is the
-# longest test, so past 8 the extra lanes buy about 5s and cost contention on
-# a suite that has paid for contention before.
-_jobs=${MUX_TEST_JOBS:-}
+# --- run.conf -------------------------------------------------------------
+# A FUNCTION, because `set --` splits each line and a function's positional
+# parameters are its own: at top level it would eat the arguments that the
+# jail re-exec below forwards.
+_name=${_root##*/} _jobs=1 _time='' _retrace=1 _nojail='' _notes=''
+_conf() {
+  [ -f "$_dir/run.conf" ] || return 0
+  _ln=0
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    _ln=$((_ln + 1))
+    set -f
+    # shellcheck disable=SC2086  # the split IS the parse
+    set -- $_l
+    set +f
+    case ${1:-#} in
+    '#'*) ;;
+    name) [ $# = 2 ] || _die "run.conf:$_ln: name wants one word"
+      _name=$2 ;;
+    jobs) [ $# = 2 ] || _die "run.conf:$_ln: jobs wants a number"
+      _jobs=$2 ;;
+    timing) _time=1 ;;
+    retrace) [ "${2:-}" = off ] || _die "run.conf:$_ln: retrace takes off"
+      _retrace= ;;
+    nojail) [ $# -ge 2 ] || _die "run.conf:$_ln: nojail wants a REASON"
+      shift; _nojail=$* ;;
+    note) [ $# -ge 2 ] || _die "run.conf:$_ln: note wants TEXT"
+      shift; _notes="${_notes}note: $*
+" ;;
+    *) _die "run.conf:$_ln: unknown directive: $1" ;;
+    esac
+  done < "$_dir/run.conf"
+}
+_conf
+
+# --- the jail -------------------------------------------------------------
+# THE WHOLE RUN IN ONE JAIL; TEST_JAILED says the decision is made. A repo
+# carrying no jail FAILS rather than silently running on the host, unless
+# run.conf says why it cannot (and the reason is printed every run).
+if [ -z "${TEST_JAILED:-}" ]; then
+  for _j in "$_dir/jail" "$_root/lib/test/jail"; do
+    [ -f "$_j" ] && exec sh "$_j" sh "$_dir/run" "$@"
+  done
+  [ -n "$_nojail" ] || _die "no jail (test/jail): vendor agent-tools'
+  lib/test/jail, or declare \`nojail REASON\` in test/run.conf"
+  [ "${1:-}" = --one ] || printf 'note: running WITHOUT a jail: %s\n' \
+    "$_nojail"
+fi
+
+# --- one test: the unit both a serial and a parallel run are made of ------
+# One output and one rc file per test, so either run is classified by the same
+# code, in the same (alphabetical) order. stdin is /dev/null: a test reading
+# the terminal hangs a run nobody is watching.
+_now() {
+  _s=$(date +%s%N 2>/dev/null)
+  case $_s in *[!0-9]*|'') _s=$(date +%s)000000000 ;; esac
+  echo "$_s"
+}
+_one() {   # <name>
+  # THE BREADCRUMB: a caller bounding the run (a VM tier under `timeout`)
+  # reads which test it was in. Lanes: the most recently started.
+  [ -z "${TEST_RUNNING_FILE:-}" ] || printf '%s\n' "$1" >"$TEST_RUNNING_FILE"
+  _a=$(_now)
+  sh "$_dir/$1.t" >"$_od/$1.out" 2>&1 </dev/null && _r=0 || _r=$?
+  printf '%s %s\n' "$_r" $(( ($(_now) - _a) / 1000000 )) >"$_od/$1.rc"
+}
+# `--one SCRATCH NAME` is how a parallel lane runs a test: internal.
+if [ "${1:-}" = --one ]; then
+  [ $# = 3 ] && [ -d "$2" ] || _die "--one wants SCRATCH NAME"
+  _od=$2; _one "$3"; exit 0
+fi
+
+# --- arguments ------------------------------------------------------------
+_usage='usage: sh test/run [-j N] [-t] [NAME...]'
+_want=
 while [ $# -gt 0 ]; do
   case $1 in
-  -j) shift; _jobs=${1:-1} ;;
+  -j) [ $# -ge 2 ] || _die "-j wants a number"; shift; _jobs=$1 ;;
   -j*) _jobs=${1#-j} ;;
-  -h|--help)
-    echo "usage: sh test/run [-j N]   (N lanes; -j 1 is serial)"
-    exit 0 ;;
-  *) echo "test/run: unknown argument: $1" >&2; exit 2 ;;
+  -t) _time=1 ;;
+  -h|--help) echo "$_usage"; exit 0 ;;
+  -*) _die "unknown option: $1" ;;
+  *) _want="$_want $1" ;;
   esac
   shift
 done
-if [ -z "$_jobs" ]; then
-  _jobs=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-  [ "$_jobs" -le 8 ] 2>/dev/null || _jobs=8
-fi
-case $_jobs in
-''|*[!0-9]*) echo "test/run: -j wants a number, got [$_jobs]" >&2; exit 2 ;;
-esac
-[ "$_jobs" -ge 1 ] || _jobs=1
+case $_jobs in ''|0*|*[!0-9]*) _die "-j wants a number >= 1: [$_jobs]" ;; esac
 
-# `xargs -P` IS FEATURE-DETECTED, not assumed, the same way the pty helper
-# detects which `script` it has: -P is not POSIX, and a box without it gets a
-# serial run rather than an error. Checked by USING it, since a usage probe
-# would not prove it actually forks.
-if [ "$_jobs" -gt 1 ] && ! printf 'x\n' | xargs -P 2 -I{} true 2>/dev/null
-then
-  _jobs=1
-fi
-
-# --- a scratch dir for the captured output --------------------------------
-# VERIFIED BEFORE THE TRAP IS ARMED, and the literal is baked in when arming,
-# per the standing rule in ~/src/CLAUDE.md. This package's own harness once
-# deleted this repository because an empty value reached `rm -rf` at trap
-# FIRE time; a runner that can delete the tree it is testing is the same bug
-# one layer out.
-_od=$(mktemp -d "${TMPDIR:-/tmp}/muxrun.XXXXXX") || _od=
-case ${_od:-} in
-/*) ;;
-*) echo "test/run: unusable scratch path: [${_od:-}]" >&2; exit 1 ;;
-esac
-[ -d "$_od" ] || { echo "test/run: [$_od] is not a directory" >&2; exit 1; }
-[ "$_od" != "$PWD" ] || { echo "test/run: scratch is the cwd" >&2; exit 1; }
-_ODQ="'$_od'"
-# shellcheck disable=SC2064  # EXPANDING NOW IS THE POINT: see above.
-trap "rm -rf $_ODQ" EXIT INT TERM
-
-# --- run them -------------------------------------------------------------
-# One file per test for stdout+stderr and one for the exit code, because the
-# verdict logic below needs both and a parallel run cannot use a variable.
+# --- which tests ----------------------------------------------------------
 _names=
 for _t in "$_dir"/*.t; do
   [ -f "$_t" ] || continue
-  _names="$_names $(basename "$_t" .t)"
+  _n=${_t##*/}; _n=${_n%.t}
+  if [ -n "$_want" ]; then
+    _hit=
+    for _w in $_want; do case $_n in *"$_w"*) _hit=1 ;; esac; done
+    [ -n "$_hit" ] || continue
+  fi
+  _names="$_names $_n"
 done
+for _w in $_want; do
+  case " $_names " in *"$_w"*) ;; *) _die "no test matches: $_w" ;; esac
+done
+if [ -z "$_names" ]; then
+  printf 'FAIL %s: no test/*.t ran, so nothing was checked\n' "$_name"
+  exit 1
+fi
 
+# --- a scratch dir, checked before the trap is armed ----------------------
+# The literal is baked in when arming (house rule): an empty value at FIRE
+# time would make this `rm -rf` of the cwd.
+_od=$(mktemp -d "${TMPDIR:-/tmp}/test-run.XXXXXX") || _od=
+case $_od in
+/*/test-run.*) [ -d "$_od" ] || _die "scratch [$_od] is not a directory" ;;
+*) _die "unusable scratch path: [$_od]" ;;
+esac
+_ODQ="'$_od'"
+# shellcheck disable=SC2064  # EXPANDING NOW IS THE POINT: see above.
+trap "rm -rf $_ODQ" EXIT
+
+# --- a signal ENDS the run, and says what it ended ------------------------
+# The cleanup was once armed on INT TERM HUP as well, where it removed the
+# scratch dir and RETURNED: the run then classified a deleted directory, so
+# under `timeout` every finished test read as lost and the hung one was
+# never named (vigilance, 2026-12-31). Now a signal prints what finished,
+# names what was running with its output so far, and exits 128+signo; EXIT
+# alone cleans up. A test is RUNNING when its output file exists and its rc
+# file does not, which holds for a serial run and for lanes alike.
+_streamed=''
+# shellcheck disable=SC2329  # invoked by the traps below
+_sig() {   # <SIG> <exit code>
+  trap '' INT TERM HUP
+  _sn=$1 _sc=$2 _fin=0 _run='' _wait=''
+  # The finished first, then each running test under its own header, so no
+  # finished output can read as a running test's.
+  for _n in $_names; do
+    if [ -f "$_od/$_n.rc" ]; then
+      _fin=$((_fin + 1))
+      [ -n "$_streamed" ] || cat "$_od/$_n.out" 2>/dev/null
+    elif [ -f "$_od/$_n.out" ]; then
+      _run="$_run $_n"
+    else
+      _wait="$_wait $_n"
+    fi
+  done
+  for _n in $_run; do
+    printf '\n--- %s was RUNNING; its output so far:\n' "$_n"
+    cat "$_od/$_n.out" 2>/dev/null
+  done
+  # shellcheck disable=SC2086  # the split IS the count
+  set -- $_names
+  printf 'INTERRUPTED %s by SIG%s while running:%s (%d of %d finished;' \
+    "$_name" "$_sn" "${_run:- nothing}" "$_fin" "$#"
+  printf ' not started:%s)\n' "${_wait:- none}"
+  exit "$_sc"
+}
+trap '_sig INT 130' INT
+trap '_sig TERM 143' TERM
+trap '_sig HUP 129' HUP
+
+# --- run them -------------------------------------------------------------
+# `xargs -P` is not POSIX: proven by USING it, and a box without it runs
+# serially (said), rather than not at all.
+if [ "$_jobs" -gt 1 ] && ! printf 'x\n' | xargs -P 2 -I{} true 2>/dev/null
+then
+  printf 'note: xargs -P is missing; running serially\n'
+  _jobs=1
+fi
 if [ "$_jobs" -gt 1 ]; then
   # shellcheck disable=SC2086  # the split IS the list, one name per lane
   printf '%s\n' $_names \
-    | xargs -P "$_jobs" -I{} sh -c \
-      'sh "$1/{}.t" >"$2/{}.out" 2>&1; printf %s $? >"$2/{}.rc"' \
-      _ "$_dir" "$_od"
+    | xargs -P "$_jobs" -I{} sh "$_dir/run" --one "$_od" {}
 else
+  # SERIAL OUTPUT STREAMS, each test's as it finishes, so a run watched at a
+  # desk shows where it is; lanes print at the end, in the same order.
+  _streamed=1
   for _n in $_names; do
-    sh "$_dir/$_n.t" >"$_od/$_n.out" 2>&1 && printf 0 >"$_od/$_n.rc" \
-      || printf '%s' "$?" >"$_od/$_n.rc"
+    _one "$_n"
+    cat "$_od/$_n.out" 2>/dev/null
+    [ -z "$_time" ] || { read -r _r _ms 2>/dev/null < "$_od/$_n.rc"
+      printf '  (%s: %d.%03ds)\n' "$_n" $((_ms / 1000)) $((_ms % 1000)); }
   done
 fi
+[ -z "${TEST_RUNNING_FILE:-}" ] || : >"$TEST_RUNNING_FILE"
 
-# --- report, in the serial order ------------------------------------------
+# --- classify, in order ---------------------------------------------------
+_ok=0 _skip=0 _bad='' _quiet='' _slow=
 for _n in $_names; do
-  _out=$(cat "$_od/$_n.out" 2>/dev/null || true)
-  _trc=$(cat "$_od/$_n.rc" 2>/dev/null || echo 1)
-  [ "$_trc" = 0 ] || _rc=1
-  printf '%s\n' "$_out"
-  # EVERY TEST MUST REPORT A VERDICT, and a test that exits non-zero
-  # WITHOUT printing one is the case this catches. It happened the moment
-  # `mux why` started exiting 3: two files captured it in an unguarded
-  # command substitution, `set -e` killed them mid-run, and they simply
-  # VANISHED from the output. The summary said some test failed and named
-  # none, and the only way to find them was to diff the list of files
-  # against the list of `ok` lines by hand. Twice.
-  #
-  # The same rule the suite applies to everything else, turned on itself:
-  # a run that reached no verdict is a failure, and it has to say WHICH.
-  case $_out in
-  *"ok   $_n"*|*"skip $_n"*|*FAIL*) ;;
-  *) _rc=1; _silent="$_silent $_n" ;;
+  [ -n "$_streamed" ] || cat "$_od/$_n.out" 2>/dev/null
+  read -r _r _ms 2>/dev/null < "$_od/$_n.rc" || { _r=lost; _ms=0; }
+  [ -n "$_streamed" ] || [ -z "$_time" ] || printf '  (%s: %d.%03ds)\n' \
+    "$_n" $((_ms / 1000)) $((_ms % 1000))
+  _slow="$_slow$_ms $_n
+"
+  _v=$(grep -E '^(ok|skip|SKIP|FAIL)([ :]|$)' "$_od/$_n.out" | tail -1)
+  case $_r:$_v in
+  0:ok*) _ok=$((_ok + 1)) ;;
+  0:skip*|0:SKIP*) _skip=$((_skip + 1)) ;;
+  0:FAIL*) _bad="$_bad$_n: exited 0 but its verdict is FAIL
+" ;;
+  0:) _bad="$_bad$_n: exited 0 WITHOUT a verdict (no ok/skip/FAIL line)
+"; _quiet="$_quiet $_n" ;;
+  lost:*) _bad="$_bad$_n: left no exit status (the runner lost it)
+" ;;
+  *:ok*|*:skip*|*:SKIP*) _bad="$_bad$_n: printed '${_v%%[ :]*}' but exited $_r
+" ;;
+  *:FAIL*) _bad="$_bad$_n: FAILED (exit $_r)
+" ;;
+  *) _bad="$_bad$_n: exited $_r WITHOUT a verdict
+"; _quiet="$_quiet $_n" ;;
   esac
 done
-if [ -n "$_silent" ]; then
-  printf '\nNO VERDICT from:%s\n' "$_silent"
-  printf 'Each exited without printing ok/skip/FAIL, so it neither\n'
-  printf 'passed nor reported why. The usual cause is `set -e` plus an\n'
-  printf 'unguarded $(...) around a command that now exits non-zero:\n'
-  printf 'add `|| true` where the output is what is wanted.\n'
-  # AND THEN IT SAYS WHERE, by re-running the test under `sh -x` and printing
-  # the tail of the trace. Naming the file was the old fix and it is only half
-  # of one: under `set -e` the shell dies with no output at all, so "mux-kill
-  # went quiet" is where the investigation STARTS and there is nothing to go on.
-  #
-  # THE REASON THIS IS WORTH THE RE-RUN: the deaths that matter are the ones you
-  # cannot reproduce, and every one so far has been on a machine somebody else
-  # owns. macOS CI has reported two silent tests for days, and the trace is the
-  # difference between a guess about BSD tools and the failing command.
-  #
-  # ONE FILE'S INSTRUMENTATION DOES NOT SCALE, which is the other half. This
-  # suite already carries a hand-rolled `stage` tracker in mux-undo-pane.t for
-  # exactly this problem; `sh -x` gives every test the same thing for free and
-  # keeps working on tests nobody has thought about yet.
-  #
-  # ONLY ON THE FAILURE PATH, so a green run pays nothing. SERIAL too: a
-  # silent death is the case where contention is a live suspect, so the
-  # re-run must not add any.
-  for _n in $_silent; do
-    printf '\n--- %s, last 15 lines of `sh -x` -------------------------\n' \
-      "$_n"
-    sh -x "$_dir/$_n.t" 2>&1 | tail -15
+
+# --- where the quiet ones died --------------------------------------------
+# ONLY ON THE FAILURE PATH, so a green run pays nothing, and SERIAL, since a
+# silent death is exactly where contention is a suspect.
+if [ -n "$_quiet" ] && [ -n "$_retrace" ]; then
+  for _n in $_quiet; do
+    printf '\n--- %s died without a verdict; last 15 lines of sh -x:\n' "$_n"
+    sh -x "$_dir/$_n.t" >"$_od/$_n.x" 2>&1 </dev/null
+    tail -15 "$_od/$_n.x"
   done
+  # shellcheck disable=SC2016  # the backticks and $(...) are the text
+  printf '\nThe usual cause is `set -e` plus an unguarded $(...) or a\n'
+  printf 'false test left of &&: the trace above ends at the command.\n'
 fi
-if [ "$_rc" -ne 0 ]; then
-  # A FAILURE SUMMARY AT THE END, because the per-test lines scroll and a
-  # failure is printed FIRST when the failing test sorts early. `lint`
-  # sorts first, and eight releases went out red while `test/run | tail`
-  # showed a reassuring `ok setup`. The verdict has to be the last thing
-  # on screen, not the first.
-  printf 'SOME MUX TESTS FAILED. Scroll up, or: sh test/run | grep FAIL\n'
+if [ -n "$_time" ]; then
+  printf 'slowest:'
+  printf '%s' "$_slow" | sort -rn | head -3 | while read -r _ms _n; do
+    printf ' %s %d.%03ds' "$_n" $((_ms / 1000)) $((_ms % 1000))
+  done
+  echo
 fi
-if [ "$_rc" -eq 0 ]; then
-  echo "all mux tests passed"
-  # The corpus VALIDATOR ran above (test/mutants.t); the mutations
-  # themselves take minutes, so they stay an explicit command. Say so, or
-  # a green suite reads as "every guard is confirmed to bite" when only
-  # the corpus-vs-code agreement was checked.
-  echo "note: guards are confirmed by 'sh test/mutate' (slower, separate)"
+
+# --- the verdict, LAST, where `| tail -1` sees it -------------------------
+printf '%s' "$_notes"
+# shellcheck disable=SC2086  # the split IS the count
+set -- $_names
+if [ -z "$_bad" ]; then
+  printf 'all %s tests passed (%d ok, %d skipped)\n' "$_name" "$_ok" "$_skip"
+  exit 0
 fi
-exit "$_rc"
+printf '\n%s' "$_bad"
+printf 'FAIL %s: %d of %d tests failed (%d ok, %d skipped)\n' "$_name" \
+  "$(printf '%s' "$_bad" | grep -c .)" "$#" "$_ok" "$_skip"
+exit 1
