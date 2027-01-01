@@ -22,6 +22,10 @@
 #                      coverage, which has happened here
 #   MUT_TIMEOUT        seconds per run (default 120): a mutant can turn a
 #                      bounded loop into an unbounded one
+#   MUT_JOBS           mutants run at once (default 1). Each test's jail
+#                      unshares everything (its own /tmp, HOME, pids, net),
+#                      so runs cannot collide; what they share is the CPU,
+#                      and a timing-sensitive test is the risk under load
 # Each record's %run is `sh test/NAME.t`, which enters test/jail itself.
 #
 # Usage: sh test/mutate [name ...]      (default: the whole corpus)
@@ -33,4 +37,5 @@ _n=$#
 for _a in "$@"; do set -- "$@" --only "$_a"; done
 shift "$_n"
 exec "$HERE/test/mutate-driver" -C "$HERE" --require-expect \
-  --timeout "${MUT_TIMEOUT:-120}" "$@" "$HERE/test/mutants.rec"
+  --timeout "${MUT_TIMEOUT:-120}" -j "${MUT_JOBS:-1}" "$@" \
+  "$HERE/test/mutants.rec"
