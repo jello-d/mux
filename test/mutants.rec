@@ -11834,3 +11834,12 @@ $(wc -l <"$_d/offbox" | tr -d ' ')
 $(sort -u "$_d/offbox" | wc -l | tr -d ' ')
 %expect offbox-reported
 %end
+%mutation mux-share-inherited-wins
+%file bin/mux
+%run sh test/mux-skill.t
+%old
+MUX_SHARE=${_self%/*}/../share
+%new
+[ -d "${MUX_SHARE:-}" ] || MUX_SHARE=${_self%/*}/../share
+%expect an inherited MUX_SHARE
+%end

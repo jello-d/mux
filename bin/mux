@@ -176,13 +176,12 @@ MUX_LIB=${_self%/*}/../lib
 # layout), lives in share, a sibling of bin/ and libexec/ under the prefix.
 # User layouts and the integrator OVERLAY (context, hosts) live in $MUX_DIR.
 #
-# Respect an exported $MUX_SHARE ONLY while it points at a real directory. A
-# stale one (inherited from a long-running tmux server whose install has since
-# moved) would send every include and theme lookup to a dead path. Unset or
-# dangling, self-locate the sibling share/.
-if [ -n "${MUX_SHARE:-}" ] && [ -d "$MUX_SHARE" ]; then :   # a valid override
-else MUX_SHARE=${_self%/*}/../share
-fi
+# ALWAYS THE SIBLING share/, WHATEVER IS INHERITED. mux exports it into every
+# session it builds, so every shell there carries one; honouring it let a mux
+# from another install (a checkout, an upgrade beside the old one) read THAT
+# install's data, silently: a newer mux saw no agent file the old share
+# lacked. Data is the running mux's own; an override is $MUX_DIR, read first.
+MUX_SHARE=${_self%/*}/../share
 export MUX_DIR MUX_SHARE   # the helper verbs (mux themes ...) inherit both
 
 # The capability manifest is libexec/mux-capabilities. The VERB LISTS stay

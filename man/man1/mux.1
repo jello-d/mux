@@ -3587,11 +3587,16 @@ else
 .IR ~/.config/mux .
 .TP
 .B MUX_SHARE
-Shipped package data (themes, layouts, agents, the tmux fragments). Default the
+Shipped package data (themes, layouts, agents, the tmux fragments): ALWAYS the
 .I share
-sibling of the
+sibling of the running
 .B mux
-binary's prefix.
+binary's prefix. mux sets it for its helpers and hooks and ignores an inherited
+value, since every shell in a session carries the exporting install's: a mux
+from another install (a checkout, or an upgrade beside the old one) reads its
+own data. To override shipped data, put it in
+.BR $MUX_DIR ,
+which is read first.
 .TP
 .B MUX_LOG
 Where the log goes, and whether there is one. Three\-valued on purpose, since

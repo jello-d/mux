@@ -96,7 +96,19 @@ so an agent in a repo with no tmux reads it as instructions anyway"
 # so it has to be refused here rather than emitted.
 mkdir -p "$T/share/skills/bare"
 echo '# just a body' >"$T/share/skills/bare/AGENTS.md"
-bare() { MUX_SHARE=$T/share "$HERE/bin/mux" "$@"; }
+t_share_prefix "$T/share"
+bare() { "$T_SPREFIX/bin/mux" "$@"; }
+
+# AN INHERITED MUX_SHARE IS NOT THIS MUX'S DATA. Every shell in a session
+# carries the exporting install's, so a mux from another install (a checkout
+# run from a session of the installed one) read THAT tree: here a real but
+# empty directory, which used to hide the shipped skill.
+mkdir -p "$T/othershare"
+MUX_SHARE=$T/othershare "$HERE/bin/mux" skill >"$T/inh" 2>"$T/inh.err" \
+  || fail "an inherited MUX_SHARE replaced mux's own share: $(cat \
+"$T/inh.err")"
+grep -q '^name: ' "$T/inh" || fail "an inherited MUX_SHARE: the skill read
+[$(head -3 "$T/inh")]"
 _rc=0; bare skill bare >"$T/out" 2>"$T/err" || _rc=$?
 [ "$_rc" = 1 ] || fail "a skill with no frontmatter.yaml must fail, got $_rc"
 

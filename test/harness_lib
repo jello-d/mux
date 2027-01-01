@@ -220,11 +220,12 @@ trap "rm -rf $_CLEAN" EXIT INT TERM
 # A test that wants $TMUX sets it to a fake value itself, and they all do.
 #
 # AND `MUX_SHARE` IS THE SAME HOLE, found 2026-09-30 by falling into it.
-# `bin/mux` EXPORTS it into every session it builds, and honours an inherited
-# one whenever it is a real directory, so a suite run from inside mux had it
-# pointing at the INSTALLED tree. Every test asserting on shipped `share/` DATA
-# (a theme, an agent descriptor, a partition, the tmux fragment, a skill) could
-# therefore be reading a different tree from the one under test, and passing or
+# `bin/mux` EXPORTS it into every session it builds, and used to honour an
+# inherited one, so a suite run from inside mux had it pointing at the
+# INSTALLED tree. bin/mux ignores it now; a helper run directly does not.
+# Every test asserting on shipped `share/` DATA (a theme, an agent
+# descriptor, a partition, the tmux fragment, a skill) could therefore be
+# reading a different tree from the one under test, and passing or
 # failing about the wrong files. Measured: a probe of the shipped
 # `global.partition` read tackup's deployed clone and reported the line I had
 # just deleted from the checkout.
@@ -568,6 +569,19 @@ t_prefix() {   # -> $T_PREFIX, a runnable mux whose lib/ is yours to break
   cp -R "$HERE/lib" "$T_PREFIX/lib"
   ln -s "$HERE/libexec" "$T_PREFIX/libexec"
   ln -s "$HERE/share" "$T_PREFIX/share"
+}
+
+# A MUX WHOSE share/ IS A FIXTURE. bin/mux reads only its own sibling
+# share/ (an inherited MUX_SHARE is ignored), so a test that wants its own
+# shipped data runs a copy of bin/mux whose share/ is that directory.
+t_share_prefix() {   # <share dir> -> $T_SPREFIX/bin/mux reads that share
+  T_SPREFIX=$T/t_share_prefix
+  rm -rf "$T/t_share_prefix"
+  mkdir -p "$T_SPREFIX/bin"
+  cp "$HERE/bin/mux" "$T_SPREFIX/bin/mux"
+  ln -s "$HERE/lib" "$T_SPREFIX/lib"
+  ln -s "$HERE/libexec" "$T_SPREFIX/libexec"
+  ln -s "$1" "$T_SPREFIX/share"
 }
 
 # THE TWO PROPERTIES A LAZILY SOURCED LIB OWES, and they are invisible to

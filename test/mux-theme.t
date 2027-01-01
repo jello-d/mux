@@ -66,17 +66,19 @@ exit 0
 EOF
 chmod +x "$T/bin/tmux"
 
+# THE FIXTURE THEMES ARE SHIPPED DATA, so they are a mux's own share/.
+t_share_prefix "$T/share"
 # Inside a session (the normal case for theme).
 mux() {
   ( cd "$T/proj" && env TMUX=/tmp/fake/global,1,0 PATH="$T/bin:$PATH" \
-    MUX_DIR="$T/conf" MUX_SHARE="$T/share" MUX_CACHE="$T/cache" \
-    "$HERE/bin/mux" "$@" ) 2>&1
+    MUX_DIR="$T/conf" MUX_CACHE="$T/cache" \
+    "$T_SPREFIX/bin/mux" "$@" ) 2>&1
 }
 # Outside any session.
 mux_out() {
   ( cd "$T/proj" && env -u TMUX PATH="$T/bin:$PATH" \
-    MUX_DIR="$T/conf" MUX_SHARE="$T/share" MUX_CACHE="$T/cache" \
-    "$HERE/bin/mux" "$@" ) 2>&1
+    MUX_DIR="$T/conf" MUX_CACHE="$T/cache" \
+    "$T_SPREFIX/bin/mux" "$@" ) 2>&1
 }
 applied() { cat "$OPT" 2>/dev/null; }
 reset() { : >"$OPT"; rm -f "$T/conf/profiles" "$T/conf/profiles.d"/*.profile; }
@@ -180,7 +182,7 @@ mux theme bbb >/dev/null
 # names itself and exits 1.
 muxp() {
   ( cd "$T/proj" && env TMUX=/tmp/fake/global,1,0 PATH="$T/bin:$PATH" \
-    MUX_DIR="$T/conf" MUX_SHARE="$T/share" MUX_CACHE="$T/cache" \
+    MUX_DIR="$T/conf" MUX_CACHE="$T/cache" \
     "$T_PREFIX/bin/mux" "$@" ) 2>&1
 }
 t_lib_lazy muxp mux-theme_lib theme ls
