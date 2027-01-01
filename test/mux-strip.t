@@ -590,6 +590,8 @@ case "$*" in
 *show-options*)  printf '\n' ;;
 *list-clients*)  printf '/dev/pts/0 161x64 alpha 1\n' ;;
 *client_width*)  printf '161x64 161x63 latest on alpha\n' ;;
+# The queue flush asks the pane's class: an agent pane takes messages.
+*@mux-control*)  printf 'agent\t\n' ;;
 esac
 exit 0
 EOF
@@ -618,6 +620,43 @@ render delta 400 >/dev/null
 [ ! -e "$_qr/9" ] \
   || fail "a dead pane's queue survived: [$(ls -A "$_qr/9" | tr '\n' ' ')]"
 [ -f "$_qr/1/.done" ] || fail "pruned a live pane's queue"
+
+# A QUEUED MESSAGE IS NEVER GIVEN UP: one held on a pane that then sat idle
+# (its flush found the queue locked, or a draft) is retried by the render,
+# not left for an idle that may never come. Not while the pane is blocked,
+# not while its idle is fresh or a send just went in, and once per 30s.
+rm -f "$_qr/1/3" "$_qr/1/.seq" "$_qr/1/.done"
+printf '1 -\nheld text' >"$_qr/1/5"
+_rqs=$T/run/mux/agent-state/global/1
+render delta 400 >/dev/null
+[ ! -e "$_qr/1/.kick" ] || fail "a BLOCKED pane's queue was flushed"
+printf '%s 0 %%1 %s - alpha\n' idle "$(date +%s)" >"$_rqs"
+render delta 400 >/dev/null
+[ ! -e "$_qr/1/.kick" ] || fail "a fresh idle's queue was retried at once"
+st %1 idle alpha
+date +%s >"$_rqs.sent"
+render delta 400 >/dev/null
+[ ! -e "$_qr/1/.kick" ] || fail "retried a queue a send had just served"
+rm -f "$_rqs.sent"
+_rqk=$(($(date +%s) - 5))
+echo "$_rqk" >"$_qr/1/.kick"
+render delta 400 >/dev/null
+[ "$(cat "$_qr/1/.kick")" = "$_rqk" ] \
+  || fail "a queue retried 5s ago was retried again: $(cat "$_qr/1/.kick")"
+rm -f "$_qr/1/.kick"
+render delta 400 >/dev/null
+[ -e "$_qr/1/.kick" ] || fail "an idle pane's held queue was not retried"
+# The flush it started DELIVERS (and its lock is gone when it exits).
+_rqn=0
+while [ "$_rqn" -lt 100 ]; do
+  [ -e "$_qr/1/5" ] || [ -e "$_qr/1.lock" ] || break
+  sleep 0.1; _rqn=$((_rqn + 1))
+done
+[ ! -e "$_qr/1/5" ] || fail "the retried flush did not deliver the message"
+_rqf=$(cut -d' ' -f1,2 "$_qr/1/.done" 2>/dev/null || true)
+[ "$_rqf" = '5 delivered' ] || fail "the retried message's fate: [$_rqf]"
+rm -f "$_qr/1/.done" "$_qr/1/.kick" "$_rqs.sent" "$_rqs.turn" "$_rqs.why"
+st %1 blocked alpha
 
 # --- the render KEEPS NO SCRATCH, and that is a bug fix -------------------
 # It has to measure the strip's WIDTH before drawing it, so the records exist

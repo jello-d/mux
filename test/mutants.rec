@@ -2659,9 +2659,9 @@ true
 %file libexec/mux-agent
 %run sh test/mux-agent.t
 %old
-      [ "$_sack_prompt" -eq 1 ] || _refuse blocked --answer-prompt
+      if [ "$_sack_prompt" -eq 0 ]; then
 %new
-      :
+      if [ "$_sack_prompt" -eq 0 ] && [ "$_snow" -eq 0 ]; then
 %expect grant-rc
 %end
 
@@ -7528,7 +7528,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
   [ "$_sclass" != human ] || _refuse human ''
 %new
   :
-%expect blk-reason
+%expect blk-rc
 %end
 
 %mutation class-effective-takes-session-mode
@@ -9759,9 +9759,9 @@ MUX_PIN_CLASS='[1234567]'
 %file libexec/mux-agent-state-render
 %run sh test/mux-strip.t
 %old
-        "$_qp/.done" "$_qp.lock/at" 2>/dev/null || true
+        "$_qp/.done" "$_qp/.kick" "$_qp.lock/at" 2>/dev/null || true
 %new
-        "$_qp.lock/at" 2>/dev/null || true
+        "$_qp/.kick" "$_qp.lock/at" 2>/dev/null || true
 %expect a dead pane's queue survived
 %end
 
@@ -10360,8 +10360,10 @@ MUX_ST_TEXT_MAX=999
 %run sh test/mux-agent.t
 %old
     mux_dlv_settle "${_rp:-global}" "$_spane" "$_sseq"
+    # --now JOINED THE TURN ALREADY RUNNING, which no turn start will claim.
 %new
     :
+    # --now JOINED THE TURN ALREADY RUNNING, which no turn start will claim.
 %expect send-fate
 %end
 
@@ -10805,4 +10807,115 @@ _busy_shown() { :; }
 %new
     _ok "the draft was sent WITH the message: [$_asked]" ;;
 %expect moved-merged
+%end
+
+%mutation blocked-send-refused-again
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+        [ "$_snow" -eq 0 ] && [ "$_senter" -eq 1 ] \
+          || _refuse blocked --answer-prompt
+%new
+        _refuse blocked --answer-prompt
+%expect hyb-blk-rc
+%end
+
+%mutation blocked-send-now-types-into-the-prompt
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+        [ "$_snow" -eq 0 ] && [ "$_senter" -eq 1 ] \
+%new
+        [ "$_senter" -eq 1 ] \
+%expect hyb-blk--now-rc
+%end
+
+%mutation blocked-send-no-enter-pastes-into-the-prompt
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+        [ "$_snow" -eq 0 ] && [ "$_senter" -eq 1 ] \
+%new
+        [ "$_snow" -eq 0 ] \
+%expect hyb-blk--no-enter-rc
+%end
+
+%mutation blocked-send-pasted-not-queued
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+        [ "$_sack_prompt" -eq 1 ] || { _send_queue; return 0; }
+%new
+        :
+%expect hyb-blk-status
+%end
+
+%mutation blocked-refusal-hides-the-queue
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+    if [ "$1" = blocked ] && [ "$_sack_prompt" -eq 0 ]; then
+%new
+    if false; then
+%expect hyb-blk--now-says
+%end
+
+%mutation held-queue-never-retried
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+        [ "$st" = idle ] && _requeue "$f"
+%new
+        :
+%expect held queue was not retried
+%end
+
+%mutation held-queue-retried-while-blocked
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+        [ "$st" = idle ] && _requeue "$f"
+%new
+        _requeue "$f"
+%expect BLOCKED pane's queue was flushed
+%end
+
+%mutation held-queue-retried-on-a-fresh-idle
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+  [ $((_unow - ep)) -ge 10 ] 2>/dev/null || return 0
+%new
+  :
+%expect fresh idle's queue was retried
+%end
+
+%mutation held-queue-retried-after-a-send
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+  [ $((_unow - _rqk)) -ge 30 ] && [ $((_unow - _rqs)) -ge 15 ] || return 0
+%new
+  [ $((_unow - _rqk)) -ge 30 ] || return 0
+%expect a send had just served
+%end
+
+%mutation held-queue-retried-unthrottled
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+  [ $((_unow - _rqk)) -ge 30 ] && [ $((_unow - _rqs)) -ge 15 ] || return 0
+%new
+  [ $((_unow - _rqs)) -ge 15 ] || return 0
+%expect retried 5s ago was retried again
+%end
+
+%mutation flush-sends-to-a-blocked-pane
+%file libexec/mux-agent-flush
+%run sh test/mux-agent-deliver.t
+%old
+[ "$_st" = idle ] || exit "$MUX_EC_OK"
+%new
+[ "$_st" != working ] || exit "$MUX_EC_OK"
+%expect blocked-held
 %end

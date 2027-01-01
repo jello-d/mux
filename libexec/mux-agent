@@ -942,7 +942,9 @@ be interrupted" ;;
   #   working         QUEUED for the turn's end, unless --now types it in
   #                   mid-turn; queueing is the default because a message
   #                   landing mid-turn redirects work already under way
-  #   blocked, other  pasted and submitted as-is: the "box" on screen is a
+  #   blocked         QUEUED for the pane's next idle (the gate refused
+  #                   --now); with --answer-prompt, pasted as below
+  #   other           pasted and submitted as-is: the "box" on screen is a
   #                   dialog, and reading it as a draft would stash nothing
   #                   and press a key the dialog may treat as an answer
   #   --no-enter      pasted only, never submitted, never set aside (the
@@ -959,14 +961,11 @@ be interrupted" ;;
     case $_sstate in
       working)
         [ "$_snow" -eq 1 ] || { _send_queue; return 0; } ;;
+      blocked)
+        [ "$_sack_prompt" -eq 1 ] || { _send_queue; return 0; }
+        _send_paste; return 0 ;;
       idle|humming) ;;
-      *)
-        mux_dlv_paste "${_rp:-global}" "$_spane" "$_stext" \
-          || _out refused 1 "could not paste into $_spane"
-        _tx send-keys -t "$_spane" Enter 2>/dev/null || true
-        mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr" "$_sseq"
-        mux_dlv_settle "${_rp:-global}" "$_spane" "$_sseq"
-        return 0 ;;
+      *) _send_paste; return 0 ;;
     esac
     mux_dlv_send "${_rp:-global}" "$_spane" "$_sagent" "$_stext" \
       || _out refused 1 "$_ssess: $MUX_DLV_WHY"
@@ -976,6 +975,15 @@ be interrupted" ;;
     # --now JOINED THE TURN ALREADY RUNNING, which no turn start will claim.
     [ "$_sstate" != working ] \
       || mux_dlv_turn "${_rp:-global}" "$_spane" "$_sseq"
+  }
+
+  # _send_paste: a dialog's "box" is pasted and submitted as-is.
+  _send_paste() {
+    mux_dlv_paste "${_rp:-global}" "$_spane" "$_stext" \
+      || _out refused 1 "could not paste into $_spane"
+    _tx send-keys -t "$_spane" Enter 2>/dev/null || true
+    mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr" "$_sseq"
+    mux_dlv_settle "${_rp:-global}" "$_spane" "$_sseq"
   }
 
   # _send_queue: hold the text for the turn's end. THE TURN MAY END WHILE
@@ -1058,6 +1066,12 @@ be interrupted" ;;
       _rf_why=$(mux_send_policy_why)
       [ -n "$_rf_why" ] || _rf_why="no policy grants an override for this scope"
     fi
+    # A BLOCKED REFUSAL WITHOUT THE ACK was --now or --no-enter: say that a
+    # plain send is queued, so the caller is not left to poll and resend.
+    if [ "$1" = blocked ] && [ "$_sack_prompt" -eq 0 ]; then
+      _rf_pre="it is at a prompt, which --now or --no-enter would type into"
+      _rf_why="$_rf_pre (a plain send is queued for its next idle); $_rf_why"
+    fi
     printf '{"status":"refused","reason":%s,"override":%s,' \
       "$(mux_json_str "$1")" "$(mux_json_str "$_rf_av")"
     printf '"partition":%s,"session":%s,"window":%s,"class":%s,' \
@@ -1102,13 +1116,23 @@ be interrupted" ;;
   # exactly what it means, and what it means is that the TURN IS OVER and the
   # agent is sitting at a prompt. It is strictly as available as `idle`, so
   # it is strictly as ordinary, and the background job is not the agent.
+  # BLOCKED IS QUEUED like working (contract 23): the message waits for the
+  # pane to be idle, after the person's answer, and never goes into the
+  # prompt. It waits through any number of blocks and turns: the flush sends
+  # only to an idle pane and leaves it queued otherwise. TYPING INTO THE
+  # PROMPT is the one thing that needs an override: `--now` and `--no-enter`
+  # (which would put text in the dialog) refuse without `--answer-prompt`.
   case $_sstate in
     idle|working|humming) ;;
     blocked)
-      [ "$_sack_prompt" -eq 1 ] || _refuse blocked --answer-prompt
-      mux_send_allowed blocked "${_rp:-global}" "$_ssess" \
-        "${_swin:-}" "$_sclass" || _refuse blocked --answer-prompt
-      [ "$_sclass" != human ] || _refuse blocked --answer-prompt ;;
+      if [ "$_sack_prompt" -eq 0 ]; then
+        [ "$_snow" -eq 0 ] && [ "$_senter" -eq 1 ] \
+          || _refuse blocked --answer-prompt
+      else
+        mux_send_allowed blocked "${_rp:-global}" "$_ssess" \
+          "${_swin:-}" "$_sclass" || _refuse blocked --answer-prompt
+        [ "$_sclass" != human ] || _refuse blocked --answer-prompt
+      fi ;;
     *)
       [ "$_sack_blind" -eq 1 ] || _refuse unknown --blind
       mux_send_allowed unknown "${_rp:-global}" "$_ssess" \

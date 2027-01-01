@@ -370,4 +370,25 @@ agent_rec "$REC" working %4 100 sess
 "$HERE/libexec/mux-agent-flush" global %4
 eq working-held "$(cat "$TX/submitted")" ''
 
+# A BLOCKED pane holds it, through any number of blocks and turns: the
+# queue never gives up, it waits for an idle (contract 23). A block and a
+# turn start no flush; the flush itself holds it while not idle.
+for _bs in blocked working blocked; do
+  : >"$TX/runshell"
+  agent_rec "$REC" working %4 100 sess
+  _ba=; [ "$_bs" != blocked ] || _ba=--asked
+  TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
+    "$HERE/libexec/mux-agent-state-emit" "$_bs" $_ba --source Test \
+    </dev/null >/dev/null 2>&1
+  [ ! -s "$TX/runshell" ] || fail "a $_bs pane started a flush"
+  agent_rec "$REC" "$_bs" %4 100 sess
+  "$HERE/libexec/mux-agent-flush" global %4
+  eq "$_bs-held" "$(cat "$TX/submitted")" ''
+  [ -n "$(mux_dlv_oldest "$QD")" ] || fail "a $_bs pane dropped the message"
+done
+# ... and the idle that finally comes delivers it.
+agent_rec "$REC" idle %4 100 sess
+"$HERE/libexec/mux-agent-flush" global %4
+eq blocked-then-idle "$(sed -n 1p "$TX/submitted")" 'not now'
+
 pass

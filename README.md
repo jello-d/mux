@@ -860,10 +860,12 @@ So richer outcomes go in the payload, where they cost nothing. The shape is
 stable or the capability number moves (`mux capabilities` declares `agent
 contract N`).
 
-**`send` is the hook a higher layer needs, and the one with teeth.** mux refuses
-to type into a pane that is `blocked` (sitting at a prompt addressed to a
-person) or that it knows nothing about. An override exists, and it cannot live
-anywhere
+**`send` is the hook a higher layer needs, and the one with teeth.** mux never
+types into a pane that is `blocked` (sitting at a prompt addressed to a
+person) or that it knows nothing about. A message for a blocked pane is
+queued, like one for a working pane, and goes in at its next idle, after the
+person's answer. Typing into the prompt itself needs an override, which cannot
+live anywhere
 the governed party can reach: a command-line flag is forgeable and `$MUX_DIR` is
 user-owned by design, so the policy is a root-owned file
 (`/etc/mux/send-policy`), allowlist-only, scoped as finely as one window. mux
@@ -947,8 +949,8 @@ mux agent peers              who is here, what each is doing, who drives it
 mux agent read NAME [-n N]   capture that session's agent pane
 mux agent wait NAME STATE    block until it gets there (-t SECONDS)
 mux agent wait NAME --id ID  block until the turn that message started ends
-mux agent send NAME TEXT     hand it work (refuses a blocked or unknown pane),
-                             answering the message's id
+mux agent send NAME TEXT     hand it work (queued while working or blocked,
+                             refuses an unknown pane), answering its id
   ... --from [--reply ID]    sign it with your address (and the one answered)
   ... --window NAME|@ID      which worker, on read, send and class
 mux agent open SESSION       open a worker's window, detached, answering its id

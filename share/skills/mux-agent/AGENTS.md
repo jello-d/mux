@@ -571,25 +571,33 @@ A `blocked` agent is sitting at a prompt addressed to a *person*. If you type
 into it, you have approved something on a human's behalf that they never saw.
 That is not a mistake mux can undo for you.
 
-So `mux agent send` refuses a `blocked` pane, even in a hybrid session:
+So `mux agent send` never types into a `blocked` pane. An ordinary message
+to one is QUEUED, exactly as for a `working` pane: `"status":"queued"` with
+an `id`, delivered when the pane is next idle, after the person has answered.
+It stays queued however many times the pane blocks or works first; check it
+with `mux agent queue --id ID`, cancel it with `mux agent queue --drop ID`.
+
+What is refused is typing INTO the prompt: `--now` or `--no-enter` to a
+blocked pane, even in a hybrid session:
 
 ```json
 {"status":"refused","reason":"blocked","override":"none","class":"hybrid",
- "message":"api: no policy grants an override for this scope"}
+ "message":"api: it is at a prompt, which --now or --no-enter would type
+            into (a plain send is queued for its next idle); ..."}
 ```
 
-and a human one in every state, with `reason` `human`.
+and a human pane in every state, with `reason` `human`.
 
-What to do when you see that: **tell the human.** Say which session is
-blocked, and what it is asking if you can see it with `mux agent read`. That
-is the useful thing you can do, and it is usually what was wanted anyway.
+If the prompt is holding up work you care about: **tell the human.** Say
+which session is blocked, and what it is asking if you can see it with
+`mux agent read`.
 
 ### When an override exists
 
 Some panes are agent-supervised - workers spawned by an orchestrator, with an
 agent accountable for them rather than a person. An operator can permit those
 to be answered, in a root-owned policy you cannot edit. When that is the case,
-the refusal says so:
+a refused `--now` says so:
 
 ```json
 {"status":"refused","reason":"blocked","override":"available",

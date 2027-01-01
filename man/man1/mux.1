@@ -2978,15 +2978,19 @@ which is
 .B mux go
 plus this and which the layer above composes in two lines.
 .IP
-IT REFUSES TO TYPE INTO A PANE MUX CANNOT VOUCH FOR: one that is
-.B blocked
-(sitting at a permission prompt) or whose state mux cannot classify. A peer
-that can answer another agent's approval prompt is a way for agents to approve
-each other and route around the person.
+IT NEVER TYPES INTO A PROMPT ADDRESSED TO A PERSON, nor into a pane whose
+state mux cannot classify. A peer that can answer another agent's approval
+prompt is a way for agents to approve each other and route around the person.
 .B idle
 and
 .B working
-are ordinary.
+are ordinary, and a message for a
+.B blocked
+pane is QUEUED (below): it waits for the person's answer.
+.B \-\-now
+and
+.B \-\-no\-enter
+to a blocked pane would type into the prompt, and refuse.
 .IP
 EVERY SUBMITTED MESSAGE HAS AN
 .BR id ,
@@ -2995,11 +2999,16 @@ EVERY SUBMITTED MESSAGE HAS AN
 .B \-\-no\-enter
 answers null, since it submits nothing.
 .IP
-A WORKING AGENT'S MESSAGE IS QUEUED, not typed in: a message landing
-mid\-turn redirects work already under way. The answer is status
+A WORKING OR BLOCKED AGENT'S MESSAGE IS QUEUED, not typed in: a message
+landing mid\-turn redirects work already under way, and one landing in a
+prompt would answer it. The answer is status
 .B queued
-(exit 0), and the pane's next turn END delivers the oldest one, a message
-per turn.
+(exit 0), and the pane's next
+.B idle
+delivers the oldest one, a message per turn. A queued message is never given
+up: a pane that blocks again or starts another turn keeps it, and one left
+sitting idle with a message still held (a draft in the way) is retried by
+the render.
 The gates are asked again at delivery, so a session switched to
 .B human
 in the meantime holds it.
@@ -3042,7 +3051,9 @@ and whether a draft was
 .BR stashed .
 A
 .B blocked
-pane is answered as\-is: its "box" is a dialog.
+pane sent
+.B \-\-answer\-prompt
+is answered as\-is: its "box" is a dialog.
 .IP
 .B mux agent interrupt " " \fISESSION\fR
 presses the agent's own
@@ -3312,7 +3323,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 22" ,
+.BR "agent contract 23" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP

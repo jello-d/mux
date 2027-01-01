@@ -286,6 +286,38 @@ _unstale() {   # <record file>
   return 0
 }
 
+# A QUEUE HELD ON AN IDLE PANE IS RETRIED, because a queued message is
+# never given up and the idle that should have sent it may be the last one
+# for a while: its flush found the queue locked, or a draft the agent cannot
+# set aside, and the pane then sat at its prompt. Only after the emit's own
+# flush has had its chance (idle for 10s, no send in the last 15s, which also
+# covers a turn whose start has not been reported yet) and at most once per
+# 30s per pane (`.kick`). The flush decides everything else: it re-reads the
+# state and class, and leaves the message queued unless the pane is idle.
+_requeue() {   # <record file>
+  [ -n "${_rqr:-}" ] || _rqr=$(mux_agent_queue_root "${dir##*/}")
+  _rqd=$_rqr/${pane#%}
+  [ -d "$_rqd" ] || return 0
+  _rqn=
+  for _rqf in "$_rqd"/*; do
+    case ${_rqf##*/} in ''|*[!0-9]*) continue ;; esac
+    _rqn=1; break
+  done
+  [ -n "$_rqn" ] || return 0
+  [ -n "${_unow:-}" ] || _unow=$(date +%s)
+  [ $((_unow - ep)) -ge 10 ] 2>/dev/null || return 0
+  _rqk=0 _rqs=0
+  read -r _rqk 2>/dev/null <"$_rqd/.kick" || true
+  read -r _rqs 2>/dev/null <"$1.sent" || true
+  case $_rqk in ''|*[!0-9]*) _rqk=0 ;; esac
+  case $_rqs in ''|*[!0-9]*) _rqs=0 ;; esac
+  [ $((_unow - _rqk)) -ge 30 ] && [ $((_unow - _rqs)) -ge 15 ] || return 0
+  printf '%s\n' "$_unow" 2>/dev/null >"$_rqd/.kick" || return 0
+  ( exec "$_libexec/mux-agent-flush" "${dir##*/}" "$pane" \
+    </dev/null >/dev/null 2>&1 ) &
+  return 0
+}
+
 _RREC=
 if [ -d "$dir" ] && [ -n "${live# }" ]; then
   for f in "$dir"/*; do
@@ -316,6 +348,7 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
 "
         [ "$st" = blocked ] && _unblock "$f"
         [ "$st" = working ] && _unstale "$f"
+        [ "$st" = idle ] && _requeue "$f"
         continue ;;
     esac
     # The sidecars go WITH the record they describe, or a pruned pane leaves
@@ -332,7 +365,7 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
       case ${_qp##*/} in ''|*[!0-9]*) continue ;; esac
       case "$live" in *" %${_qp##*/} "*) continue ;; esac
       rm -f "${_qp:?}"/* "$_qp/.seq" "$_qp/.new" "$_qp/.sending" \
-        "$_qp/.done" "$_qp.lock/at" 2>/dev/null || true
+        "$_qp/.done" "$_qp/.kick" "$_qp.lock/at" 2>/dev/null || true
       rmdir "$_qp" "$_qp.lock" 2>/dev/null || true
     done
   fi

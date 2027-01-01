@@ -892,12 +892,35 @@ MODE=none run send alpha 'y' --answer-prompt; unset MODE
 eq blk-ack-rc "$RC" 1
 eq blk-ack-override "$(jq 'd["override"]')" none
 
-# A HYBRID PANE THAT IS BLOCKED is still refused with no policy: the mode
-# admits ordinary messages, never an answer to a prompt.
+# A HYBRID PANE THAT IS BLOCKED takes an ordinary message QUEUED (contract
+# 23), as a working one does: it waits for the pane's next idle, after the
+# person's answer, and nothing is typed into the prompt.
+: >"$CAPLOG"
 run send alpha 'y'
-eq hyb-blk-rc "$RC" 1
-eq hyb-blk-reason "$(jq 'd["reason"]')" blocked
+eq hyb-blk-rc "$RC" 0
+eq hyb-blk-status "$(jq 'd["status"]')" queued
+eq hyb-blk-delivery "$(jq 'd["delivery"]')" queued
 eq hyb-blk-class "$(jq 'd["class"]')" hybrid
+_bid=$(jq 'd["id"]')
+case $_bid in 1-[0-9]*) ;; *) fail "a blocked send answered id [$_bid]" ;; esac
+grep -qE 'paste-buffer|send-keys' "$CAPLOG" \
+  && fail "a queued send typed into a blocked pane: $(cat "$CAPLOG")"
+run queue --id "$_bid"
+eq hyb-blk-held "$(jq 'd["state"]')" queued
+run queue --drop "$_bid"
+eq hyb-blk-drop "$RC" 0
+# TYPING INTO THE PROMPT still needs the override: --now and --no-enter
+# refuse, and say that a plain send would have queued.
+for _bf in --now --no-enter; do
+  : >"$CAPLOG"
+  run send alpha 'y' "$_bf"
+  eq "hyb-blk$_bf-rc" "$RC" 1
+  eq "hyb-blk$_bf-reason" "$(jq 'd["reason"]')" blocked
+  eq "hyb-blk$_bf-says" "$(jq '"queued for its next idle" in d["message"]')" \
+    True
+  grep -qE 'paste-buffer|send-keys' "$CAPLOG" \
+    && fail "$_bf typed into a blocked pane: $(cat "$CAPLOG")"
+done
 
 # --- HUMAN REFUSES IN EVERY STATE ----------------------------------------
 # `bravo` is WORKING, which a hybrid session takes. A human one takes
@@ -1078,7 +1101,7 @@ eq agent-nopol-override "$(jq 'd["override"]')" none
 # that does know passes the flag up front and pays nothing. That signal is why
 # there is no standing always-open grant.
 pol 'send-blocked control:agent'
-CLASS=agent run send alpha 'y'; unset CLASS
+CLASS=agent run send alpha 'y' --now; unset CLASS
 eq grant-rc "$RC" 1
 eq grant-override "$(jq 'd["override"]')" available
 eq grant-msg "$(jq '"--answer-prompt" in d["message"]')" True
@@ -1694,14 +1717,20 @@ CLASS=agent run send alpha --window worker 'queued'; unset CLASS
 [ "$RC" = 0 ] || fail "an idle worker was refused because a SIBLING window is
 blocked, which is the session-wide verdict leaking into a per-window ask:
 rc=$RC $OUT"
+# ... and typed in at once: a blocked sibling's verdict would QUEUE it.
+[ "$(jq 'd["delivery"]')" = submitted ] || fail "an idle worker's message
+was held as if it were its SIBLING's (blocked), which is the session-wide
+verdict leaking into a per-window ask: $OUT"
 : >"$CAPLOG"
 CLASS=agent run send alpha --window main 'queued'; unset CLASS
-[ "$RC" = 1 ] || fail "a blocked pane accepted a charge with no
-acknowledgement, got rc=$RC: $OUT"
-eq r9-send-blocked "$(jq 'd["reason"]')" blocked
+[ "$RC" = 0 ] || fail "a blocked pane refused an ordinary message, which
+it should hold for its next idle: rc=$RC $OUT"
+eq r9-send-blocked "$(jq 'd["status"]')" queued
 case "$(cat "$CAPLOG")" in
-  *send-keys*) fail "it refused and typed anyway: $(cat "$CAPLOG")" ;;
+  *send-keys*|*paste-buffer*)
+    fail "it queued and typed anyway: $(cat "$CAPLOG")" ;;
 esac
+run queue --drop "$(jq 'd["id"]')"
 
 # `peers` CARRIES BOTH, which is the answer side: a caller that cannot read
 # the id cannot use the interface above.
