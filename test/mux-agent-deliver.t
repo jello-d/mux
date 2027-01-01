@@ -267,23 +267,6 @@ _rlate=$(
   mux_dlv_fate "$_RQ" 3 7
 )
 eq q-move-late "$_rlate" 'queued 5'
-# A MESSAGE BEING SETTLED IS NEVER NOWHERE. A reader asks the fate while
-# the writer settles, the order mux-agent-flush uses; released before its
-# fate was written, 45% of such reads (measured) found it in neither.
-_RQ=$T/race2; mkdir -p "$_RQ/4"; _rn=0; _rmiss=0; _rreads=0
-while [ "$_rn" -lt 150 ]; do
-  _rn=$((_rn + 1))
-  printf 'x\n' >"$_RQ/4/.$_rn.sending"
-  ( mux_dlv_finish "$_RQ" "$_RQ/4" "$_rn" ) &
-  _rw=$!
-  while kill -0 "$_rw" 2>/dev/null; do
-    _rreads=$((_rreads + 1))
-    [ -n "$(mux_dlv_fate "$_RQ" 4 "$_rn")" ] || _rmiss=$((_rmiss + 1))
-  done
-  wait "$_rw"
-done
-[ "$_rreads" -gt 0 ] || fail "q-settle-race: no read overlapped a settle"
-eq q-settle-race "$_rmiss of $_rreads" "0 of $_rreads"
 # The send left its mark, and the turn it started claims it.
 [ -f "$REC.sent" ] || fail "no .sent mark after a delivery"
 TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
@@ -410,6 +393,26 @@ done
 agent_rec "$REC" idle %4 100 sess
 "$HERE/libexec/mux-agent-flush" global %4
 eq blocked-then-idle "$(sed -n 1p "$TX/submitted")" 'not now'
+
+# A MESSAGE BEING SETTLED IS NEVER NOWHERE. A reader asks the fate while
+# the writer settles, the order mux-agent-flush uses; released before its
+# fate was written, 45% of such reads (measured) found it in neither. HERE,
+# after every check of a `.sent` mark's 15s window: the 150 rounds take
+# seconds, and on macOS CI more than 15.
+_RQ=$T/race2; mkdir -p "$_RQ/4"; _rn=0; _rmiss=0; _rreads=0
+while [ "$_rn" -lt 150 ]; do
+  _rn=$((_rn + 1))
+  printf 'x\n' >"$_RQ/4/.$_rn.sending"
+  ( mux_dlv_finish "$_RQ" "$_RQ/4" "$_rn" ) &
+  _rw=$!
+  while kill -0 "$_rw" 2>/dev/null; do
+    _rreads=$((_rreads + 1))
+    [ -n "$(mux_dlv_fate "$_RQ" 4 "$_rn")" ] || _rmiss=$((_rmiss + 1))
+  done
+  wait "$_rw"
+done
+[ "$_rreads" -gt 0 ] || fail "q-settle-race: no read overlapped a settle"
+eq q-settle-race "$_rmiss of $_rreads" "0 of $_rreads"
 
 # --- AFTER A RESTART (mux_dlv_rebind) --------------------------------------
 # A reboot: a new server ($SRV), pane numbers handed out again, and `mux
