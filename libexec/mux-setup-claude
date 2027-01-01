@@ -15,7 +15,8 @@ it would be unacceptable in the status bar.
 IT TOUCHES ONLY MUX'S OWN ENTRIES. Every other hook in the file, and every
 other key, survives (asserted in test/mux-setup.t), because the failure that
 matters here is not "mux did not get wired", it is "mux ate somebody's
-configuration".
+configuration". The planning is lib/mux_setup_lib.py's plan_hooks, which
+the Gemini writer shares.
 """
 import os
 import sys
@@ -41,51 +42,8 @@ def command_for(event):
     return "mux agent-hook %s >/dev/null 2>&1 || true" % event
 
 
-def is_ours(entry):
-    """Is this hook entry mux's?
-
-    MATCHED ON `mux agent-hook`, which also catches an entry an OLDER mux
-    wrote with different redirections, so an upgrade rewrites instead of
-    appending a second one that fires twice. It deliberately does NOT match
-    `mux agent-emit`: that is the pre-0.52 wiring an integrator may still own,
-    and silently deleting somebody else's plugin entry is not this verb's
-    business.
-    """
-    for hook in entry.get("hooks", []):
-        if "mux agent-hook" in str(hook.get("command", "")):
-            return True
-    return False
-
-
 def plan(doc, events, remove):
-    """-> (new document, list of human-readable changes). Pure."""
-    changes = []
-    hooks = dict(doc.get("hooks") or {})
-    for event in events:
-        want = command_for(event)
-        others = [e for e in (hooks.get(event) or []) if not is_ours(e)]
-        mine = [e for e in (hooks.get(event) or []) if is_ours(e)]
-        if remove:
-            if mine:
-                changes.append("remove %s" % event)
-            if others:
-                hooks[event] = others
-            else:
-                hooks.pop(event, None)
-            continue
-        # ALREADY EXACTLY RIGHT is the common case on a re-run, and saying
-        # "nothing to change" is what makes this safe in a provisioner.
-        if mine == [{"hooks": [{"type": "command", "command": want}]}]:
-            continue
-        changes.append("%s %s" % ("update" if mine else "add", event))
-        hooks[event] = others + [
-            {"hooks": [{"type": "command", "command": want}]}]
-    new = dict(doc)
-    if hooks:
-        new["hooks"] = hooks
-    else:
-        new.pop("hooks", None)
-    return new, changes
+    return mux_setup_lib.plan_hooks(doc, events, remove, command_for)
 
 
 def main():

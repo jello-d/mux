@@ -31,7 +31,8 @@ for _case in 'UserPromptSubmit working' 'PostToolUse working' \
        'SubagentStop working' 'Notification blocked' \
        'Stop idle' 'StopFailure idle' 'SessionStart idle' \
        'PermissionRequest blocked' 'PreInvocation working' \
-       'PostInvocation working'; do
+       'PostInvocation working' 'BeforeAgent working' 'AfterTool working' \
+       'AfterAgent idle'; do
   # shellcheck disable=SC2086   # two words per entry, split on purpose
   set -- $_case
   hook "$1" || fail "$1 exited non-zero"
@@ -44,7 +45,7 @@ done
 # means the turn ended. If PostToolUse stopped being a beat, a straggler
 # would resurrect a finished turn and the session would show a brain glyph
 # forever while sitting at a prompt.
-for _beat in PostToolUse SubagentStop PostInvocation; do
+for _beat in PostToolUse SubagentStop PostInvocation AfterTool; do
   agent_rec "$REC" idle %9 100 sess
   # CLEAR THE CORROBORATION MARK between cases. A beat over idle leaves
   # one, and a second beat inside the window is MEANT to promote, so
@@ -66,6 +67,17 @@ agent_rec "$REC" idle %9 100 sess
 "$HERE/libexec/mux-agent-hook" PreInvocation >/dev/null 2>&1 || true
 [ "$(state)" = working ] \
   || fail "PreInvocation did not leave idle: agy's turns would never start"
+# gemini's turn start, and its AfterTool: a tool that ran was approved, and
+# nothing else says so (its process is node's `MainThread`, so the approval
+# check finds no asker), so the beat must take a `blocked` back to working.
+agent_rec "$REC" idle %9 100 sess
+"$HERE/libexec/mux-agent-hook" BeforeAgent >/dev/null 2>&1 || true
+[ "$(state)" = working ] \
+  || fail "BeforeAgent did not leave idle: gemini's turns would never start"
+agent_rec "$REC" blocked %9 100 sess
+"$HERE/libexec/mux-agent-hook" AfterTool >/dev/null 2>&1 || true
+[ "$(state)" = working ] || fail "AfterTool left a blocked record [$(state)]:
+an approved gemini turn would read needs-you to its end"
 
 # --- A SUBAGENT STOPPING IS NOT EVIDENCE OF A TURN -------------------------
 # THE BUG, MEASURED 2026-10-13: a session's turn ended with Stop, then two

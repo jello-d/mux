@@ -2966,20 +2966,20 @@ if true; then
 %end
 
 %mutation setup-preserves-foreign-hooks
-%file libexec/mux-setup-claude
+%file lib/mux_setup_lib.py
 %run sh test/mux-setup.t
 %old
-        others = [e for e in (hooks.get(event) or []) if not is_ours(e)]
+        others = [e for e in entries if not is_ours(e)]
 %new
         others = []
 %expect was DESTROYED
 %end
 
 %mutation setup-is-idempotent
-%file libexec/mux-setup-claude
+%file lib/mux_setup_lib.py
 %run sh test/mux-setup.t
 %old
-        if mine == [{"hooks": [{"type": "command", "command": want}]}]:
+        if mine == want:
 %new
         if False:
 %expect was not a no-op
@@ -11842,4 +11842,74 @@ MUX_SHARE=${_self%/*}/../share
 %new
 [ -d "${MUX_SHARE:-}" ] || MUX_SHARE=${_self%/*}/../share
 %expect an inherited MUX_SHARE
+%end
+
+%mutation setup-stale-event-kept
+%file lib/mux_setup_lib.py
+%run sh test/mux-setup.t
+%old
+        if remove or event not in events:
+%new
+        if remove:
+%expect no longer wired was kept
+%end
+
+%mutation setup-agent-emit-is-ours
+%file lib/mux_setup_lib.py
+%run sh test/mux-setup.t
+%old
+                and "mux agent-hook" in str(hook.get("command", "")):
+%new
+                and "mux agent-" in str(hook.get("command", "")):
+%expect agent-emit entry was deleted
+%end
+
+%mutation setup-gemini-ignores-its-home
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+  gemini) _settings=${GEMINI_CLI_HOME:-$HOME}/.gemini/settings.json ;;
+%new
+  gemini) _settings=$HOME/.gemini/settings.json ;;
+%expect gemini: 
+%end
+
+%mutation setup-gemini-hook-can-fail
+%file libexec/mux-setup-gemini
+%run sh test/mux-setup.t
+%old
+    return "mux agent-hook %s >/dev/null 2>&1 || true" % event
+%new
+    return "mux agent-hook %s" % event
+%expect is wired as
+%end
+
+%mutation hook-gemini-turn-never-starts
+%file libexec/mux-agent-hook
+%run sh test/mux-agent-hook.t
+%old
+  BeforeAgent)      set -- working ;;
+%new
+  BeforeAgent)      set -- idle ;;
+%expect BeforeAgent mapped to
+%end
+
+%mutation hook-gemini-aftertool-not-a-beat
+%file libexec/mux-agent-hook
+%run sh test/mux-agent-hook.t
+%old
+  AfterTool)        set -- working --beat ;;
+%new
+  AfterTool)        set -- working ;;
+%expect AfterTool is not being passed as a --beat
+%end
+
+%mutation hook-gemini-turn-never-ends
+%file libexec/mux-agent-hook
+%run sh test/mux-agent-hook.t
+%old
+  AfterAgent)       set -- idle ;;
+%new
+  AfterAgent)       set -- working ;;
+%expect AfterAgent mapped to
 %end

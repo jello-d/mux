@@ -59,7 +59,7 @@ hooks_of() {   # AGENT -> its wired events, one per line
 _events=$(hooks_of claude)
 [ -n "$_events" ] || fail "claude.agent wires no events"
 _wired=
-for _a in claude codex agy; do
+for _a in claude codex agy gemini; do
   for _e in $(hooks_of "$_a"); do
     printf '%s\n' "$_table" | grep -qxF "$_e" \
       || fail "$_a.agent wires $_e, which the hook table does not know"
@@ -471,11 +471,62 @@ do
   [ "$_rc" = 2 ] || fail "[$_bad] should be a usage error, got $_rc"
 done
 
+# --- gemini: Claude-shaped hooks in settings.json, nothing else touched --
+GH=$T/geminihome; GSET=$GH/.gemini/settings.json; mkdir -p "${GSET%/*}"
+gmux() { env -u MUX_SHARE GEMINI_CLI_HOME="$GH" "$HERE/bin/mux" "$@"; }
+# A foreign hook, an integrator's older agent-emit wiring (not mux's to
+# delete), a key of the user's, and a mux entry for an event mux no longer
+# wires (left, it would fire for ever).
+cat >"$GSET" <<'EOF'
+{"security": {"auth": {"selectedType": "gemini-api-key"}},
+ "hooks": {
+  "AfterAgent": [{"hooks": [{"type": "command", "command": "theirs"}]}],
+  "BeforeAgent": [{"hooks": [{"type": "command",
+    "command": "mux agent-emit working >/dev/null 2>&1 || true"}]}],
+  "OldEvent": [{"hooks": [{"type": "command",
+    "command": "mux agent-hook OldEvent >/dev/null 2>&1 || true"}]}]}}
+EOF
+_o=$(gmux setup gemini --yes 2>&1) || fail "gemini apply failed: $_o"
+grep -q 'mux agent-hook SessionStart' "$GSET" \
+  || fail "gemini: nothing was wired in \$GEMINI_CLI_HOME/.gemini"
+jg() { python3 -c "import json,sys; d=json.load(open(sys.argv[1]))
+sys.stdout.write(str($1))" "$GSET"; }
+for _e in $(hooks_of gemini); do
+  _c=$(jg "[h['command'] for x in d['hooks']['$_e'] for h in x['hooks']
+    if 'agent-hook' in h['command']]")
+  [ "$_c" = "['mux agent-hook $_e >/dev/null 2>&1 || true']" ] \
+    || fail "gemini: $_e is wired as $_c"
+done
+[ "$(jg "d['security']['auth']['selectedType']")" = gemini-api-key ] \
+  || fail "gemini: the user's key was lost"
+jg "d['hooks']['AfterAgent']" | grep -q theirs \
+  || fail "gemini: somebody else's hook was lost"
+jg "d['hooks']['BeforeAgent']" | grep -q 'agent-emit working' \
+  || fail "gemini: an integrator's agent-emit entry was deleted"
+[ "$(jg "'OldEvent' in d['hooks']")" = False ] \
+  || fail "gemini: a mux entry for an event no longer wired was kept"
+_o=$(gmux setup gemini --yes 2>&1) || fail "gemini rerun failed: $_o"
+case $_o in *"nothing to change"*) ;;
+  *) fail "gemini: a second run was not a no-op: [$_o]" ;;
+esac
+_rc=0; gmux setup gemini --check >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 0 ] || fail "gemini: --check of a wired file exited $_rc"
+_o=$(gmux setup gemini --remove --yes 2>&1) || fail "gemini remove: $_o"
+grep -q 'mux agent-hook' "$GSET" && fail "gemini: --remove left mux's hooks"
+grep -q theirs "$GSET" || fail "gemini: --remove took somebody else's hook"
+grep -q agent-emit "$GSET" || fail "gemini: --remove took agent-emit"
+
 # --- an agent mux cannot wire says so --------------------------------------
-_rc=0; _o=$(amux setup gemini --yes 2>&1) || _rc=$?
-[ "$_rc" = 1 ] || fail "gemini: wiring it should be refused, got $_rc"
+# A descriptor with no `hooks` lines: mux reads its screen, wires nothing.
+mkdir -p "$T/shx"; cp -R "$HERE/share/." "$T/shx/"
+grep -v '^hooks' "$HERE/share/agents/gemini.agent" \
+  >"$T/shx/agents/nohooks.agent"
+t_share_prefix "$T/shx"
+_rc=0; _o=$(env -u MUX_SHARE HOME="$AH" "$T_SPREFIX/bin/mux" setup nohooks \
+  --yes 2>&1) || _rc=$?
+[ "$_rc" = 1 ] || fail "nohooks: wiring it should be refused, got $_rc"
 case $_o in *"not how to wire"*) ;;
-  *) fail "gemini: the refusal did not say why: [$_o]" ;;
+  *) fail "nohooks: the refusal did not say why: [$_o]" ;;
 esac
 
 # --- NOTHING IS WRITTEN INTO THE PAYLOAD ----------------------------------
@@ -484,7 +535,7 @@ esac
 # scratch COPY with the cache allowed: the suite's tree may be read-only.
 mkdir -p "$T/pkg/lib" "$T/pkg/libexec"
 cp "$HERE/lib/mux_setup_lib.py" "$T/pkg/lib/"
-for _w in claude codex agy; do
+for _w in claude codex agy gemini; do
   cp "$HERE/libexec/mux-setup-$_w" "$T/pkg/libexec/"
   env -u PYTHONDONTWRITEBYTECODE MUX_SETUP_EVENTS=Stop \
     "$T/pkg/libexec/mux-setup-$_w" plan "$T/pkg/none" apply >/dev/null \

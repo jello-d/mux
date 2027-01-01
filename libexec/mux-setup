@@ -148,13 +148,15 @@ done
 
 # WHERE EACH AGENT KEEPS ITS HOOKS, and the writer that edits that format.
 # An agent's own documented home variable is honoured (and lets a test point
-# this somewhere harmless); agy documents none, so it follows HOME.
+# this somewhere harmless: CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME);
+# agy documents none, so it follows HOME.
 case $_agent in
   claude)
     _cdir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
     _settings=$_cdir/settings.json ;;
   codex) _settings=${CODEX_HOME:-$HOME/.codex}/config.toml ;;
   agy)   _settings=$HOME/.gemini/config/hooks.json ;;
+  gemini) _settings=${GEMINI_CLI_HOME:-$HOME}/.gemini/settings.json ;;
   *) _die "mux knows $_agent's events but not where it keeps its hooks" ;;
 esac
 

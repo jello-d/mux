@@ -99,6 +99,17 @@ case $_ev in
   # PostInvocation only witnesses work, so it is a beat.
   PreInvocation)    set -- working ;;
   PostInvocation)   set -- working --beat ;;
+  # GEMINI'S TURN, measured on 0.74.1: BeforeAgent as a prompt is taken,
+  # AfterAgent once the reply is in (after a tool, the model runs again
+  # inside the same turn). Its permission prompt is a Notification
+  # (`ToolPermission`), the arm above; SessionStart fires at launch.
+  # AfterTool is a beat, like PostToolUse, and the beat's taking `blocked`
+  # to working is the only sign an approval was given: gemini's process is
+  # `MainThread` (node), so the approval check finds no asker, and the
+  # approved command's run reads "needs you" until it ends.
+  BeforeAgent)      set -- working ;;
+  AfterTool)        set -- working --beat ;;
+  AfterAgent)       set -- idle ;;
   *)
     # LOUD, not silent. An unset seam means nobody asked for anything and
     # says nothing; a NAMED event mux does not know is a wiring error, and

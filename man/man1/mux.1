@@ -1543,10 +1543,13 @@ Shipped:
 .B agy
 (the Antigravity CLI) and
 .B gemini
-(the Gemini CLI, with no
-.B hooks
-line). Neither codex nor agy has a stash key, so a message for one waits in
-the queue while a human's draft sits in its box. Both fire their first hook
+(the Gemini CLI). gemini runs as node's
+.BR MainThread ,
+so mux cannot find it by process: an approved command's run reads as
+blocked until the tool returns. None of codex, agy and gemini has a stash
+key, so a message for one waits in
+the queue while a human's draft sits in its box. codex and agy fire their
+first hook
 only at a first prompt, so their
 .B go
 lines start them WITH one, a one-line turn that makes the hooks report the
@@ -2870,10 +2873,19 @@ in
 .IR ~/.gemini/config/hooks.json ,
 whose commands answer agy's required
 .B {}
-whatever mux did. A
-.B codex
-or
+whatever mux did;
+.B gemini
+in the
+.B hooks
+object of
+.I .gemini/settings.json
+under
+.B $GEMINI_CLI_HOME
+(else the home directory), in Claude's shape. A
+.BR codex ,
 .B agy
+or
+.B gemini
 run places no skill:
 .B mux skill
 prints it.

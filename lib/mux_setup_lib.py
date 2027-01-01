@@ -130,3 +130,66 @@ def dump_json(doc):
     import json
     return json.dumps(doc, indent=2) + "\n"
 
+
+# --- the Claude-shaped hooks object (Claude Code, Gemini CLI) -------------
+# `{"hooks": {"<Event>": [{"hooks": [{"type": "command", "command": ...}]}]}}`
+# Gemini's hooks are Claude-compatible, so both writers plan with this.
+
+def is_ours(entry):
+    """Is this hook entry mux's?
+
+    MATCHED ON `mux agent-hook`, which also catches an entry an OLDER mux
+    wrote with different redirections, so an upgrade rewrites instead of
+    appending a second one that fires twice. It deliberately does NOT match
+    `mux agent-emit`: that is the pre-0.52 wiring an integrator may still own,
+    and silently deleting somebody else's entry is not this verb's business.
+    """
+    if not isinstance(entry, dict):
+        return False
+    for hook in entry.get("hooks") or []:
+        if isinstance(hook, dict) \
+                and "mux agent-hook" in str(hook.get("command", "")):
+            return True
+    return False
+
+
+def plan_hooks(doc, events, remove, command_for):
+    """-> (new document, list of human-readable changes). Pure.
+
+    Every event in the file is looked at, not only those wired now: a mux
+    entry for an event the agent file no longer lists is removed, or it
+    would fire for ever."""
+    changes = []
+    hooks = doc.get("hooks") or {}
+    if not isinstance(hooks, dict):
+        raise Refusal("its \"hooks\" is not an object; refusing")
+    hooks = dict(hooks)
+    for event in list(events) + [e for e in hooks if e not in events]:
+        entries = hooks.get(event) or []
+        if not isinstance(entries, list):
+            raise Refusal("its hooks.%s is not a list; refusing" % event)
+        others = [e for e in entries if not is_ours(e)]
+        mine = [e for e in entries if is_ours(e)]
+        if remove or event not in events:
+            if not mine:
+                continue
+            changes.append("remove %s" % event)
+            if others:
+                hooks[event] = others
+            else:
+                hooks.pop(event, None)
+            continue
+        # ALREADY EXACTLY RIGHT is the common case on a re-run, and saying
+        # "nothing to change" is what makes this safe in a provisioner.
+        want = [{"hooks": [{"type": "command",
+                            "command": command_for(event)}]}]
+        if mine == want:
+            continue
+        changes.append("%s %s" % ("update" if mine else "add", event))
+        hooks[event] = others + want
+    new = dict(doc)
+    if hooks:
+        new["hooks"] = hooks
+    else:
+        new.pop("hooks", None)
+    return new, changes

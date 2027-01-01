@@ -11,6 +11,11 @@
 go      gemini -r latest || gemini
 resume  gemini -r latest || gemini
 
+# The events `mux setup gemini` wires into settings.json (measured on
+# 0.74.1): SessionStart at launch, BeforeAgent/AfterAgent around a turn,
+# AfterTool after each tool, Notification at a permission prompt.
+hooks   SessionStart BeforeAgent AfterTool Notification AfterAgent
+
 # No `busy` line: Gemini's in-turn footer text has not been verified on this
 # fleet, and a guessed marker would make agent-doctor assert that a working
 # agent is stale. Absent is the honest value; see claude.agent for the key.
