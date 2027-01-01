@@ -240,11 +240,17 @@ $_hits"
 # is the UNGUARDED call, which is the shape that cannot degrade.
 _tsuite=$T/tsuite
 : >"$_tsuite"
+# VENDORED FILES (vendored.list: an unindented line's first field) are
+# another repo's, edited only at their canonical, so a finding there is not
+# this repo's to fix; derived, never restated. This file's own pattern
+# strings are data.
+_vend=$(awk '/^[^ \t#]/ { printf " %s ", $1 }' "$HERE/vendored.list")
+case $_vend in *' test/'*) ;; *) fail "read no test/ paths out of
+vendored.list: [$_vend]" ;; esac
 for _f in "$HERE"/test/*; do
+  case $_vend in *" ${_f#"$HERE"/} "*) continue ;; esac
   case $_f in
-    # conventions.t is VENDORED byte-identical from shared-notes, so a finding
-    # there is not this repo's to fix; this file's own pattern strings are data.
-    */conventions.t|*/mux-portability.t) continue ;;
+    */mux-portability.t) continue ;;
     *.exempt|*.rec) continue ;;
   esac
   [ -f "$_f" ] || continue

@@ -9,3 +9,6 @@ test/jail  agent-tools  lib/test/jail
 test/run  agent-tools  lib/test/run
   sha256 93ca7f3b69f85d4932860103f841dee3bc84ffbb08bbe9ef025cfeecf797f575
   mode exec
+test/mutate-driver  agent-tools  bin/mutate
+  sha256 db6dd6e808908ffbbd62f7d81eb8e380193e757d57f4e3899820d6d783442dde
+  mode exec

@@ -1,0 +1,639 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""mutate - plant a mutation in a scratch copy, run the test, say if it saw.
+
+A mutation test proves a check is REAL: break the code the way the check
+guards against, and the check must fail. Agents hand-roll this constantly
+(about 240 one-off drivers across old transcripts), and the hand-rolled
+ones fail QUIETLY, every way at once:
+
+  THE PLANT NEVER APPLIED. `sed -i` and `str.replace` succeed having
+    matched nothing, so the "mutant" is the original and SURVIVES, or
+    worse, a retyped line matched somewhere else. Eight in transcripts.
+    Here every plant is checked against the real tree BEFORE anything
+    runs: no match and several matches are both NOPLANT, naming lines.
+  THE BASELINE WAS RED, so every mutant "failed the test" and read as
+    caught. Each distinct command runs once on the unmutated copy first; a
+    red one makes ITS records ERROR, and if every one is red nothing runs
+    (exit 3).
+  THE TEST DIED OF THE HARNESS. A driver writing through a redirect
+    left every mutated executable 0644 and scored "permission denied" as
+    a kill. Modes are kept, and exit 126/127 (not runnable, not found) is
+    ERROR, never CAUGHT.
+  IT FAILED FOR ANOTHER REASON. `%expect TEXT` makes a failure count only
+    when the output says TEXT; otherwise it is OFFTARGET.
+  THE REAL TREE WAS EDITED, then "restored" by `git checkout`, which also
+    discarded the uncommitted work under test. Nothing here writes to the
+    tree: each mutation gets a FRESH copy of the working tree as git sees
+    it (tracked and untracked, not ignored; uncommitted edits included)
+    under /var/tmp/<repo>-$USER/.
+  THE TREE MOVED MID-RUN. An edit made during a long run reached later
+    mutants. The tree is SNAPSHOT once at start, and every plant check,
+    baseline and mutant copy is made from the snapshot.
+  THE MUTANT DID NOT PARSE, so the test died of a syntax error and read as
+    caught. A planted shell file is checked with `sh -n` (`bash -n` by its
+    shebang), a Python one compiled: a mutant that does not parse is ERROR.
+
+Matching is linex's, applied to a block: OLD and NEW are FIXED strings,
+never regex; OLD must occur exactly once (or start on `LINE`, if given);
+an OLD that begins with a space or tab must begin at a line start, since
+a line retyped with one space too few is a substring of the real one (an
+OLD beginning with a newline is anchored already: the way to name a whole
+short line that also occurs inside another); NEW identical to OLD is
+refused.
+
+RECORDS (a file; `#` comments and blank lines between records):
+
+    %mutation drop-guard bin/vendor [LINE]
+    %old
+        [ -z "$HIST" ]; then _st=nohist
+    %new
+        [ -z "$HIST" ]; then _st=gone
+    %expect no history to say
+    %run sh test/vendor.t
+    %end
+
+FILE [LINE] may instead come on a line of its own, `%file PATH [LINE]`,
+anywhere in the record (one FILE per record, either way).
+
+A block is its lines verbatim, joined by newlines, with no final newline,
+so a one-line OLD is a substring of its line, and an empty %new deletes
+OLD (leaving the line's remainder). `%expect` is optional (required under
+--require-expect). `%run CMD` (split like a shell, no expansion) is the
+command that must kill THIS record; without one it is the CMD after `--`.
+
+Usage (conventions: allow -- the end-of-options marker before CMD):
+    mutate [options] RECORDS -- CMD [ARG...]
+    mutate [options] --file F --old S --new S [--line N] [--expect S]
+           [--name N] -- CMD [ARG...]
+    mutate --dry-run RECORDS      check every plant, run nothing
+
+CMD is optional when every record has its own %run.
+
+CMD runs with the copy as its cwd, stdin from /dev/null and its output to
+a file (a pipe would wait on anything it backgrounds). Run it jailed: a
+suite whose entry point enters lib/test/jail does so by itself.
+
+Options: -C DIR (the tree; default the git root of the cwd), --git (copy
+.git too, for tests that ask git), --timeout SECS (per run, default 600),
+--keep (leave the scratch copies and logs), -v (print each run's output),
+--only NAME (run only that record; repeatable; a name RECORDS does not
+hold is an error), --require-expect (a record without %expect is an
+error: every kill must name its assertion).
+
+Exit: 0 every mutation CAUGHT, 1 any other verdict, 2 bad usage or
+records, 3 every baseline failed.
+"""
+
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+ME = 'mutate'
+VERDICTS = ('CAUGHT', 'SURVIVED', 'NOPLANT', 'OFFTARGET', 'TIMEOUT', 'ERROR')
+
+
+def die(msg, rc=2):
+    sys.stderr.write('%s: %s\n' % (ME, msg))
+    sys.exit(rc)
+
+
+class Mutation:
+    def __init__(self, name, path, line=None, where=''):
+        self.name, self.path, self.line, self.where = name, path, line, where
+        self.old = self.new = None
+        self.expect = None
+        self.run = None         # a [argv] of its own, from %run
+
+
+def _int_line(s, where):
+    if not s.isdigit() or int(s) < 1:
+        die('%s: LINE %r is not a line number' % (where, s))
+    return int(s)
+
+
+def parse_records(text, src):
+    """[Mutation] from the records format; any malformed line exits 2."""
+    out, cur, block, buf = [], None, None, []
+
+    def close_block():
+        if block is not None:
+            setattr(cur, block, '\n'.join(buf))
+
+    for n, raw in enumerate(text.split('\n'), 1):
+        where = '%s:%d' % (src, n)
+        word = raw.split(' ', 1)[0] if raw.startswith('%') else None
+        if word in ('%old', '%new', '%end') and raw != word:
+            die('%s: %s takes nothing after it' % (where, word))
+        if cur is None:
+            if word == '%mutation':
+                f = raw.split()
+                if len(f) not in (2, 3, 4):
+                    die('%s: want %%mutation NAME [FILE [LINE]]' % where)
+                cur = Mutation(f[1], f[2] if len(f) > 2 else None,
+                               where=where, line=_int_line(f[3], where)
+                               if len(f) == 4 else None)
+                block, buf = None, []
+            elif raw.strip() and not raw.lstrip().startswith('#'):
+                die('%s: outside a record: %r' % (where, raw))
+            continue
+        if word in ('%old', '%new'):
+            close_block()
+            block, buf = word[1:], []
+        elif word == '%expect':
+            close_block()
+            block = None
+            if cur.expect is not None:
+                die('%s: a second %%expect; one per record' % where)
+            cur.expect = raw[len('%expect '):]
+            if not cur.expect:
+                die('%s: %%expect needs TEXT' % where)
+        elif word == '%file':
+            # FILE on a line of its own, so a long name and a deep path
+            # fit 80 columns (mux: 120 records over, up to 106).
+            close_block()
+            block = None
+            f = raw.split()
+            if len(f) not in (2, 3):
+                die('%s: want %%file PATH [LINE]' % where)
+            if cur.path is not None:
+                die('%s: a second FILE for %r; one per record'
+                    % (where, cur.name))
+            cur.path = f[1]
+            cur.line = _int_line(f[2], where) if len(f) == 3 else None
+        elif word == '%run':
+            close_block()
+            block = None
+            if cur.run is not None:
+                die('%s: a second %%run; one per record' % where)
+            try:
+                cur.run = shlex.split(raw[len('%run '):])
+            except ValueError as e:
+                die('%s: %%run does not parse: %s' % (where, e))
+            if not cur.run:
+                die('%s: %%run needs a command' % where)
+        elif word == '%end':
+            close_block()
+            if cur.path is None:
+                die('%s: record %r names no FILE (on %%mutation, or %%file)'
+                    % (where, cur.name))
+            out.append(cur)
+            cur, block = None, None
+        elif word is not None and word in ('%mutation',):
+            die('%s: %%mutation inside a record (missing %%end?)' % where)
+        elif block is None:
+            die('%s: text outside %%old/%%new: %r' % (where, raw))
+        else:
+            buf.append(raw)
+    if cur is not None:
+        die('%s: record %r has no %%end' % (src, cur.name))
+    return out
+
+
+def check_record(m, seen):
+    """A usage fault in a record (not a plant fault), or None."""
+    if m.name in seen:
+        return 'the name %r is used twice' % m.name
+    seen.add(m.name)
+    if m.old is None or m.new is None:
+        return 'needs both %old and %new'
+    if not m.old.strip():
+        return 'OLD is empty or blank, which matches everywhere'
+    if m.new == m.old:
+        return 'NEW is identical to OLD: the mutant would be the original'
+    if os.path.isabs(m.path) or '..' in m.path.split('/'):
+        return 'FILE %r leaves the tree' % m.path
+    return None
+
+
+def _lineno(text, pos):
+    return text.count('\n', 0, pos) + 1
+
+
+def find_plant(text, m):
+    """(position, None) for the one place OLD applies, or (None, why)."""
+    hits, i = [], text.find(m.old)
+    while i >= 0:
+        hits.append(i)
+        i = text.find(m.old, i + 1)
+    if m.line is not None:
+        hits = [h for h in hits if _lineno(text, h) == m.line]
+    mid = []
+    # SPACE OR TAB only: an OLD beginning with a NEWLINE is already anchored
+    # to a line start, and is how a short column-0 line says "this whole
+    # line" when it also occurs inside another (mux: 'exit 2' in '  exit 2').
+    if m.old[:1] in (' ', '\t'):
+        # A retyped line with too little indentation is a SUBSTRING of the
+        # real one: only a match starting at a line start is the line.
+        mid = [h for h in hits if h and text[h - 1] != '\n']
+        hits = [h for h in hits if h == 0 or text[h - 1] == '\n']
+    if len(hits) == 1:
+        return hits[0], None
+    at = ' on line %d' % m.line if m.line is not None else ''
+    if not hits and mid:
+        # Found, but refused: "0 times" would send you hunting a typo (hwdp).
+        return None, ('OLD found only MID-LINE%s in %s (line %s), and an OLD '
+                      'beginning with whitespace must begin a line: drop '
+                      'the leading whitespace, or start OLD at column 0'
+                      % (at, m.path, ', '.join(str(_lineno(text, h))
+                                               for h in mid)))
+    if not hits:
+        return None, 'OLD found 0 times%s in %s' % (at, m.path)
+    lines = ', '.join(str(_lineno(text, h)) for h in hits)
+    return None, ('OLD found %d times%s in %s (lines %s): lengthen it, or '
+                  'give LINE' % (len(hits), at, m.path, lines))
+
+
+def plant_all(root, muts, files):
+    """{name: why} for every mutation that cannot be planted in root."""
+    bad, copied = {}, set(files)
+    for m in muts:
+        p = os.path.join(root, m.path)
+        if os.path.normpath(m.path) not in copied:
+            bad[m.name] = ('%s is not in the copy (no such file, or one git '
+                           'ignores)' % m.path)
+            continue
+        if not os.path.isfile(p) or os.path.islink(p):
+            bad[m.name] = 'no regular file %s' % m.path
+            continue
+        try:
+            text = open(p, encoding='utf-8', newline='').read()
+        except UnicodeDecodeError:
+            bad[m.name] = '%s is not UTF-8 text' % m.path
+            continue
+        _, why = find_plant(text, m)
+        if why:
+            bad[m.name] = why
+    return bad
+
+
+def tree_files(root):
+    """Relative paths of the working tree as git sees it, or every file."""
+    try:
+        r = subprocess.run(['git', '-C', root, 'ls-files', '-co',
+                            '--exclude-standard', '-z'],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           check=True)
+        return [p for p in r.stdout.decode().split('\0') if p]
+    except (OSError, subprocess.CalledProcessError):
+        out = []
+        for d, dirs, files in os.walk(root):
+            dirs[:] = [x for x in dirs if x != '.git']
+            out += [os.path.relpath(os.path.join(d, f), root) for f in files]
+        return out
+
+
+def make_copy(root, files, base, with_git):
+    """A fresh scratch copy of root: modes, symlinks and bytes kept."""
+    dst = tempfile.mkdtemp(prefix='mutate.', dir=base)
+    for rel in files:
+        s, d = os.path.join(root, rel), os.path.join(dst, rel)
+        if not os.path.lexists(s):
+            continue            # tracked but deleted in the working tree
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        if os.path.islink(s):
+            os.symlink(os.readlink(s), d)
+        elif os.path.isfile(s):
+            shutil.copy2(s, d)
+    if with_git and os.path.isdir(os.path.join(root, '.git')):
+        shutil.copytree(os.path.join(root, '.git'),
+                        os.path.join(dst, '.git'), symlinks=True)
+    return dst
+
+
+def apply_plant(copy, m):
+    p = os.path.join(copy, m.path)
+    text = open(p, encoding='utf-8', newline='').read()
+    pos, why = find_plant(text, m)
+    if why:                     # the copy is the tree: cannot differ
+        die('%s: the plant moved in the copy: %s' % (m.name, why), 1)
+    with open(p, 'r+', encoding='utf-8', newline='') as f:
+        # In place, so the file keeps its mode and inode.
+        f.write(text[:pos] + m.new + text[pos + len(m.old):])
+        f.truncate()
+
+
+def run(cmd, cwd, log, timeout):
+    """(exit status or 'timeout', output text). Output goes to a FILE."""
+    with open(log, 'wb') as out:
+        try:
+            p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL,
+                                 stdout=out, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
+        except OSError as e:
+            out.write(('%s: cannot run %s: %s\n' % (ME, cmd[0], e)).encode())
+            rc = 127
+        else:
+            try:
+                rc = p.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _kill_group(p)
+                rc = 'timeout'
+            else:
+                _kill_group(p)  # nothing it backgrounded outlives the run
+    return rc, open(log, encoding='utf-8', errors='replace').read()
+
+
+def _kill_group(p):
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    p.wait()
+
+
+def last_line(text):
+    lines = [x for x in text.splitlines() if x.strip()]
+    return lines[-1][:160] if lines else '(no output)'
+
+
+FAILISH = re.compile(r'\b(FAIL|FAILED|not ok|Traceback|Error|error:)')
+
+
+def evidence(m, out):
+    """The line that shows WHY it failed: the one matching %expect, else
+    the first failure-looking one, else the last. The last alone was often a
+    harness's closing notice (hwdp: 'NOT kept ... jailed')."""
+    lines = out.splitlines()
+    for keep in ((lambda x: m.expect in x) if m.expect is not None else None,
+                 FAILISH.search):
+        if keep is None:
+            continue
+        for x in lines:
+            if keep(x):
+                return x.strip()[:160]
+    return last_line(out)
+
+
+def verdict(m, rc, out):
+    if rc == 'timeout':
+        return 'TIMEOUT', 'no exit within the timeout'
+    if rc == 0:
+        return 'SURVIVED', last_line(out)
+    if rc in (126, 127):
+        return 'ERROR', ('rc %d: the command could not run, which proves '
+                         'nothing: %s' % (rc, last_line(out)))
+    if m.expect is not None and m.expect not in out:
+        return 'OFFTARGET', ('rc %s, but the output never says %r: %s'
+                             % (rc, m.expect, evidence(m, out)))
+    return 'CAUGHT', 'rc %s: %s' % (rc, evidence(m, out))
+
+
+def parse_args(argv):
+    o = {'C': None, 'git': False, 'keep': False, 'v': False, 'dry': False,
+         'timeout': 600.0, 'records': None, 'one': {}, 'only': [],
+         'reqexp': False}
+    if '--' in argv:
+        k = argv.index('--')
+        argv, o['cmd'] = argv[:k], argv[k + 1:]
+    else:
+        o['cmd'] = []
+    one = ('--file', '--old', '--new', '--line', '--expect', '--name')
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ('-C', '--timeout', '--only') + one:
+            if i + 1 >= len(argv):
+                die('%s needs a value' % a)
+            v = argv[i + 1]
+            if a == '-C':
+                o['C'] = v
+            elif a == '--only':
+                o['only'].append(v)
+            elif a == '--timeout':
+                try:
+                    o['timeout'] = float(v)
+                except ValueError:
+                    die('--timeout %r is not a number of seconds' % v)
+            else:
+                o['one'][a[2:]] = v
+            i += 2
+            continue
+        flags = {'--git': 'git', '--keep': 'keep', '-v': 'v',
+                 '--dry-run': 'dry', '--require-expect': 'reqexp'}
+        if a in flags:
+            o[flags[a]] = True
+        elif a in ('-h', '--help'):
+            sys.stdout.write(__doc__)
+            sys.exit(0)
+        elif a.startswith('-'):
+            die('unknown option %r' % a)
+        elif o['records'] is None:
+            o['records'] = a
+        else:
+            die('one RECORDS file only (got %r too)' % a)
+        i += 1
+    return o
+
+
+def load(o):
+    """The mutations, from RECORDS or the one-mutation options."""
+    one = o['one']
+    if one and o['records']:
+        die('give RECORDS or --file/--old/--new, not both')
+    if one:
+        for k in ('file', 'old', 'new'):
+            if k not in one:
+                die('a one-mutation run needs --%s' % k)
+        m = Mutation(one.get('name', 'mutation'), one['file'],
+                     line=_int_line(one['line'], '--line')
+                     if 'line' in one else None, where='the command line')
+        m.old, m.new, m.expect = one['old'], one['new'], one.get('expect')
+        muts = [m]
+    elif o['records']:
+        try:
+            text = open(o['records'], encoding='utf-8').read()
+        except OSError as e:
+            die('cannot read %s: %s' % (o['records'], e.strerror))
+        muts = parse_records(text, o['records'])
+    else:
+        # conventions: allow -- the end-of-options marker before CMD
+        die('usage: mutate [options] RECORDS -- CMD..., or --help')
+    if not muts:
+        die('%s holds no records' % o['records'])
+    seen = set()
+    for m in muts:
+        why = check_record(m, seen)
+        if why:
+            die('%s (%s): %s' % (m.where, m.name, why))
+    if o['reqexp']:
+        # The WHOLE corpus, whatever --only selects: it is a corpus rule.
+        lack = [m.name for m in muts if m.expect is None]
+        if lack:
+            die('--require-expect: %d of %d records name no assertion '
+                '(%%expect): %s' % (len(lack), len(muts), ', '.join(lack)))
+    if o['only']:
+        names = {m.name for m in muts}
+        unknown = [n for n in o['only'] if n not in names]
+        if unknown:
+            die('--only names no such record: %s' % ', '.join(unknown))
+        muts = [m for m in muts if m.name in set(o['only'])]
+    return muts
+
+
+def tree_root(c):
+    d = os.path.abspath(c or '.')
+    if not os.path.isdir(d):
+        die('no such directory: %s' % d)
+    if c is None:
+        r = subprocess.run(['git', '-C', d, 'rev-parse', '--show-toplevel'],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if r.returncode == 0 and r.stdout.strip():
+            d = r.stdout.decode().strip()
+    return d
+
+
+def scratch_base(root):
+    user = os.environ.get('USER') or str(os.getuid())
+    base = '/var/tmp/%s-%s' % (os.path.basename(root) or 'tree', user)
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def report(name, verdict_, why, out, verbose):
+    print('%-9s %s: %s' % (verdict_, name, why))
+    if verbose:
+        sys.stdout.write(''.join('    | %s\n' % x for x in out.splitlines()))
+    sys.stdout.flush()
+
+
+def main(argv):
+    o = parse_args(argv)
+    muts = load(o)
+    root = tree_root(o['C'])
+    files = tree_files(root)
+    if o['dry']:
+        bad = plant_all(root, muts, files)
+        for m in muts:
+            if m.name in bad:
+                report(m.name, 'NOPLANT', bad[m.name], '', False)
+        print('mutate: %d of %d plants apply in %s; nothing run'
+              % (len(muts) - len(bad), len(muts), root))
+        return 1 if bad else 0
+    bare = [m.name for m in muts if m.run is None]
+    if bare and not o['cmd']:
+        die('no command for %s: put one after --, or give each a %%run'
+            % ', '.join(bare))
+    base = scratch_base(root)
+    snap = make_copy(root, files, base, o['git'])
+    try:
+        return run_all(o, muts, snap, files, base, root)
+    finally:
+        if o['keep']:
+            print('    kept the snapshot %s' % snap)
+        else:
+            shutil.rmtree(snap)
+
+
+def run_all(o, muts, snap, files, base, root):
+    """Every mutant against the SNAPSHOT: the tree as it stood at start."""
+    counts = dict.fromkeys(VERDICTS, 0)
+    bad = plant_all(snap, muts, files)
+    for m in muts:
+        if m.name in bad:
+            counts['NOPLANT'] += 1
+            report(m.name, 'NOPLANT', bad[m.name], '', False)
+    cmds = []
+    for m in muts:
+        c = tuple(m.run or o['cmd'])
+        if m.name not in bad and c not in cmds:
+            cmds.append(c)
+    red = {c: baseline(o, list(c), snap, files, base, root, len(cmds) > 1)
+           for c in cmds}
+    red = {c: why for c, why in red.items() if why}
+    if cmds and len(red) == len(cmds):
+        return 3
+    for m in muts:
+        if m.name in bad:
+            continue
+        cmd = tuple(m.run or o['cmd'])
+        if cmd in red:
+            v, why, out = 'ERROR', red[cmd], ''
+        else:
+            copy = make_copy(snap, files, base, o['git'])
+            apply_plant(copy, m)
+            why = parse_fault(copy, m.path)
+            if why:
+                v, out = 'ERROR', ''
+            else:
+                rc, out = run(list(cmd), copy, copy + '.log', o['timeout'])
+                v, why = verdict(m, rc, out)
+            tidy(copy, o['keep'])
+        counts[v] += 1
+        report(m.name, v, why, out, o['v'])
+    print('mutate: %d mutations in %s: %s' % (len(muts), root, ', '.join(
+        '%d %s' % (counts[v], v.lower()) for v in VERDICTS if counts[v]
+        or v == 'CAUGHT')))
+    return 0 if counts['CAUGHT'] == len(muts) else 1
+
+
+def parse_fault(copy, rel):
+    """Why the mutated file no longer parses, or None. A syntax error kills
+    any test, so a kill by one proves nothing about the mutated logic."""
+    p = os.path.join(copy, rel)
+    text = open(p, encoding='utf-8', errors='replace').read()
+    first = text.split('\n', 1)[0] if text.startswith('#!') else ''
+    if rel.endswith('.py') or 'python' in first:
+        try:
+            compile(text, rel, 'exec')
+        except (SyntaxError, ValueError) as e:
+            return 'the mutant does not parse (python): %s' % e
+        return None
+    if first:
+        sh = re.search(r'\b(bash|dash|ksh|sh)\b', first)
+        sh = sh and sh.group(1)
+    else:
+        sh = 'sh' if rel.endswith('.sh') else None
+    if not sh or not shutil.which(sh):
+        return None
+    r = subprocess.run([sh, '-n', p], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if r.returncode:
+        err = r.stderr.decode(errors='replace').strip().splitlines()
+        return 'the mutant does not parse (%s -n): %s' % (
+            sh, err[-1][:120] if err else 'rc %d' % r.returncode)
+    return None
+
+
+def baseline(o, cmd, snap, files, base, root, named):
+    """None when the unmutated copy PASSES `cmd`, else why its records are
+    ERROR: on a red baseline every mutant would read caught."""
+    copy = make_copy(snap, files, base, o['git'])
+    rc, out = run(cmd, copy, copy + '.log', o['timeout'])
+    tag = ' (%s)' % ' '.join(shlex.quote(w) for w in cmd) if named else ''
+    if rc == 0:
+        print('baseline  passes%s: %s' % (tag, last_line(out)))
+        tidy(copy, o['keep'])
+        return None
+    print('BASELINE  FAILED%s (rc %s) on the unmutated copy, so every mutant '
+          'would read caught; none of its records run. Its output:'
+          % (tag, rc))
+    sys.stdout.write(''.join('    | %s\n' % x for x in
+                             out.splitlines()[-15:]))
+    if not o['git'] and os.path.isdir(os.path.join(root, '.git')):
+        print('(the copy has no .git: if the test asks git, add --git)')
+    tidy(copy, o['keep'])
+    return 'the baseline of %s failed (rc %s)' % (
+        ' '.join(shlex.quote(w) for w in cmd), rc)
+
+
+def tidy(copy, keep):
+    if keep:
+        print('    kept %s (log %s.log)' % (copy, copy))
+        return
+    shutil.rmtree(copy)
+    if os.path.exists(copy + '.log'):   # a mutant that did not parse ran
+        os.unlink(copy + '.log')        # nothing, so it left no log
+
+
+if __name__ == '__main__':
+    sys.dont_write_bytecode = True
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)
