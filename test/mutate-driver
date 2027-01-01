@@ -79,7 +79,17 @@ Options: -C DIR (the tree; default the git root of the cwd), --git (copy
 --keep (leave the scratch copies and logs), -v (print each run's output),
 --only NAME (run only that record; repeatable; a name RECORDS does not
 hold is an error), --require-expect (a record without %expect is an
-error: every kill must name its assertion).
+error: every kill must name its assertion), -j N (run N mutants at once,
+default 1; see below).
+
+-j N: each mutant already runs in its own copy, so N run side by side;
+the baselines run first, side by side too. Verdicts print in RECORD
+order whatever order they finish in, so the output matches -j 1. What a
+copy cannot isolate is yours to check before raising N: a test that
+writes a fixed path outside its cwd, takes a fixed port or lock, or
+reads the load. --timeout is per run and counts the wait for a CPU.
+An interrupt (INT, TERM) kills every running test's process group and
+removes the copies before exiting 130 or 143.
 
 Exit: 0 every mutation CAUGHT, 1 any other verdict, 2 bad usage or
 records, 3 every baseline failed.
@@ -93,9 +103,33 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 ME = 'mutate'
 VERDICTS = ('CAUGHT', 'SURVIVED', 'NOPLANT', 'OFFTARGET', 'TIMEOUT', 'ERROR')
+
+
+class Terminated(BaseException):
+    """SIGTERM, raised in the main thread like KeyboardInterrupt."""
+
+
+# Every test process running now, so an interrupt can kill its group: it
+# is in a session of its own, which a terminal's Ctrl-C never reaches.
+LIVE, LIVE_LOCK, STOP = set(), threading.Lock(), threading.Event()
+
+
+def stop_all():
+    """Start nothing more, and kill every running test's group; how
+    many were running."""
+    with LIVE_LOCK:
+        STOP.set()
+        for p in LIVE:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        return len(LIVE)
 
 
 def die(msg, rc=2):
@@ -322,9 +356,13 @@ def run(cmd, cwd, log, timeout):
     """(exit status or 'timeout', output text). Output goes to a FILE."""
     with open(log, 'wb') as out:
         try:
-            p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL,
-                                 stdout=out, stderr=subprocess.STDOUT,
-                                 start_new_session=True)
+            with LIVE_LOCK:     # so stop_all cannot miss a starting run
+                if STOP.is_set():
+                    return 'stopped', ''
+                p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL,
+                                     stdout=out, stderr=subprocess.STDOUT,
+                                     start_new_session=True)
+                LIVE.add(p)
         except OSError as e:
             out.write(('%s: cannot run %s: %s\n' % (ME, cmd[0], e)).encode())
             rc = 127
@@ -332,10 +370,10 @@ def run(cmd, cwd, log, timeout):
             try:
                 rc = p.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                _kill_group(p)
                 rc = 'timeout'
-            else:
-                _kill_group(p)  # nothing it backgrounded outlives the run
+            _kill_group(p)      # nothing it backgrounded outlives the run
+            with LIVE_LOCK:
+                LIVE.discard(p)
     return rc, open(log, encoding='utf-8', errors='replace').read()
 
 
@@ -373,6 +411,8 @@ def evidence(m, out):
 def verdict(m, rc, out):
     if rc == 'timeout':
         return 'TIMEOUT', 'no exit within the timeout'
+    if rc == 'stopped':         # never reported: the run is ending
+        return 'ERROR', 'interrupted before it ran'
     if rc == 0:
         return 'SURVIVED', last_line(out)
     if rc in (126, 127):
@@ -387,7 +427,7 @@ def verdict(m, rc, out):
 def parse_args(argv):
     o = {'C': None, 'git': False, 'keep': False, 'v': False, 'dry': False,
          'timeout': 600.0, 'records': None, 'one': {}, 'only': [],
-         'reqexp': False}
+         'reqexp': False, 'jobs': 1}
     if '--' in argv:
         k = argv.index('--')
         argv, o['cmd'] = argv[:k], argv[k + 1:]
@@ -397,7 +437,7 @@ def parse_args(argv):
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ('-C', '--timeout', '--only') + one:
+        if a in ('-C', '--timeout', '--only', '-j', '--jobs') + one:
             if i + 1 >= len(argv):
                 die('%s needs a value' % a)
             v = argv[i + 1]
@@ -410,6 +450,10 @@ def parse_args(argv):
                     o['timeout'] = float(v)
                 except ValueError:
                     die('--timeout %r is not a number of seconds' % v)
+            elif a in ('-j', '--jobs'):
+                if not v.isdigit() or int(v) < 1:
+                    die('%s %r is not a count of 1 or more' % (a, v))
+                o['jobs'] = int(v)
             else:
                 o['one'][a[2:]] = v
             i += 2
@@ -531,7 +575,8 @@ def main(argv):
 
 
 def run_all(o, muts, snap, files, base, root):
-    """Every mutant against the SNAPSHOT: the tree as it stood at start."""
+    """Every mutant against the SNAPSHOT: the tree as it stood at start.
+    Workers run; only this thread prints, in record order."""
     counts = dict.fromkeys(VERDICTS, 0)
     bad = plant_all(snap, muts, files)
     for m in muts:
@@ -543,33 +588,59 @@ def run_all(o, muts, snap, files, base, root):
         c = tuple(m.run or o['cmd'])
         if m.name not in bad and c not in cmds:
             cmds.append(c)
-    red = {c: baseline(o, list(c), snap, files, base, root, len(cmds) > 1)
-           for c in cmds}
-    red = {c: why for c, why in red.items() if why}
-    if cmds and len(red) == len(cmds):
-        return 3
-    for m in muts:
-        if m.name in bad:
-            continue
-        cmd = tuple(m.run or o['cmd'])
-        if cmd in red:
-            v, why, out = 'ERROR', red[cmd], ''
-        else:
-            copy = make_copy(snap, files, base, o['git'])
-            apply_plant(copy, m)
-            why = parse_fault(copy, m.path)
+    pool = ThreadPoolExecutor(max_workers=o['jobs'])
+    try:
+        red = {}
+        futs = [pool.submit(baseline, o, list(c), snap, files, base, root,
+                            len(cmds) > 1) for c in cmds]
+        for c, f in zip(cmds, futs):
+            why, text = f.result()
+            sys.stdout.write(text)
             if why:
-                v, out = 'ERROR', ''
-            else:
-                rc, out = run(list(cmd), copy, copy + '.log', o['timeout'])
-                v, why = verdict(m, rc, out)
-            tidy(copy, o['keep'])
-        counts[v] += 1
-        report(m.name, v, why, out, o['v'])
+                red[c] = why
+        sys.stdout.flush()
+        if cmds and len(red) == len(cmds):
+            return 3
+        todo = [m for m in muts if m.name not in bad]
+        futs = [pool.submit(one_mutant, o, m, snap, files, base, red)
+                for m in todo]
+        for m, f in zip(todo, futs):
+            v, why, out, notes = f.result()
+            sys.stdout.write(notes)
+            counts[v] += 1
+            report(m.name, v, why, out, o['v'])
+    except BaseException as e:
+        n = stop_all()          # an interrupt, or a worker's die()
+        pool.shutdown(wait=True, cancel_futures=True)
+        if isinstance(e, (KeyboardInterrupt, Terminated)):
+            sys.stdout.flush()
+            sys.stderr.write('%s: interrupted: killed %d running test%s, '
+                             'no count\n' % (ME, n, '' if n == 1 else 's'))
+        raise
+    pool.shutdown(wait=True)
     print('mutate: %d mutations in %s: %s' % (len(muts), root, ', '.join(
         '%d %s' % (counts[v], v.lower()) for v in VERDICTS if counts[v]
         or v == 'CAUGHT')))
     return 0 if counts['CAUGHT'] == len(muts) else 1
+
+
+def one_mutant(o, m, snap, files, base, red):
+    """(verdict, why, output, notes to print first) for one record."""
+    cmd = tuple(m.run or o['cmd'])
+    if cmd in red:
+        return 'ERROR', red[cmd], '', ''
+    copy = make_copy(snap, files, base, o['git'])
+    try:
+        apply_plant(copy, m)
+        why = parse_fault(copy, m.path)
+        if why:
+            v, out = 'ERROR', ''
+        else:
+            rc, out = run(list(cmd), copy, copy + '.log', o['timeout'])
+            v, why = verdict(m, rc, out)
+    finally:
+        notes = tidy(copy, o['keep'])
+    return v, why, out, notes
 
 
 def parse_fault(copy, rel):
@@ -601,39 +672,48 @@ def parse_fault(copy, rel):
 
 
 def baseline(o, cmd, snap, files, base, root, named):
-    """None when the unmutated copy PASSES `cmd`, else why its records are
-    ERROR: on a red baseline every mutant would read caught."""
+    """(None, text) when the unmutated copy PASSES `cmd`, else (why its
+    records are ERROR, text): on a red baseline every mutant would read
+    caught. The text is for the caller to print."""
     copy = make_copy(snap, files, base, o['git'])
-    rc, out = run(cmd, copy, copy + '.log', o['timeout'])
+    try:
+        rc, out = run(cmd, copy, copy + '.log', o['timeout'])
+    finally:
+        notes = tidy(copy, o['keep'])
     tag = ' (%s)' % ' '.join(shlex.quote(w) for w in cmd) if named else ''
     if rc == 0:
-        print('baseline  passes%s: %s' % (tag, last_line(out)))
-        tidy(copy, o['keep'])
-        return None
-    print('BASELINE  FAILED%s (rc %s) on the unmutated copy, so every mutant '
-          'would read caught; none of its records run. Its output:'
-          % (tag, rc))
-    sys.stdout.write(''.join('    | %s\n' % x for x in
-                             out.splitlines()[-15:]))
+        return None, 'baseline  passes%s: %s\n%s' % (tag, last_line(out),
+                                                     notes)
+    text = ('BASELINE  FAILED%s (rc %s) on the unmutated copy, so every '
+            'mutant would read caught; none of its records run. Its '
+            'output:\n' % (tag, rc))
+    text += ''.join('    | %s\n' % x for x in out.splitlines()[-15:])
     if not o['git'] and os.path.isdir(os.path.join(root, '.git')):
-        print('(the copy has no .git: if the test asks git, add --git)')
-    tidy(copy, o['keep'])
+        text += '(the copy has no .git: if the test asks git, add --git)\n'
     return 'the baseline of %s failed (rc %s)' % (
-        ' '.join(shlex.quote(w) for w in cmd), rc)
+        ' '.join(shlex.quote(w) for w in cmd), rc), text + notes
 
 
 def tidy(copy, keep):
+    """Remove a copy and its log; with --keep, the line saying so."""
     if keep:
-        print('    kept %s (log %s.log)' % (copy, copy))
-        return
+        return '    kept %s (log %s.log)\n' % (copy, copy)
     shutil.rmtree(copy)
     if os.path.exists(copy + '.log'):   # a mutant that did not parse ran
         os.unlink(copy + '.log')        # nothing, so it left no log
+    return ''
+
+
+def _on_term(signum, frame):
+    raise Terminated()
 
 
 if __name__ == '__main__':
     sys.dont_write_bytecode = True
+    signal.signal(signal.SIGTERM, _on_term)
     try:
         sys.exit(main(sys.argv[1:]))
     except KeyboardInterrupt:
         sys.exit(130)
+    except Terminated:
+        sys.exit(143)
