@@ -45,12 +45,13 @@ class Mux < Formula
     # `share/themes` is a name another formula may also want. Under `libexec`
     # nothing is linked and nothing can collide.
     #
-    # The three directories stay SIBLINGS, which is the one property mux
-    # requires: `bin/mux` resolves `$0` and then reads `../libexec` and
-    # `../share`. No `mux` namespace inside them, because a keg is already a
-    # private prefix: that namespace exists only so several packages can
-    # share `~/.local`, which is `setup.sh`'s job and not this one's.
-    libexec.install "bin", "libexec", "share"
+    # The directories stay SIBLINGS, which is the one property mux requires:
+    # `bin/mux` resolves `$0` and then reads `../lib`, `../libexec` and
+    # `../share` (test/mux-homebrew.t derives the list from bin/mux). No
+    # `mux` namespace inside them, because a keg is already a private
+    # prefix: that namespace exists only so several packages can share
+    # `~/.local`, which is `setup.sh`'s job and not this one's.
+    libexec.install "bin", "lib", "libexec", "share"
 
     # `brew link` puts this one symlink on PATH. Resolving `$0` through it
     # lands back in the keg, which is exactly the chain-of-symlinks case

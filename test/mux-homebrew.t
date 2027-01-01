@@ -81,11 +81,21 @@ for _want in 'share/mux.tmux' 'mux setup claude' 'mux reload'; do
 takes."
 done
 
-# THE THREE DIRECTORIES MUST STAY SIBLINGS, which is the one layout property
-# `bin/mux` requires: it resolves \$0 and then reads ../libexec and ../share.
-# Dropping one from the install block leaves a mux that reports an incomplete
-# install and blames the install rather than the formula.
-for _d in bin libexec share; do
+# THE DIRECTORIES MUST STAY SIBLINGS, which is the one layout property
+# `bin/mux` requires: it resolves \$0 and then reads `../<dir>`. Dropping one
+# from the install block leaves a mux that reports an incomplete install and
+# blames the install rather than the formula. The list is DERIVED from
+# bin/mux: a hand-kept one missed `lib` for months, so every brew install
+# of a mux with lib/ could not start.
+_sibs=$(sed -n 's|.*\${_self%/\*}/\.\./\([a-z]*\).*|\1|p' "$HERE/bin/mux" \
+  | sort -u)
+for _d in lib libexec share; do
+  case " $(echo $_sibs) " in
+    *" $_d "*) ;;
+    *) fail "could not derive bin/mux's sibling directories: [$_sibs]" ;;
+  esac
+done
+for _d in bin $_sibs; do
   grep -q "libexec.install.*\"$_d\"" "$F" \
     || fail "the install block does not put \`$_d\` under libexec alongside the
 others; bin/mux resolves its siblings from \$0 and would not find them"
