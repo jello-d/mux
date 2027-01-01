@@ -480,7 +480,7 @@ class ActivateCommand(unittest.TestCase):
         break this, and nothing declared which was which.
 
         The attached-only property moved WITH the verb: it is the default of
-        `mux agent status` now, asserted in test/mux-agent.t rather than here,
+        `mux agent status` now, asserted in test/mux-agent-status.t, not here,
         because it became the contract's promise instead of this caller's
         flag."""
         argv = sources.remote_argv("box", template="ssh %h %q")

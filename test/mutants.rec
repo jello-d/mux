@@ -2372,7 +2372,7 @@ true || {
 
 %mutation agent-failure-not-json
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     "$(mux_json_str "$1")" "$(mux_json_str "$3")"
 %new
@@ -2382,7 +2382,7 @@ true || {
 
 %mutation agent-refusal-goes-to-stderr
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     "$(mux_json_str "$1")" "$(mux_json_str "$3")"
 %new
@@ -2392,7 +2392,7 @@ true || {
 
 %mutation agent-status-word-ignored
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   _out usage 2 "usage: mux agent <$_uv> ..."
 %new
@@ -2402,7 +2402,7 @@ true || {
 
 %mutation agent-exit-disagrees-with-status
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   exit "$2"
 %new
@@ -2412,7 +2412,7 @@ true || {
 
 %mutation agent-status-unfiltered-by-default
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   [ "$_att" -eq 0 ] || set -- "$@" --attached
 %new
@@ -2422,7 +2422,7 @@ true
 
 %mutation agent-count-emitted-as-a-string
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
         "$(mux_json_num "${_n:-}")" "$_sarr"
 %new
@@ -2432,7 +2432,7 @@ true
 
 %mutation agent-peers-root-not-looked-up
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
             "$(mux_sess_root "$_s" "$_p")")"
 %new
@@ -2442,7 +2442,7 @@ true
 
 %mutation agent-peers-emits-an-epoch
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
           (*) _ag=$((_now - _ep))
 %new
@@ -2452,7 +2452,7 @@ true
 
 %mutation agent-peers-negative-age
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
               [ "$_ag" -lt 0 ] && _ag=0 ;;
 %new
@@ -2462,7 +2462,7 @@ true
 
 %mutation agent-partition-arm-removed
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     --partition)
 %new
@@ -2472,7 +2472,7 @@ true
 
 %mutation agent-peers-all-is-one-partition
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   [ "$_pa" -eq 0 ] || _which=$(
 %new
@@ -2482,7 +2482,7 @@ true
 
 %mutation agent-read-pane-not-resolved
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   _pane=$_ws_pane
 %new
@@ -2492,7 +2492,7 @@ true
 
 %mutation agent-read-defaults-to-scrollback
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   [ -z "$_rn" ] || set -- "$@" -S "-$_rn"
 %new
@@ -2502,7 +2502,7 @@ true
 
 %mutation agent-read-unknown-session-is-empty
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   mux_agent_sessions "$_rd" | grep -qxF -- "$1" || _out no-such-name 3 \
 %new
@@ -2512,7 +2512,7 @@ true
 
 %mutation agent-wait-never-times-out
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     [ "$_el" -lt "$_wt" ] || break
 %new
@@ -2522,7 +2522,7 @@ true
 
 %mutation agent-wait-timeout-exits-zero
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   exit "$MUX_EC_FAIL"
 
@@ -2534,7 +2534,7 @@ true
 
 %mutation agent-wait-hides-the-real-state
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     "$(mux_json_str "${_se%% *}")" \
 %new
@@ -2634,7 +2634,7 @@ true
 
 %mutation agent-send-default-socket
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   tmux -u -L "${_rp:-global}" "$@"
 %new
@@ -2647,7 +2647,7 @@ true
 # fourth time it has told a real record from a plausible one by machine.
 %mutation agent-send-human-gate-removed
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     elif [ "$_sclass" = human ]; then
 %new
@@ -2657,7 +2657,7 @@ true
 
 %mutation agent-send-ack-not-required
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       if [ "$_sack_prompt" -eq 0 ]; then
 %new
@@ -2667,7 +2667,7 @@ true
 
 %mutation agent-send-blind-ack-not-required
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       [ "$_sack_blind" -eq 1 ] || _refuse unknown --blind
 %new
@@ -2677,7 +2677,7 @@ true
 
 %mutation agent-send-unclassified-is-agent
 %file lib/mux-class_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     printf 'human\n'
 %new
@@ -2687,7 +2687,7 @@ true
 
 %mutation agent-send-not-bracketed
 %file lib/mux-deliver_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   tmux -u -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null \
 %new
@@ -2697,7 +2697,7 @@ true
 
 %mutation agent-send-leaves-the-buffer
 %file lib/mux-deliver_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   tmux -u -L "$1" paste-buffer -p -d -b "$_dpb" -t "$2" 2>/dev/null \
 %new
@@ -2707,7 +2707,7 @@ true
 
 %mutation agent-send-unlogged
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       mux_log send "$_slog"
 %new
@@ -2717,7 +2717,7 @@ true
 
 %mutation agent-peers-unset-class-is-null
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
           _cl=$(mux_class_effective "$_cl" "$_md")
 %new
@@ -2727,7 +2727,7 @@ true
 
 %mutation agent-peers-stale-pane-gets-a-default
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
             | grep -q "^$_pn	" \
 %new
@@ -2857,7 +2857,7 @@ if false; then
 
 %mutation agent-status-is-scoped
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
       [ -z "$_spart" ] || [ "$_p" = "$_spart" ] || continue
 %new
@@ -2867,7 +2867,7 @@ if false; then
 
 %mutation agent-status-all-widens
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
 if [ "$_all" -eq 0 ]; then
 %new
@@ -2877,7 +2877,7 @@ if true; then
 
 %mutation agent-status-partition-flag
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
       _spart=$2; shift 2 ;;
 %new
@@ -3722,7 +3722,7 @@ if false; then
 # without simply being this one.
 %mutation send-crosses-a-partition-boundary
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   [ -z "$_scross" ] || _refuse cross-partition ''
 %new
@@ -3738,7 +3738,7 @@ if false; then
 # discriminator, and this is the call `mux resume` already makes.
 %mutation send-trusts-a-failed-context-command
 %file lib/mux-context_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     if [ "${MUX_CTX_SRC:-baseline}" = failed ]; then
 %new
@@ -3752,7 +3752,7 @@ if false; then
 # feature was deleted in the other direction.
 %mutation send-compares-the-partition-backwards
 %file lib/mux-context_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   [ "$_cxto" = "$_cxown" ] && return 0
 %new
@@ -4300,7 +4300,7 @@ VENV=${MUX_DESKTOP_NOTIFIER_VENV:-$HOME/.venvs/mux-desktop-notifier}
 # the human and machine presenters genuinely differ.
 %mutation open-selects-the-new-window
 %file lib/mux-window_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
   [ "$_mwsw" = 1 ] || set -- "$@" -d
 %new
@@ -4315,7 +4315,7 @@ VENV=${MUX_DESKTOP_NOTIFIER_VENV:-$HOME/.venvs/mux-desktop-notifier}
 # precisely so the answer is mux's.
 %mutation open-invents-a-missing-session
 %file lib/mux-window_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
     MUX_WIN_ERR="no such session: $_mwsess"; return 3; }
 %new
@@ -4330,7 +4330,7 @@ VENV=${MUX_DESKTOP_NOTIFIER_VENV:-$HOME/.venvs/mux-desktop-notifier}
 # every sender) while some other pane silently becomes agent-controlled.
 %mutation open-classes-the-wrong-window
 %file lib/mux-window_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
     _mwt set-option -p -t "$_mwid" \
 %new
@@ -4346,7 +4346,7 @@ VENV=${MUX_DESKTOP_NOTIFIER_VENV:-$HOME/.venvs/mux-desktop-notifier}
 # reports `override: none`.
 %mutation open-crosses-a-partition-boundary
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
     mux_ctx_crossing "${_rp:-global}" 'open a window across' || {
 %new
@@ -4362,7 +4362,7 @@ VENV=${MUX_DESKTOP_NOTIFIER_VENV:-$HOME/.venvs/mux-desktop-notifier}
 # state and the two windows become indistinguishable.
 %mutation peers-collapses-the-window
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
         _se=$(mux_agent_state_win "$_dir" "$_s" "$_wi")
 %new
@@ -4475,7 +4475,7 @@ VENV=${MUX_DESKTOP_NOTIFIER_VENV:-$HOME/.venvs/mux-desktop-notifier}
 # record protects: with the gate gone, relaxing is a plain machine call.
 %mutation class-relax-needs-a-human
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
       if [ ! -t 0 ] || [ -z "$_clyes" ]; then
 %new
@@ -4489,7 +4489,7 @@ VENV=${MUX_DESKTOP_NOTIFIER_VENV:-$HOME/.venvs/mux-desktop-notifier}
 # machine. Both halves wrong at once, from one comparison.
 %mutation class-direction-inverted
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
     if [ "$(mux_class_rank "$_mv")" -lt "$(mux_class_rank "$_was")" ]; then
 %new
@@ -4504,7 +4504,7 @@ VENV=${MUX_DESKTOP_NOTIFIER_VENV:-$HOME/.venvs/mux-desktop-notifier}
 # copied to the system log (mux_audit), which the agent cannot rewrite.
 %mutation class-transition-not-logged
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
     "$_cllog" agent "$_clsess $_mk $_was -> $_mv via class"
 %new
@@ -4756,7 +4756,7 @@ BACKOFF_RUNG=${MUX_LATCH_BACKOFF_RUNG:-5}
 
 %mutation agent-window-bare-form-picks-one
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
   if [ "$_ws_n" -gt 1 ]; then
 %new
@@ -4766,7 +4766,7 @@ BACKOFF_RUNG=${MUX_LATCH_BACKOFF_RUNG:-5}
 
 %mutation agent-window-refusal-omits-the-ids
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
     _ws_ids=$(printf '%s' "$_ws_wins" | tr '\n' ' ')
 %new
@@ -4776,7 +4776,7 @@ BACKOFF_RUNG=${MUX_LATCH_BACKOFF_RUNG:-5}
 
 %mutation agent-window-id-not-matched
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
       @*) [ "$_wi" = "$2" ] || continue ;;
 %new
@@ -4786,7 +4786,7 @@ BACKOFF_RUNG=${MUX_LATCH_BACKOFF_RUNG:-5}
 
 %mutation agent-send-judges-the-session-not-the-pane
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
   _sstate=$_ws_state
 %new
@@ -4796,7 +4796,7 @@ BACKOFF_RUNG=${MUX_LATCH_BACKOFF_RUNG:-5}
 
 %mutation peers-omits-the-window-id
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
             -F'\t' -v k="$_pn" '$1 == k { print $3; exit }')
 %new
@@ -4811,7 +4811,7 @@ BACKOFF_RUNG=${MUX_LATCH_BACKOFF_RUNG:-5}
 # fallback would therefore be unkillable.
 %mutation open-accepts-a-half-answer
 %file lib/mux-window_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
   [ -n "$_mwidx" ] && [ "$_mwid" != "$_mwpair" ] || {
 %new
@@ -4985,7 +4985,7 @@ MUX_GLYPH_HUMMING=$MUX_GLYPH_IDLE
 
 %mutation wait-idle-refuses-humming
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
   [ "$_want" != idle ] || _wset='idle humming'
 %new
@@ -5221,7 +5221,7 @@ STY_HUMMING=$STY_IDLE
 
 %mutation agent-status-drops-the-sessions
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
         "$(mux_json_num "${_n:-}")" "$_sarr"
 %new
@@ -5231,7 +5231,7 @@ STY_HUMMING=$STY_IDLE
 
 %mutation agent-status-copies-the-collapsed-state
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
             "$(mux_json_str "$_ssn")" "$(mux_json_str "$_sst")"
 %new
@@ -5241,7 +5241,7 @@ STY_HUMMING=$STY_IDLE
 
 %mutation agent-status-carries-a-clock-field
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   printf '{"status":"ok","partitions":%s}\n' "$_items"
 %new
@@ -6763,7 +6763,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation self-asks-the-hook-rather-than-its-own-socket
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
   _rp=${_sfp##*/}
 %new
@@ -6773,7 +6773,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation self-format-separator-is-not-a-tab
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
   _sft=$(printf '\t')
 %new
@@ -6783,7 +6783,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation self-ghost-pane-tested-on-the-whole-row
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
   [ -n "$_sfs" ] || _out refused 1 "$_sfgp"
 %new
@@ -6793,7 +6793,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation self-no-pane-guard-never-fires
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
   [ -n "${TMUX_PANE:-}" ] || _out refused 1 "$_sfnp"
 %new
@@ -6803,7 +6803,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation self-socket-is-not-validated
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
   mux_ctx_valid "$_rp" || _out refused 1 "$_sfbp"
 %new
@@ -6813,7 +6813,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation self-window-index-is-a-string
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
     "$(mux_json_num "$_sfwi")"
 %new
@@ -6823,7 +6823,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation presence-reports-an-epoch-not-an-age
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
       _page=$((_prnow - ${_pa:-0}))
 %new
@@ -6833,7 +6833,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation presence-negative-age-not-clamped
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
       [ "$_page" -ge 0 ] || _page=0
 %new
@@ -6843,7 +6843,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation presence-ignores-the-partition-asked-for
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
     _rp=$_part
 %new
@@ -6853,7 +6853,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation send-reads-the-raw-record-state-not-the-derived-one
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
       _ws_x1=humming
 %new
@@ -6863,7 +6863,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation send-humming-falls-through-to-blind
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
     idle|working|humming) ;;
 %new
@@ -6873,7 +6873,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation ensure-delegates-an-attaching-build
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
       _enerr=$("$_enbin" go --no-agent --no-attach "$_entgt" \
 %new
@@ -6883,7 +6883,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation ensure-rebuilds-a-session-that-is-already-there
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
   if ! _tx has-session -t "=$_entgt" 2>/dev/null; then
 %new
@@ -6893,7 +6893,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation ensure-accepts-a-path-and-answers-a-folded-name
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
     (*/*|'~'*) _enm="'$_entgt' looks like a path. mux derives a session"
 %new
@@ -6903,7 +6903,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation ensure-creates-across-a-partition-boundary
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
     mux_ctx_crossing "${_rp:-global}" 'create a session across' || {
 %new
@@ -6913,7 +6913,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation ensure-reports-created-for-a-session-it-found
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
   _encreated=false
 %new
@@ -6923,7 +6923,7 @@ if [ -n "$_part" ] && [ "$_part" != nosuchpart ]; then
 
 %mutation ensure-trusts-the-exit-code-over-the-postcondition
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
     _tx has-session -t "=$_entgt" 2>/dev/null || _out refused 1 "$_enpc"
 %new
@@ -7533,7 +7533,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 
 %mutation agent-send-human-refused-in-every-state
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   [ "$_sclass" != human ] || _refuse human ''
 %new
@@ -7543,7 +7543,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 
 %mutation class-effective-takes-session-mode
 %file lib/mux-class_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   elif mux_mode_valid "${2:-}"; then
 %new
@@ -7553,7 +7553,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 
 %mutation agent-send-from-signs-the-text
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     _stext="[$_ssig via mux agent send] $_stext"
 %new
@@ -7793,7 +7793,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 
 %mutation crossing-ignores-own-socket
 %file lib/mux-context_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
     [ -z "$_cxpf" ] || _cxown=$_cxsk
 %new
@@ -7803,7 +7803,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 
 %mutation crossing-trusts-any-socket
 %file lib/mux-context_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
       _cxpf=$(_mux_ctx_file partitions "$_cxsk" .partition)
 %new
@@ -7814,7 +7814,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 # --- delivery (mux-deliver_lib): a message never lands on a turn or a draft -
 %mutation crossing-hook-overrides-socket
 %file lib/mux-context_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
   if [ -z "$_cxown" ]; then
 %new
@@ -8005,7 +8005,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 # An interrupt never seen to take says so.
 %mutation interrupt-claims-it-ended
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     [ "$_ibefore" != shown ] || { _iend "$_iagent" "$_iep" && _iended=true; }
 %new
@@ -8016,7 +8016,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 # Ended while the busy marker still shows.
 %mutation interrupt-ends-a-running-turn
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       if [ "$(mux_agent_marker "${_rp:-global}" "$_spane" "$1")" = absent ]
 %new
@@ -8027,7 +8027,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 # Seen to end, but the record still says working.
 %mutation interrupt-never-ends-the-turn
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
         mux_agent_end_turn "$_libexec/mux-agent-state-emit" "$_isock" \
 %new
@@ -8038,7 +8038,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 # A wait sits out its timeout on a turn that ended.
 %mutation wait-never-unstales
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     _wunstale "$_wsess"   # a turn may have ended unheard
 %new
@@ -8049,7 +8049,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 # wait --id sits out its timeout on a turn that ended.
 %mutation wait-id-never-unstales
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     _wunstale "$_wsess"   # its turn may have ended unheard
 %new
@@ -8144,7 +8144,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 
 %mutation send-types-into-a-working-turn
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
         [ "$_snow" -eq 1 ] || { _send_queue; return 0; } ;;
 %new
@@ -8154,7 +8154,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 
 %mutation send-now-ignored
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       --now)           _snow=1; shift ;;
 %new
@@ -8214,7 +8214,7 @@ if false \
 
 %mutation interrupt-an-idle-agent
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       working) ;;
 %new
@@ -8224,7 +8224,7 @@ if false \
 
 %mutation interrupt-without-a-key
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     [ -n "$_ikey" ] || _irefuse no-key "$_inok"
 %new
@@ -8551,7 +8551,7 @@ pin='#{window_start_flag}'
 
 %mutation agent-open-drops-pin
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
       --pin)       _opin=1; shift ;;
 %new
@@ -8787,7 +8787,7 @@ pin='#{window_start_flag}'
 
 %mutation ensure-leaves-no-orchestrated-mark
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
     mux_orch_mark "$_entgt" "${_rp:-global}" \
 %new
@@ -9549,7 +9549,7 @@ DIM='fg=colour244'
 
 %mutation pin-by-name-to-tmux
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   else set -- -w -t "$_pnwid" @mux-pin "$_pnat"; _pnst=true; fi
 %new
@@ -9559,7 +9559,7 @@ DIM='fg=colour244'
 
 %mutation pin-off-pins
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   if [ -n "$_pnoff" ]; then set -- -wu -t "$_pnwid" @mux-pin; _pnst=false
 %new
@@ -9569,7 +9569,7 @@ DIM='fg=colour244'
 
 %mutation pin-write-unchecked
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   _tx set-option "$@" 2>/dev/null || _out refused 1 "$_pnf"
 %new
@@ -9579,7 +9579,7 @@ DIM='fg=colour244'
 
 %mutation pin-takes-the-first-of-two
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   if [ "$_wmn" -gt 1 ]; then
 %new
@@ -9589,7 +9589,7 @@ DIM='fg=colour244'
 
 %mutation pin-counts-panes-not-windows
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     | awk -F'\t' '{ k = $1; if (!(k in nm)) { o[++n] = k; nm[k] = $3 }
 %new
@@ -9599,7 +9599,7 @@ DIM='fg=colour244'
 
 %mutation pin-without-a-match
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   if [ "$_wmn" -eq 0 ]; then
 %new
@@ -9609,7 +9609,7 @@ DIM='fg=colour244'
 
 %mutation pin-crosses-a-partition
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     mux_ctx_crossing "${_rp:-global}" 'pin a window across' || {
 %new
@@ -9619,7 +9619,7 @@ DIM='fg=colour244'
 
 %mutation pin-without-a-session
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   _tx has-session -t "=$1" 2>/dev/null || _out no-such-name 3 "$_wmu"
 %new
@@ -9629,7 +9629,7 @@ DIM='fg=colour244'
 
 %mutation pin-ignores-the-id-form
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     '$1 != "" && ((w ~ /^@/) ? $1 == w : $2 == w) { print }')
 %new
@@ -9639,7 +9639,7 @@ DIM='fg=colour244'
 
 %mutation pin-at-ignored
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   else set -- -w -t "$_pnwid" @mux-pin "$_pnat"; _pnst=true; fi
 %new
@@ -9649,7 +9649,7 @@ DIM='fg=colour244'
 
 %mutation pin-at-unchecked
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     *) _out usage 2 "--at takes 1 to $MUX_PIN_POSITIONS, not: $_pnat" ;;
 %new
@@ -9765,7 +9765,7 @@ MUX_PIN_CLASS='[1234567]'
 
 %mutation fate-id-with-session
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   [ -z "$_qid" ] || { [ -z "$_qsess" ] && [ -z "$_qdrop" ]; } \
 %new
@@ -9875,7 +9875,7 @@ MUX_ATTN_AWAY_RE='^(agent$)'
 
 %mutation control-takes-passive
 %file lib/mux-class_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
   [ "${1:-}" = attention ] && [ "${2:-}" = passive ] && return 0
 %new
@@ -9885,7 +9885,7 @@ MUX_ATTN_AWAY_RE='^(agent$)'
 
 %mutation attention-refuses-passive
 %file lib/mux-class_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
   [ "${1:-}" = attention ] && [ "${2:-}" = passive ] && return 0
 %new
@@ -9905,7 +9905,7 @@ MUX_ATTN_AWAY_RE='^(agent$)'
 
 %mutation state-paints-any-window
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     *' passive'*) ;;
 %new
@@ -9915,7 +9915,7 @@ MUX_ATTN_AWAY_RE='^(agent$)'
 
 %mutation state-takes-any-word
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     ''|working|idle|failed|none) ;;
 %new
@@ -9925,7 +9925,7 @@ MUX_ATTN_AWAY_RE='^(agent$)'
 
 %mutation state-none-writes-none
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     if [ "$_stval" = none ]; then set -- -wu -t "$_wmid" @mux-wstate
 %new
@@ -10015,7 +10015,7 @@ MUX_ATTN_AWAY_RE='^(agent|passive)$'
 
 %mutation state-refuses-coordinator-workers
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     *' passive'*) ;;
 %new
@@ -10025,7 +10025,7 @@ MUX_ATTN_AWAY_RE='^(agent|passive)$'
 
 %mutation coordinate-yes-without-a-terminal
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   if [ ! -t 0 ] || [ -z "$_coyes" ]; then
 %new
@@ -10035,7 +10035,7 @@ MUX_ATTN_AWAY_RE='^(agent|passive)$'
 
 %mutation coordinate-without-yes
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   if [ ! -t 0 ] || [ -z "$_coyes" ]; then
 %new
@@ -10045,7 +10045,7 @@ MUX_ATTN_AWAY_RE='^(agent|passive)$'
 
 %mutation coordinate-off-takes-a-window
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     [ -z "$_cowin" ] || _out usage 2 "$_cou"
 %new
@@ -10055,7 +10055,7 @@ MUX_ATTN_AWAY_RE='^(agent|passive)$'
 
 %mutation state-text-restyles-the-bar
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   _stc=$(printf '%s' "$_stc" | sed 's/#/##/g')
 %new
@@ -10065,7 +10065,7 @@ MUX_ATTN_AWAY_RE='^(agent|passive)$'
 
 %mutation state-text-keeps-control-characters
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   _stc=$(printf '%s' "$2" | tr -d '\000-\037\177')
 %new
@@ -10075,7 +10075,7 @@ MUX_ATTN_AWAY_RE='^(agent|passive)$'
 
 %mutation state-text-unbounded
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
 MUX_ST_TEXT_MAX=120
 %new
@@ -10085,7 +10085,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation state-text-answered-escaped
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   _stwt=$(printf '%s' "$_stwt" | sed 's/##/#/g')
 %new
@@ -10095,7 +10095,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation state-border-never-drops
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   if [ -n "$_stb" ] || [ "$_stbro" -gt 0 ]; then
 %new
@@ -10105,7 +10105,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation state-border-ignores-readonly
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   if [ -n "$_stb" ] || [ "$_stbro" -gt 0 ]; then
 %new
@@ -10115,7 +10115,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation state-readonly-never-disables
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     _stflag=-d; [ "$_stro" = on ] || _stflag=-e
 %new
@@ -10125,7 +10125,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation state-asks-nothing
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   [ -n "$_stval$_sthas_text$_stro" ] || _out usage 2 "$_stu"
 %new
@@ -10165,7 +10165,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation self-reports-raw-attention
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
   case $_sfa in passive@*) _sfco=${_sfa#passive@}; _sfa=passive ;; esac
 %new
@@ -10175,7 +10175,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation self-hides-passive
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-self.t
 %old
   case ${_sfa:-} in (agent|hybrid|passive) ;; (*) _sfa=human ;; esac
 %new
@@ -10185,7 +10185,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation agent-send-ignores-address
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   _addr _ssess _spart
 %new
@@ -10195,7 +10195,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation agent-class-ignores-address
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-open.t
 %old
   _addr _clsess _clpart
 %new
@@ -10205,7 +10205,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation agent-address-drops-partition
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   eval "$1=\$MUX_ADDR_SESS $2=\$MUX_ADDR_PART"
 %new
@@ -10215,7 +10215,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation agent-address-malformed-accepted
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   mux_addr_parse "$_av" 2>/dev/null || _out usage 2 "$_am"
 %new
@@ -10225,7 +10225,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation agent-address-window-accepted
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   [ -z "$MUX_ADDR_WIN" ] || _out usage 2 "$_am"
 %new
@@ -10235,7 +10235,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation agent-address-partition-twice
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   [ -z "$_ap" ] || _out usage 2 "$_am"
 %new
@@ -10245,7 +10245,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation send-id-not-numbered
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     _sid=${_spane#%}-$_sseq
 %new
@@ -10255,7 +10255,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation signature-drops-the-id
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     _ssig="from $_sfaddr${_sid:+ msg $_sid}${_sre:+ re $_sre}"
 %new
@@ -10265,7 +10265,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation signature-drops-the-reply
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     _ssig="from $_sfaddr${_sid:+ msg $_sid}${_sre:+ re $_sre}"
 %new
@@ -10275,7 +10275,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation reply-without-from-accepted
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   [ -z "$_sre" ] || [ "$_sfrom" -eq 1 ] || _out usage 2 "$_sru"
 %new
@@ -10285,7 +10285,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation reply-bad-id-accepted
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
           [ -n "$_sre" ] || _out usage 2 "--reply wants an ID like 12-3"
 %new
@@ -10295,7 +10295,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation direct-send-has-no-fate
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     mux_dlv_settle "${_rp:-global}" "$_spane" "$_sseq"
     # --now JOINED THE TURN ALREADY RUNNING, which no turn start will claim.
@@ -10307,7 +10307,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation now-send-names-no-turn
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       || mux_dlv_turn "${_rp:-global}" "$_spane" "$_sseq"
 %new
@@ -10357,7 +10357,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation wait-id-ignores-the-turn
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     if [ "${_wft%% *}" = delivered ] && [ "$_wlater" -eq 1 ]; then
 %new
@@ -10367,7 +10367,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation wait-id-ignores-the-fate
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     if [ "${_wft%% *}" = delivered ] && [ "$_wlater" -eq 1 ]; then
 %new
@@ -10377,7 +10377,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation wait-id-working-counts-as-ended
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
         idle|humming) _wdone=1 ;;
 %new
@@ -10387,7 +10387,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation wait-id-any-block-ends-it
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
         blocked) [ "${_wep:-0}" -lt "$_wat" ] || _wdone=1 ;;
 %new
@@ -10397,7 +10397,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation wait-id-no-block-ends-it
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
         blocked) [ "${_wep:-0}" -lt "$_wat" ] || _wdone=1 ;;
 %new
@@ -10407,7 +10407,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation wait-id-dropped-waits
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
       dropped*) _out refused 1 "message $_wid was dropped, so no turn ran" ;;
 %new
@@ -10417,7 +10417,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation wait-id-unknown-waits
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
       '') _out no-such-name 3 "$_wm" ;;
 %new
@@ -10428,7 +10428,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation wait-id-with-state-accepted
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     [ -n "$_wsess" ] && [ -z "$_want" ] || _out usage 2 "$_wu"
 %new
@@ -10438,7 +10438,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation wait-id-bad-id-accepted
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
           [ -n "$_wid" ] || _out usage 2 "--id wants an ID like 12-3"
 %new
@@ -10548,7 +10548,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation label-both-or-neither
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
   case $_lboff$_lbhas in 1) ;; *) _out usage 2 "$_lbu" ;; esac
 %new
@@ -10558,7 +10558,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation label-takes-a-hash
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     _lbbad=$(printf '%s' "$_lbtext" | LC_ALL=C tr -d '\001-\037\177#')
 %new
@@ -10568,7 +10568,7 @@ MUX_ST_TEXT_MAX=999
 
 %mutation label-unbounded
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-window.t
 %old
     [ "$_lbn" -le 32 ] || _out usage 2 "a label is at most 32 bytes"
 %new
@@ -10620,7 +10620,7 @@ _lcut=$_cut
 # wait would end a running turn whose box holds a draft.
 %mutation wait-unstales-over-a-draft
 %file lib/mux-agent-stale_lib
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
   [ "$(mux_dlv_box "$1" "$2" "$3")" = empty ]
 %new
@@ -10653,7 +10653,7 @@ _lcut=$_cut
 # A marker hidden before the key proves nothing by its absence after.
 %mutation interrupt-trusts-a-hidden-marker
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     [ "$_ibefore" != shown ] || { _iend "$_iagent" "$_iep" && _iended=true; }
 %new
@@ -10664,7 +10664,7 @@ _lcut=$_cut
 # The prompt put back in the box would hide every interrupt's end.
 %mutation interrupt-asks-the-box
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       if [ "$(mux_agent_marker "${_rp:-global}" "$_spane" "$1")" = absent ]
 %new
@@ -10740,7 +10740,7 @@ _busy_shown() { :; }
 
 %mutation blocked-send-refused-again
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
         [ "$_snow" -eq 0 ] && [ "$_senter" -eq 1 ] \
           || _refuse blocked --answer-prompt
@@ -10751,7 +10751,7 @@ _busy_shown() { :; }
 
 %mutation blocked-send-now-types-into-the-prompt
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
         [ "$_snow" -eq 0 ] && [ "$_senter" -eq 1 ] \
 %new
@@ -10761,7 +10761,7 @@ _busy_shown() { :; }
 
 %mutation blocked-send-no-enter-pastes-into-the-prompt
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
         [ "$_snow" -eq 0 ] && [ "$_senter" -eq 1 ] \
 %new
@@ -10771,7 +10771,7 @@ _busy_shown() { :; }
 
 %mutation blocked-send-pasted-not-queued
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
         [ "$_sack_prompt" -eq 1 ] || { _send_queue; return 0; }
 %new
@@ -10781,7 +10781,7 @@ _busy_shown() { :; }
 
 %mutation blocked-refusal-hides-the-queue
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     if [ "$1" = blocked ] && [ "$_sack_prompt" -eq 0 ]; then
 %new
@@ -10950,7 +10950,7 @@ _busy_shown() { :; }
 %end
 %mutation fate-never-recorded-on-drop
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   mux_dlv_done "$_qroot" "${_qdrop#*-}" dropped "$_qw" cancelled
 %new
@@ -10977,7 +10977,7 @@ _busy_shown() { :; }
 %end
 %mutation fate-at-always-null
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   [ -z "$_qat" ] || _qatj=$(mux_json_num "$_qat")
 %new
@@ -10986,7 +10986,7 @@ _busy_shown() { :; }
 %end
 %mutation fate-reason-never-said
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
   [ -z "$_qwhy" ] || _qwj=$(mux_json_str "$_qwhy")
 %new
@@ -10995,7 +10995,7 @@ _busy_shown() { :; }
 %end
 %mutation wait-id-any-session
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     [ "$_wss" = "$_wsess" ] || _out no-such-name 3 "$_wm"
 %new
@@ -11004,7 +11004,7 @@ _busy_shown() { :; }
 %end
 %mutation wait-id-uses-the-ids-pane
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
     _wp=${_wp%% *}
 %new
@@ -11167,7 +11167,7 @@ _seq=$(mux_dlv_oldest "$_qd")
 %end
 %mutation list-pane-for-a-stale-message
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       [ -z "$_qsrv" ] || [ "$_qv" != "$_qsrv" ] \
 %new
@@ -11176,7 +11176,7 @@ _seq=$(mux_dlv_oldest "$_qd")
 %end
 %mutation list-session-from-the-live-pane
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
       _qps=${_qtg%%"$_qtab"*} _qpw=${_qtg##*"$_qtab"}
 %new
@@ -11185,7 +11185,7 @@ _seq=$(mux_dlv_oldest "$_qd")
 %end
 %mutation send-log-names-no-sender
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
     _slog="$_slog, sent by ${_sby:-a caller with no pane}"
 %new
@@ -11216,7 +11216,7 @@ _seq=$(mux_dlv_oldest "$_qd")
 %end
 %mutation wait-id-later-by-number
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
       *) [ "$_wtn" != "$_wq" ] && [ -n "$_wat" ] \
 %new
@@ -11225,7 +11225,7 @@ _seq=$(mux_dlv_oldest "$_qd")
 %end
 %mutation wait-id-any-claim-is-later
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
            && [ "$_wte" -ge "$_wat" ] && _wlater=1 ;;
 %new
@@ -11406,7 +11406,7 @@ _seq=$(mux_dlv_oldest "$_qd")
 
 %mutation wait-never-asks
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-status.t
 %old
       mux_agent_ask_turn "$_libexec/mux-agent-state-emit" "$_wusk" \
 %new
@@ -11550,7 +11550,7 @@ pass
 
 %mutation send-types-over-an-unstashable-draft
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
           && [ "$(mux_dlv_box "${_rp:-global}" "$_spane" "$_sagent")" = text ]
 %new
@@ -11560,7 +11560,7 @@ pass
 
 %mutation send-holds-even-with-a-stash-key
 %file libexec/mux-agent
-%run sh test/mux-agent.t
+%run sh test/mux-agent-send.t
 %old
         if [ -z "$(mux_agent_def "$_sagent" key stash)" ] \
 %new

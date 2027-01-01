@@ -360,7 +360,7 @@ fi
 #     ksh                  PERSISTS      <- the login shell on these boxes
 #
 # SO IT LEAKS INTO THE NEXT CALL on exactly the two shells nobody develops in.
-# test/mux-agent.t had twenty of these and the leak produced a real failure:
+# The agent tests had twenty of these and the leak produced a real failure:
 # `CLASS=agent run send ...` left CLASS set, so the NEXT case, which exists to
 # prove that a human's pane is never granted, ran against a pane classified
 # `agent` and was granted. It reported `human-star-rc: got [0] want [1]` on

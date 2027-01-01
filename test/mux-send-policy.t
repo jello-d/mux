@@ -31,7 +31,7 @@ t_trap 'chmod 0755 "$T/etc" 2>/dev/null || true'
 # CLASS DEFAULTS TO `agent` in these helpers, because a human-controlled pane
 # never reaches this file at all: `send` refuses it before the policy is
 # consulted, so "never" is structural rather than a token an operator has to
-# remember. That gate is asserted in test/mux-agent.t, where it lives.
+# remember. That gate is asserted in test/mux-agent-send.t.
 allow() { mux_send_allowed "$2" "$3" "$4" "$5" "${6:-agent}"; }
 yes() { allow "$@" || fail "$1: should have been permitted"; }
 no()  { ! allow "$@" || fail "$1: should have been REFUSED"; }

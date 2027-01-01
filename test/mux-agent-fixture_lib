@@ -1,0 +1,360 @@
+# test/mux-agent-fixture_lib - the fixture every `mux agent` test shares.
+#
+# Sourced after harness_lib by test/mux-agent-{status,send,open,self,
+# window}.t, which were one file; never +x. What those files assert is the
+# contract itself, not the data: every answer is a JSON document on
+# STDOUT, carrying a symbolic status that agrees with the exit code. The
+# data is mux-agent-state-summary's and has its own file.
+#
+# THE OUTPUT IS PARSED, NEVER GREPPED. A contract checked with `grep
+# status` passes on a document no parser accepts, which is precisely the
+# failure the JSON emitter exists to prevent. python3 is the parser;
+# without it a test skips rather than pretending.
+#
+# Each file starts from THIS state and no other: nothing carries over from
+# a file that used to run first.
+
+dep_skip cmd python3 'JSON is parsed with it'
+
+XDG_RUNTIME_DIR=$T/run
+MUX_DIR=$T/conf
+MUX_CACHE=$T/cache
+export XDG_RUNTIME_DIR MUX_DIR MUX_CACHE
+mkdir -p "$XDG_RUNTIME_DIR/mux/agent-state/global" \
+  "$XDG_RUNTIME_DIR/mux/agent-state/work" "$MUX_DIR/partitions" "$T/bin"
+
+agent_rec "$XDG_RUNTIME_DIR/mux/agent-state/global/p1" blocked %1 100 alpha x
+agent_rec "$XDG_RUNTIME_DIR/mux/agent-state/global/p2" working %2 200 bravo x
+agent_rec "$XDG_RUNTIME_DIR/mux/agent-state/work/p1"   idle    %3 300 wsess x
+
+# THE LIVE WINDOW TOPOLOGY, one row per pane: session, window id, window
+# name, pane, partition. The resolver reads membership from HERE (via the
+# stub) rather than from the records above, which is the R9 fix: a record's
+# window field is an INDEX, and an index is a recyclable slot.
+#
+# THE PARTITION COLUMN IS LOAD-BEARING, not bookkeeping. tmux's `list-panes
+# -a` is per SERVER, so a stub answering every socket the same thing would
+# have put `global`'s pane %7 into `work`'s listing and quietly contradicted
+# the stale-pane fixture below, which needs a pane that is in no window.
+PANESFILE=$T/panes; export PANESFILE
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+  alpha @1 main   %1 global 0 \
+  bravo @2 main   %2 global 0 \
+  odd   @7 odd    %7 global 1 \
+  ahead @8 ahead  %8 global 2 \
+  fresh @5 fresh  %5 global 3 \
+  alpha @9 worker %9 global 4 \
+  wsess @3 main   %3 work   0 \
+  spacey @6 'two words' %6 global 5 \
+  hum @12 main %12 global 0 >"$PANESFILE"
+
+# A RECORD WHOSE PANE IS GONE, which is a separate fixture now rather than an
+# accident of the stub being thin. It used to be `wsess`, which the old stub
+# simply did not list; the stub answers the live topology honestly now, so the
+# case needs a pane that genuinely is not there. The two facts it proves are
+# different: a live pane with no class is `human` (the default), a pane that
+# does not exist is `null` (unknowable).
+agent_rec "$XDG_RUNTIME_DIR/mux/agent-state/work/p7" idle %7 300 dead x
+
+# The same one-question tmux as mux-agent-summary.t: does partition X have a
+# client attached? $WATCHED is the set that does.
+cat >"$T/bin/tmux" <<'EOF'
+#!/bin/sh
+[ "${1:-}" = -u ] && shift   # mux passes -u first, always
+# ONE STUB, DEFINED ONCE. There were two definitions of this file for a while,
+# the fuller one written further down, so every assertion ABOVE it silently
+# ran against a weaker tmux, and `peers` read a null class for a pane the test
+# had just classified. A second definition of a fixture is a second tool, and
+# which one a case gets depends on where it happens to sit.
+#
+# ONE ARM PER QUESTION. The client check used to run for EVERY call, and with
+# $WATCHED empty its pattern `*" "*` matched `"  "`, so a capture-pane call
+# got `/dev/pts/1` prepended to the pane text. A stub looser than the tool
+# fails in the direction that wastes most time: the text was right and one
+# line off, which reads as a bug in the verb.
+_sock=
+[ "${1:-}" = -L ] && _sock=$2
+# THE SESSION MODE (@mux-mode) defaults to hybrid HERE, the fleet's setting,
+# so a case about something else is not refused as a human's; MODE=none is a
+# session with no mode, which is what human-by-default means.
+_mode=${MODE:-hybrid}
+[ "$_mode" = none ] && _mode=
+case "$*" in
+*list-clients*client_activity*)
+  # presence's five fields, from a fixture declaring each client's activity
+  # as an OFFSET in seconds rather than an absolute stamp: the test cannot
+  # know what `date` will say when the verb runs, so the stub subtracts from
+  # its own clock and the assertion is about the MAGNITUDE of the answer.
+  awk -F'\t' -v k="$_sock" -v now="$(date +%s)" \
+    '$5 == k { print $1 "\t" $2 "\t" $3 "\t" $4 "\t" (now - $6) }' \
+    "${CLIENTSFILE:-/dev/null}" ;;
+*list-clients*)
+  case " ${WATCHED:-} " in
+  *" $_sock "*) printf '/dev/pts/1\n' ;;
+  esac ;;
+# `self` RESOLVES ITS OWN PANE, so the stub answers the four fields for a pane
+# it has and NOTHING for one it does not. It must EXIT 0 either way, because
+# that is what the real tool does: `display-message -t %999` succeeds and
+# answers every field empty, which is why the verb tests the session field
+# rather than the row.
+# --from SIGNS with the sender's session and window id. FROMID answers it;
+# BEFORE the self arm, which this format would also match.
+# The agent in a pane is found by its PROCESS under the pane's pid.
+*display-message*'#{pane_pid}'*) printf '%s\n' "${PANEPID:-}" ;;
+# THE QUEUE'S SERVER STAMP (mux-deliver_lib, `#{pid}.#{start_time}`) is
+# 1.1 here, and every question opening with it is the queue's: a pane's
+# target (session, index 0, window name, or empty fields for a pane it
+# lacks), the flush's gate, the server alone.
+*display-message*'#{pid}.#{start_time}'*'#{pane_index}'*)
+  _j=$*; _dp=${_j##*-t }; _dp=${_dp%% *}
+  awk -F'\t' -v pane="$_dp" -v k="$_sock" \
+    '$4 == pane && $5 == k { print "1.1\t" $1 "\t0\t" $3; n++ }
+     END { if (!n) print "1.1\t\t\t" }' "${PANESFILE:-/dev/null}" ;;
+*'#{pid}.#{start_time}'*'@mux-control'*)
+  printf '1.1\t%s\t%s\n' "${CLASS:-}" "$_mode" ;;
+*display-message*'#{pid}.#{start_time}'*) printf '1.1\n' ;;
+*display-message*'#{session_name}'?'#{window_id}')
+  printf '%s\n' "${FROMID:-}" ;;
+# emit's own question (mux ending a turn through it): EMITSESS answers;
+# BEFORE the session_name arm, which this format would also match.
+*display-message*'#{window_index} #{session_name}'*)
+  printf '0 %s\n' "${EMITSESS:-?}" ;;
+*display-message*session_name*)
+  _j=$*; _dp=${_j##*-t }; _dp=${_dp%% *}
+  awk -F'\t' -v pane="$_dp" -v k="$_sock" \
+    '$4 == pane && $5 == k { print $1 "\t" $6 "\t" $2 "\t" $3; n++ }
+     END { if (!n) print "\t\t\t" }' \
+    "${PANESFILE:-/dev/null}" ;;
+*capture-pane*)
+  printf 'CAPTURED %s\n' "$*" >>"$CAPLOG"
+  printf 'line one\nhe said "hi" \\ there\n'
+  # BUSYSCREEN: the agent's declared busy marker, so a turn reads running;
+  # BUSYONCE, a file: the marker on the first capture only (it is removed).
+  [ -z "${BUSYSCREEN:-}" ] || printf '  esc to interrupt\n'
+  # ASKSCREEN: agy's footer at a permission prompt.
+  [ -z "${ASKSCREEN:-}" ] || printf 'esc to cancel  1 needs you\n'
+  if [ -n "${BUSYONCE:-}" ] && [ -e "$BUSYONCE" ]; then
+    rm -f "$BUSYONCE"; printf '  esc to interrupt\n'
+  fi
+  # BOXSCREEN: the agent's input box, empty or holding that draft.
+  if [ -n "${BOXSCREEN+x}" ]; then
+    printf '\342\224\200\342\224\200\n\342\235\257 %s\n' "$BOXSCREEN"
+    printf '\342\224\200\342\224\200\n'
+  fi ;;
+*display-message*'#{socket_path}'*) printf '/tmp/fake/%s\n' "$_sock" ;;
+# TWO list-panes QUESTIONS NOW, SO TWO ARMS, which is this stub's own rule.
+# `-a` is SERVER-WIDE (peers asks the class of every pane); `-s` is
+# SESSION-SCOPED, and that is how the window resolver gets membership from
+# the live server instead of from a record's window field, which is a
+# recyclable INDEX. The -s arm comes first, since both match *list-panes*.
+# A window's panes, and their input flags (state --readonly).
+*'list-panes -t @'*' -F #{pane_id}')
+  _j=$*; _sw=${_j##*-t }; _sw=${_sw%% *}
+  awk -F'\t' -v w="$_sw" -v k="$_sock" '$2 == w && $5 == k { print $4 }' \
+    "${PANESFILE:-/dev/null}" ;;
+*'list-panes -t @'*' -F #{pane_input_off}')
+  _j=$*; _sw=${_j##*-t }; _sw=${_sw%% *}
+  for _sp in $(awk -F'\t' -v w="$_sw" -v k="$_sock" \
+      '$2 == w && $5 == k { print $4 }' "${PANESFILE:-/dev/null}"); do
+    cat "$CAPLOG.wopt/$_sp.inoff" 2>/dev/null || echo 0
+  done ;;
+# The window matcher (pin, state) asks id, EFFECTIVE attention, name;
+# PASSIVE lists the window ids whose pane is passive; COWIN is a coordinator
+# window, making every OTHER window of the session read passive@COWIN.
+*list-panes*-s*'@mux-attention'*)
+  _j=$*; _ss=${_j##*-t =}; _ss=${_ss%% *}
+  awk -F'\t' -v s="$_ss" -v k="$_sock" -v pa=" ${PASSIVE:-} " \
+    -v co="${COWIN:-}" '$1 == s && $5 == k {
+       a = index(pa, " " $2 " ") ? "passive" : ""
+       if (co != "" && $2 != co) a = "passive@" co
+       print $2 "\t" a "\t" $3 }' "${PANESFILE:-/dev/null}" ;;
+*list-panes*-s*)
+  [ -z "${NOSERVER:-}" ] || exit 1
+  # `_j=$*` FIRST. POSIX applies pattern removal on `$*` to EACH parameter,
+  # so `${*##pat}` answers the whole argv under macOS /bin/sh (bash 3.2) and
+  # the stripped first word under dash. test/lint.t refuses the shape.
+  _j=$*; _ss=${_j##*-t =}; _ss=${_ss%% *}
+  awk -F'\t' -v s="$_ss" -v k="$_sock" \
+    '$1 == s && $5 == k { print $2 "\t" $3 "\t" $4 }' \
+    "${PANESFILE:-/dev/null}" ;;
+*list-panes*)
+  # One line per pane: id TAB class TAB window-id TAB window-name.
+  # $NOSERVER makes the query FAIL, which is a different answer from an
+  # empty one and the whole reason peers reports null rather than a
+  # default.
+  #
+  # DERIVED FROM THE SAME FIXTURE as the -s arm, so the two answers cannot
+  # disagree about the topology. This file has already paid once for two
+  # definitions of one fixture being two tools.
+  [ -z "${NOSERVER:-}" ] || exit 1
+  awk -F'\t' -v c1="${CLASS1:-}" -v c2="${CLASS2:-}" -v k="$_sock" \
+    -v m="$_mode" '$5 != k { next }
+     { c = ""; if ($4 == "%1") c = c1; if ($4 == "%2") c = c2;
+       print $4 "\t" c "\t" $2 "\t" $3 "\t" m }' \
+    "${PANESFILE:-/dev/null}" ;;
+*window_name*)   printf '%s\n' "${WINNAME:-main}" ;;
+# BEFORE the `@mux-control` arm, and that ordering is the point: a
+# `set-option ... @mux-control agent` MENTIONS the option name, so the query
+# arm below would answer it and swallow the write. Most specific arm first,
+# which is this stub's own header rule, met again.
+# $SETFAIL makes the write fail, as a vanished window would.
+*set-option*)    printf 'TMUX %s\n' "$*" >>"$CAPLOG"
+  [ -z "${SETFAIL:-}" ] || exit 1
+  # A WINDOW'S OPTIONS ARE KEPT (beside CAPLOG), so `state` can read back
+  # what it wrote: `-w[u] -t @ID @mux-NAME [VALUE]`, one command per call
+  # or several joined by `;`.
+  _wo=$CAPLOG.wopt; mkdir -p "$_wo" 2>/dev/null || exit 0
+  _u= _t= _n=
+  for _a in "$@"; do
+    if [ "$_t" = next ]; then _t=$_a; continue; fi
+    case $_a in
+      -wu) _u=1 ;;  -w) _u= ;;  -t) _t=next ;;
+      ';') _t= _n= _u= ;;
+      @mux-*) [ -n "$_t" ] || continue
+              _n=${_a#@mux-}
+              [ -z "$_u" ] || rm -f "$_wo/$_t.$_n" ;;
+      *) [ -n "$_n" ] && [ -z "$_u" ] && printf '%s' "$_a" >"$_wo/$_t.$_n"
+         _n= ;;
+    esac
+  done ;;
+*select-pane*)   printf 'TMUX %s\n' "$*" >>"$CAPLOG"
+  _wo=$CAPLOG.wopt; mkdir -p "$_wo" 2>/dev/null || exit 0
+  _j=$*; _sp=${_j##*-t }; _sp=${_sp%% *}
+  case $_j in *' -d '*) echo 1 ;; *) echo 0 ;; esac >"$_wo/$_sp.inoff" ;;
+*'display-message -p -t @'*'#{@mux-wstate}'*)
+  _j=$*; _sw=${_j##*-t }; _sw=${_sw%% *}
+  printf '%s\t%s\n' "$(cat "$CAPLOG.wopt/$_sw.wstate" 2>/dev/null)" \
+    "$(cat "$CAPLOG.wopt/$_sw.wtext" 2>/dev/null)" ;;
+*'display-message -p -t @'*'#{@mux-wtext}')
+  _j=$*; _sw=${_j##*-t }; _sw=${_sw%% *}
+  cat "$CAPLOG.wopt/$_sw.wtext" 2>/dev/null; echo ;;
+# ATTENTION NEEDS ITS OWN ARM, and its absence made a whole case vacuous:
+# `class` reads the pane's CURRENT class to decide the direction, an
+# unanswered query falls back to `human`, so "escalate to human" was a
+# no-op and passed whichever way the comparison ran. The corpus said so.
+*@mux-attention*) printf '%s\n' "${ATTN:-}" ;;
+# send asks control and mode in ONE query, tab separated; class and self
+# ask the mode alone. Both before the bare control arm, which matches the
+# first.
+*@mux-control*@mux-mode*) printf '%s\t%s\n' "${CLASS:-}" "$_mode" ;;
+*@mux-mode*)     printf '%s\n' "$_mode" ;;
+*@mux-control*)  printf '%s\n' "${CLASS:-}" ;;
+# THE PASTED TEXT is load-buffer's stdin, kept so --from can be asserted.
+*load-buffer*)
+  printf 'TMUX %s\n' "$*" >>"$CAPLOG"
+  cat >>"$CAPLOG.buf" ;;
+*paste-buffer*|*paste-buffer*|*send-keys*|*delete-buffer*)
+  printf 'TMUX %s\n' "$*" >>"$CAPLOG" ;;
+# $NOSESSION makes the existence check fail, which is a DIFFERENT answer
+# from "it exists and is empty" and the whole reason open exits 3.
+*has-session*)
+  # TWO QUESTIONS THROUGH ONE ARM, and $SESSFILE is the opt-in that keeps
+  # them apart: $NOSESSION is the blanket "nothing exists" every other case
+  # uses, while `ensure` needs a PER-NAME answer, its whole job being the
+  # difference between a session that is there and one that is not.
+  [ -z "${NOSESSION:-}" ] || exit 1
+  if [ -n "${SESSFILE:-}" ]; then
+    _j=$*; _hs=${_j##*-t =}; _hs=${_hs%% *}
+    grep -qxF -- "$_hs" "$SESSFILE" || exit 1
+  fi ;;
+# new-window answers with the index it made, because `open` asks the CREATE
+# for it (`-P -F`) rather than querying afterwards: a follow-up query would
+# be about "the current window", which `-d` has just declined to change.
+# TWO FIELDS, because the create is asked for both (`-P -F '#{window_index}
+# #{window_id}'`): an index is a recyclable slot, so a caller handed only one
+# has nothing stable to pass back to `--window`.
+*new-window*)
+  printf 'TMUX %s\n' "$*" >>"$CAPLOG"
+  # `NEWWID=none` answers the INDEX ALONE, which is the one-field answer the
+  # create refuses: there is no fallback target, so accepting it would write
+  # the class against an empty one.
+  case ${NEWWID:-@3} in
+  none) printf '%s\n' "${NEWIDX:-3}" ;;
+  *)    printf '%s %s\n' "${NEWIDX:-3}" "${NEWWID:-@3}" ;;
+  esac ;;
+esac
+exit 0
+EOF
+chmod +x "$T/bin/tmux"
+CAPLOG=$T/caplog; export CAPLOG
+: >"$CAPLOG"
+
+RC=0
+run() {   # <args...> -> stdout in $OUT, exit in $RC
+  RC=0
+  OUT=$(env -u TMUX -u MUX_SHARE MUX_DIR="$MUX_DIR" \
+    MUX_CACHE="$MUX_CACHE" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+    PATH="$T/bin:$PATH" WATCHED="${WATCHED:-}" \
+    CAPLOG="${CAPLOG:-/dev/null}" CLASS="${CLASS:-}" \
+    WINNAME="${WINNAME:-main}" MUX_LOG="$T/log" \
+    CLASS1="${CLASS1:-}" CLASS2="${CLASS2:-}" \
+    NOSERVER="${NOSERVER:-}" NOSESSION="${NOSESSION:-}" ATTN="${ATTN:-}" \
+    PASSIVE="${PASSIVE:-}" COWIN="${COWIN:-}" \
+    NEWIDX="${NEWIDX:-3}" PANESFILE="${PANESFILE:-/dev/null}" \
+    NEWWID="${NEWWID:-@3}" CLIENTSFILE="${CLIENTSFILE:-/dev/null}" \
+    SESSFILE="${SESSFILE:-}" MODE="${MODE:-}" FROMID="${FROMID:-}" \
+    TMUX_PANE="${TMUX_PANE:-}" MUX_SEND_POLICY_FILE="$T/etc/send-policy" \
+    PANEPID="${PANEPID:-}" SETFAIL="${SETFAIL:-}" \
+    ${CALLER_TMUX:+TMUX="$CALLER_TMUX"} \
+    "$HERE/bin/mux" agent "$@" 2>"$T/err") || RC=$?
+}
+
+# jq EXPR: evaluate a python expression over the parsed document in $OUT.
+# `d` is the document. Prints the result, or fails loudly if it did not parse.
+jq() {
+  printf '%s' "$OUT" >"$T/doc"
+  MUX_T_DOC=$T/doc MUX_T_EXPR=$1 python3 - 2>"$T/jerr" <<'PY' \
+    || fail "the answer did not parse: $(cat "$T/jerr")
+  got: $OUT"
+import json, os, sys
+raw = open(os.environ["MUX_T_DOC"]).read()
+try:
+    d = json.loads(raw)
+except Exception as e:
+    sys.stderr.write("%s: %r" % (e, raw)); sys.exit(1)
+sys.stdout.write(str(eval(os.environ["MUX_T_EXPR"])))
+PY
+}
+# $OUT IS INCLUDED, because `run` captured it and the whole point of this
+# surface is that a refusal is a DOCUMENT: `{"status":"usage",...}` names the
+# cause outright, so printing the exit code alone throws the answer away. macOS
+# CI reported `status-rc: got [2] want [0]` for days with it sitting in hand.
+# BOTH STREAMS, because they answer different questions here and `run` already
+# captures each: stdout is the CONTRACT (JSON, even on failure) and stderr is
+# where a failure BEFORE the JSON machinery lands. macOS reported `got [2]` with
+# an empty stdout, which says only "it never reached the document", and the
+# reason was sitting in $T/err unread.
+eq() { [ "$2" = "$3" ] || fail "$1: got [$2] want [$3]
+mux stdout: ${OUT:-<nothing>}
+mux stderr: $(cat "$T/err" 2>/dev/null || true)"; }
+
+# `read` is a mux VERB here, not the shell builtin, but shellcheck sees the
+# word after a wrapper function and assumes the builtin, at every call site.
+# One helper carries the suppression so a real `read` anywhere else in this
+# file still fails, which is this project's rule for an intentional-but-rare
+# exception.
+# shellcheck disable=SC2162
+_read() { run read "$@"; }
+
+# THE SEND POLICY, root-owned in production, sealed here the same way.
+# pol LINE replaces it and seals it again.
+mkdir -p "$T/etc"
+seal_pol() { chmod 0444 "$T/etc/send-policy"; chmod 0555 "$T/etc"; }
+pol() { unseal_pol; printf '%s\n' "$1" >"$T/etc/send-policy"; seal_pol; }
+unseal_pol() { chmod 0755 "$T/etc" 2>/dev/null || true
+  chmod 0644 "$T/etc/send-policy" 2>/dev/null || true; }
+t_trap 'chmod 0755 "$T/etc" 2>/dev/null || true'
+
+# THE ROSTER the peers cases build (status.t writes it in steps, asserting
+# each): the session set, plus `fresh` (aged now) and `ahead` (an hour in
+# the future). The files after it start from this, not from a leftover.
+agent_roster() {
+  printf 'alpha\t/srv/alpha\nbravo\t/srv/bravo\nfresh\t/srv/fresh\n' \
+    >"$MUX_STATE/sessions.global"
+  printf 'ahead\t/srv/ahead\n' >>"$MUX_STATE/sessions.global"
+  printf 'wsess\t/srv/wsess\n' >"$MUX_STATE/sessions.work"
+  agent_rec "$XDG_RUNTIME_DIR/mux/agent-state/global/p9" idle %5 \
+    "$(date +%s)" fresh x
+  agent_rec "$XDG_RUNTIME_DIR/mux/agent-state/global/p8" idle %8 \
+    "$(( $(date +%s) + 3600 ))" ahead x
+}
