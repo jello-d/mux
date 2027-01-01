@@ -22,20 +22,28 @@
 #                      coverage, which has happened here
 #   MUT_TIMEOUT        seconds per run (default 120): a mutant can turn a
 #                      bounded loop into an unbounded one
-#   MUT_JOBS           mutants run at once (default 1). Each test's jail
-#                      unshares everything (its own /tmp, HOME, pids, net),
-#                      so runs cannot collide; what they share is the CPU,
-#                      and a timing-sensitive test is the risk under load
+#   MUT_JOBS           mutants run at once (default: online CPUs, else
+#                      1). Each test's jail unshares everything (its own
+#                      /tmp, HOME, pids, net), so runs cannot collide; what
+#                      they share is the CPU. Past the core count runs get
+#                      faster still (48 records on 8 cores: 231s at 4, 178s
+#                      at 8, 148s at 12), but a timing-sensitive test failing
+#                      under load reads as a CATCH and hides a survivor
 # Each record's %run is `sh test/NAME.t`, which enters test/jail itself.
 #
 # Usage: sh test/mutate [name ...]      (default: the whole corpus)
 # Exit: the driver's: 0 every mutation caught, 1 anything else, 2 a corpus
 # or usage error, 3 every baseline red.
 set -eu
+_jobs=${MUT_JOBS:-}
+if [ -z "$_jobs" ]; then
+  _jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _jobs=1
+  case $_jobs in (""|*[!0-9]*|0) _jobs=1 ;; esac
+fi
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 _n=$#
 for _a in "$@"; do set -- "$@" --only "$_a"; done
 shift "$_n"
 exec "$HERE/test/mutate-driver" -C "$HERE" --require-expect \
-  --timeout "${MUT_TIMEOUT:-120}" -j "${MUT_JOBS:-1}" "$@" \
+  --timeout "${MUT_TIMEOUT:-120}" -j "$_jobs" "$@" \
   "$HERE/test/mutants.rec"
