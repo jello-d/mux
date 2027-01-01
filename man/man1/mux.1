@@ -2995,7 +2995,8 @@ to a blocked pane would type into the prompt, and refuse.
 EVERY SUBMITTED MESSAGE HAS AN
 .BR id ,
 .IB PANE \- SEQ
-(the pane's number, then a count), queued or typed in at once; only
+(the pane's number, then the partition's count, which never repeats, a
+restart included), queued or typed in at once; only
 .B \-\-no\-enter
 answers null, since it submits nothing.
 .IP
@@ -3015,7 +3016,7 @@ in the meantime holds it.
 .B \-\-now
 types it in mid\-turn instead.
 .B mux agent queue " [" \fISESSION\fR ]
-lists what is waiting (id, session, window, sender, bytes, age), and
+lists what is waiting (id, session, window, pane, sender, bytes, age), and
 .B mux agent queue \-\-drop " " \fIID\fR
 cancels one, so an instruction overtaken by events need not arrive after
 them.
@@ -3027,11 +3028,31 @@ is
 .B delivered
 or
 .BR dropped ,
-and
 .B at
-the epoch it settled (null while queued); an id mux has no fate for is
+the epoch it settled (null while queued),
+.B pane
+where it waits or went, and
+.B reason
+a dropped one's cause
+.RB ( cancelled ,
+.BR pane\-gone ,
+.BR target\-gone ;
+else null); an id mux has no fate for is
 .BR no\-such\-name .
-The queue lives in the runtime directory and dies with its pane.
+.IP
+THE QUEUE SURVIVES A REBOOT. It lives in
+.BR $MUX_STATE ,
+and each message names its target (session, window, pane index) and the
+server it was queued on. After a restart the pane numbers are new, so the
+render moves each message to the one pane now holding its target, and
+.B mux agent queue
+shows its
+.B pane
+as null until then. A message whose session is not back yet is held, never
+dropped: one is dropped, with its reason, only when its pane closes
+.RB ( pane\-gone )
+or its session is up a minute without that window
+.RB ( target\-gone ).
 .IP
 A DRAFT IS SET ASIDE, never merged. A paste lands where the cursor is, so a
 message sent while the human was typing used to be appended to the draft and
@@ -3323,7 +3344,7 @@ to exactly one exit code; several may share one.
 THE SHAPE IS STABLE OR THE CAPABILITY NUMBER MOVES.
 .B mux capabilities
 declares
-.BR "agent contract 23" ,
+.BR "agent contract 24" ,
 and a breaking change to any of these documents is a new number there,
 which is how a consumer finds out without sniffing a version string.
 .IP
@@ -3814,10 +3835,14 @@ turn) and
 .B .sent
 (a send's mark, claimed by the turn it starts).
 .TP
-.I $XDG_RUNTIME_DIR/mux/send\-queue/<partition>/<pane>/<seq>
+.I $MUX_STATE/send\-queue/<partition>/<pane>/<seq>
 A queued message (see
 .BR "mux agent queue" ),
-removed when delivered, dropped, or its pane goes.
+removed when delivered or dropped; beside the panes,
+.B .seq
+(the last id's count) and
+.B .done
+(the fates).
 .SH EXAMPLES
 Open (or attach) a session for the current project, agent continuing:
 .PP

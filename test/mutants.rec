@@ -2682,7 +2682,7 @@ true
     printf 'human\n'
 %new
     printf 'agent\n'
-%expect blk-reason
+%expect blk-rc
 %end
 
 %mutation agent-send-not-bracketed
@@ -2712,7 +2712,7 @@ true
       mux_log send "$_slog"
 %new
       :
-%expect was not logged
+%expect q-log-sender
 %end
 
 %mutation agent-peers-unset-class-is-null
@@ -7823,26 +7823,8 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 %end
 
 # Released before its fate is written: mid-settle, a message is nowhere.
-%mutation deliver-settle-releases-first
-%file lib/mux-deliver_lib
-%run sh test/mux-agent-deliver.t
-%old
-  mux_dlv_done "$1" "$2" delivered
-%new
-  rm -f "$1/.sending"; mux_dlv_done "$1" "$2" delivered
-%expect q-settle-race
-%end
 
 # A settle landing between the .done read and the .sending test.
-%mutation deliver-fate-looks-once
-%file lib/mux-deliver_lib
-%run sh test/mux-agent-deliver.t
-%old
-  mux_dlv_settled "$1" "$2"
-%new
-  :
-%expect q-settle-late
-%end
 
 # The fallback compared against two spaces; an empty set is one.
 %mutation agentset-empty-when-none-found
@@ -9765,55 +9747,10 @@ MUX_PIN_CLASS='[1234567]'
 %expect an unpinned window held no slot
 %end
 
-%mutation queue-prune-keeps-the-fates
-%file libexec/mux-agent-state-render
-%run sh test/mux-strip.t
-%old
-        "$_qp/.done" "$_qp/.kick" "$_qp.lock/at" 2>/dev/null || true
-%new
-        "$_qp/.kick" "$_qp.lock/at" 2>/dev/null || true
-%expect a dead pane's queue survived
-%end
 
-%mutation fate-never-recorded-on-delivery
-%file libexec/mux-agent-flush
-%run sh test/mux-agent-deliver.t
-%old
-  mux_dlv_finish "$_qd" "$_seq"
-%new
-  :
-%expect the delivered message's fate
-%end
 
-%mutation fate-never-recorded-on-drop
-%file libexec/mux-agent
-%run sh test/mux-agent.t
-%old
-  mux_dlv_done "$_qd" "${_qdrop#*-}" dropped
-%new
-  :
-%expect qi-dropped
-%end
 
-%mutation fate-forgets-in-flight
-%file lib/mux-deliver_lib
-%run sh test/mux-agent-deliver.t
-%old
-    [ "$2" -gt "$_dfs" ] || printf 'queued'
-%new
-    :
-%expect q-fate-flight
-%end
 
-%mutation fate-in-flight-claims-unissued
-%file lib/mux-deliver_lib
-%run sh test/mux-agent-deliver.t
-%old
-    [ "$2" -gt "$_dfs" ] || printf 'queued'
-%new
-    printf 'queued'
-%expect q-fate-unissued
-%end
 
 %mutation fate-uncapped
 %file lib/mux-deliver_lib
@@ -9825,15 +9762,6 @@ MUX_PIN_CLASS='[1234567]'
 %expect q-fate-capped
 %end
 
-%mutation fate-at-always-null
-%file libexec/mux-agent
-%run sh test/mux-agent.t
-%old
-  [ "${_qft% *}" = "$_qft" ] || _qat=$(mux_json_num "${_qft#* }")
-%new
-  :
-%expect a dropped message has no settle time
-%end
 
 %mutation fate-id-with-session
 %file libexec/mux-agent
@@ -10497,15 +10425,6 @@ MUX_ST_TEXT_MAX=999
 %expect wid-unknown
 %end
 
-%mutation wait-id-any-session
-%file libexec/mux-agent
-%run sh test/mux-agent.t
-%old
-  [ "$_wss" = "$_wsess" ] || _out no-such-name 3 "$_wm"
-%new
-  :
-%expect wid-other-session
-%end
 
 %mutation wait-id-with-state-accepted
 %file libexec/mux-agent
@@ -10990,4 +10909,329 @@ _busy_shown() { :; }
 %new
   _dl=$(grep -v '^[[:space:]]*optional[[:space:]]' "$_deps" || true)
 %expect reported a TEST dep
+%end
+%mutation deliver-settle-releases-first
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+  mux_dlv_done "$1" "$3" delivered "${2##*/}"
+%new
+  rm -f "$2/.$3.sending"; mux_dlv_done "$1" "$3" delivered "${2##*/}"
+%expect q-settle-race
+%end
+%mutation deliver-fate-looks-once
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+  for _dfn in 1 2; do
+%new
+  for _dfn in 1; do
+%expect q-move-late
+%end
+%mutation queue-prune-keeps-the-kick
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+      rm -f "$_qp/.kick" "$_qp/.new" "$_qp.lock/at" 2>/dev/null || true
+%new
+      rm -f "$_qp/.new" "$_qp.lock/at" 2>/dev/null || true
+%expect a dead pane's queue survived
+%end
+%mutation fate-never-recorded-on-delivery
+%file libexec/mux-agent-flush
+%run sh test/mux-agent-deliver.t
+%old
+  mux_dlv_finish "$(mux_agent_queue_root "$_ns")" "$_qd" "$_seq"
+%new
+  :
+%expect the delivered message's fate
+%end
+%mutation fate-never-recorded-on-drop
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+  mux_dlv_done "$_qroot" "${_qdrop#*-}" dropped "$_qw" cancelled
+%new
+  :
+%expect qi-dropped
+%end
+%mutation fate-forgets-in-flight
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+    [ -f "$_dwd/$3" ] || [ -f "$_dwd/.$3.sending" ] || continue
+%new
+    [ -f "$_dwd/$3" ] || continue
+%expect q-fate-flight
+%end
+%mutation fate-ignores-the-ids-pane
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+      if ($4 == p) e = a; else o = a }
+%new
+      e = a }
+%expect q-fate-own
+%end
+%mutation fate-at-always-null
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+  [ -z "$_qat" ] || _qatj=$(mux_json_num "$_qat")
+%new
+  :
+%expect a dropped message has no settle time
+%end
+%mutation fate-reason-never-said
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+  [ -z "$_qwhy" ] || _qwj=$(mux_json_str "$_qwhy")
+%new
+  :
+%expect qi-dropped-why
+%end
+%mutation wait-id-any-session
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+    [ "$_wss" = "$_wsess" ] || _out no-such-name 3 "$_wm"
+%new
+    :
+%expect wid-other-session
+%end
+%mutation wait-id-uses-the-ids-pane
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+    _wp=${_wp%% *}
+%new
+    _wp=$_wn
+%expect wid-moved
+%end
+%mutation queue-root-back-in-runtime
+%file lib/mux-agent-state_lib
+%run sh test/mux-agent-deliver.t
+%old
+  printf '%s/send-queue/%s' "$(mux_state_dir)" "${_aqd##*/}"
+%new
+  printf '%s/send-queue/%s' "${_aqd%/agent-state/*}" "${_aqd##*/}"
+%expect q-root
+%end
+%mutation enqueue-without-a-stamp
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+        "${2#%}" "${4:--}" "${_deg#*"$_det"}" "$5" >"$_deq/.new" \
+%new
+        "${2#%}" "${4:--}" "" "$5" >"$_deq/.new" \
+%expect q-target
+%end
+%mutation flush-sends-any-servers-message
+%file libexec/mux-agent-flush
+%run sh test/mux-agent-deliver.t
+%old
+_seq=$(mux_dlv_oldest "$_qd" "${_srv:-?}")
+%new
+_seq=$(mux_dlv_oldest "$_qd")
+%expect rb-not-misdelivered
+%end
+%mutation oldest-ignores-the-server
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+      [ "$_dov" = "$2" ] || continue
+%new
+      :
+%expect q-oldest-other
+%end
+%mutation rebind-never-moves
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_dbv $_d1w" ''
+%new
+    :
+%expect the rebind left it on the reused pane number
+%end
+%mutation rebind-keeps-the-old-server
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_dbv $_d1w" ''
+%new
+    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_d1v $_d1w" ''
+%expect rb-restamped
+%end
+%mutation rebind-move-leaves-a-copy
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+      rm -f "$_dmf/$3"
+%new
+      :
+%expect the rebind left it on the reused pane number
+%end
+%mutation rebind-move-not-logged
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+      _mux_dlv_log "queued message $3 moved from %$2 to %$4 after a restart"
+%new
+      :
+%expect the move was not logged
+%end
+%mutation rebind-picks-one-of-several
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+  if [ "$_d1n" -eq 1 ]; then
+%new
+  if [ "$_d1n" -ge 1 ]; then
+%expect rb-held
+%end
+%mutation rebind-drops-an-absent-session
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+    END { print n + 0, (p == "" ? "-" : p), (c == "" ? "-" : c) }')
+%new
+    END { print n + 0, (p == "" ? "-" : p), (c == "" ? "0" : c) }')
+%expect rb-held
+%end
+%mutation rebind-judges-a-young-session
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+      && [ $((_dbnow - _d1c)) -ge 60 ]; then
+%new
+      && :; then
+%expect rb-held
+%end
+%mutation rebind-never-drops-a-gone-target
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+    _mux_dlv_drop "$2" "$3" "$4" target-gone
+%new
+    :
+%expect rb-target-gone
+%end
+%mutation rebind-keeps-a-closed-panes-message
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+      case $5 in *" %$3 "*) return 0 ;; esac
+      _mux_dlv_gone "$2" "$3" "$4" "$_d1t"
+%new
+      case $5 in *" %$3 "*) return 0 ;; esac
+%expect rb-pane-gone
+%end
+%mutation rebind-drops-a-live-panes-message
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+      case $5 in *" %$3 "*) return 0 ;; esac
+%new
+      :
+%expect rb-live-kept
+%end
+%mutation rebind-never-stamps
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+      _d1g=$(mux_dlv_target "$1" "%$3")
+%new
+      _d1g=
+%expect rb-stamped
+%end
+%mutation rebind-leaves-a-dead-claim
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+      [ -e "$_dbd/$_dbs" ] || mv -f "$_dbf" "$_dbd/$_dbs" 2>/dev/null || :
+%new
+      :
+%expect rb-sending
+%end
+%mutation drop-loses-its-reason
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+    mux_dlv_done "$1" "$3" dropped "$2" "$4"
+%new
+    mux_dlv_done "$1" "$3" dropped "$2"
+%expect rb-target-gone
+%end
+%mutation render-never-rebinds
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    [ "$_dlv_libs" = 0 ] || mux_dlv_rebind "${dir##*/}" "$live" || :
+%new
+    :
+%expect a closed pane's message was left queued
+%end
+%mutation list-pane-for-a-stale-message
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+      [ -z "$_qsrv" ] || [ "$_qv" != "$_qsrv" ] \
+%new
+      [ -z "$_qsrv" ] \
+%expect ql-stale-pane
+%end
+%mutation list-session-from-the-live-pane
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+      _qps=${_qtg%%"$_qtab"*} _qpw=${_qtg##*"$_qtab"}
+%new
+      _qps= _qpw=${_qtg##*"$_qtab"}
+%expect ql-has
+%end
+%mutation send-log-names-no-sender
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+    _slog="$_slog, sent by ${_sby:-a caller with no pane}"
+%new
+    :
+%expect q-log-sender
+%end
+%mutation adopt-leaves-the-old-queue
+%file setup.sh
+%run sh test/setup.t
+%old
+  _adopt_runtime_queue
+%new
+  :
+%expect an adopted message's first line
+%end
+%mutation adopt-restarts-the-counter
+%file setup.sh
+%run sh test/setup.t
+%old
+    ( umask 077; printf '%s\n' "$_qmax" >"$_qnd/.seq" ) 2>/dev/null || :
+%new
+    :
+%expect the counter did not carry over
+%end
+%mutation adopt-drops-the-fates
+%file setup.sh
+%run sh test/setup.t
+%old
+        awk -v p="$_qpn" 'NF == 3 { print $0, p }' "$_qpd/.done" \
+%new
+        awk -v p="$_qpn" 'NF == 9 { print $0, p }' "$_qpd/.done" \
+%expect the fates were not carried over
+%end
+%mutation rebind-judges-a-fresh-message
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+    [ $((_dbnow - $4)) -ge 10 ] || return 0 ;;
+%new
+    : ;;
+%expect rb-fresh-held
 %end

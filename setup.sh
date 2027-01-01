@@ -452,6 +452,65 @@ _adopt_runtime_state() {
   :
 }
 
+# _adopt_runtime_queue: move what an older mux queued in the runtime dir
+# (`$XDG_RUNTIME_DIR/mux/send-queue`, which a reboot wiped) to the durable
+# queue in $MUX_STATE, once, HERE, for _adopt_runtime_state's reason. Each
+# message is rewritten UNSTAMPED (server `-`): it was queued on the live
+# server, and the render's pass (mux_dlv_rebind) stamps it with that server
+# and its pane's target, or records it dropped if the pane is gone. Its
+# fates come along with the pane they were for. The namespace's counter
+# starts past every adopted number, so no new id repeats an old one. One in
+# flight (`.sending`) stays where it is: its flush is typing it now, and
+# `rmdir` keeps the directory that holds it.
+_adopt_runtime_queue() {
+  _rt=${XDG_RUNTIME_DIR:-}
+  [ -n "$_rt" ] && [ -d "$_rt/mux/send-queue" ] || return 0
+  _qst=${MUX_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/$PKG}/send-queue
+  _qmoved=0
+  for _qns in "$_rt"/mux/send-queue/*; do
+    [ -d "$_qns" ] || continue
+    _qnd=$_qst/${_qns##*/}
+    ( umask 077; mkdir -p "$_qnd" ) 2>/dev/null || continue
+    _qmax=0
+    read -r _qmax 2>/dev/null <"$_qnd/.seq" || true
+    case $_qmax in ''|*[!0-9]*) _qmax=0 ;; esac
+    for _qpd in "$_qns"/*; do
+      _qpn=${_qpd##*/}
+      case $_qpn in ''|*[!0-9]*) continue ;; esac
+      _qs=0
+      read -r _qs 2>/dev/null <"$_qpd/.seq" || true
+      case $_qs in ''|*[!0-9]*) _qs=0 ;; esac
+      [ "$_qs" -le "$_qmax" ] || _qmax=$_qs
+      for _qm in "$_qpd"/*; do
+        _qsq=${_qm##*/}
+        case $_qsq in ''|*[!0-9]*) continue ;; esac
+        [ "$_qsq" -le "$_qmax" ] || _qmax=$_qsq
+        [ ! -e "$_qnd/$_qpn/$_qsq" ] || continue
+        _qt= _qf=
+        read -r _qt _qf 2>/dev/null <"$_qm" || true
+        if ( umask 077; mkdir -p "$_qnd/$_qpn" \
+            && { printf '%s - %s %s\n\n' "${_qt:-0}" "$_qpn" "${_qf:--}"
+                 sed 1d "$_qm"; } >"$_qnd/$_qpn/.new" \
+            && mv -f "$_qnd/$_qpn/.new" "$_qnd/$_qpn/$_qsq" ); then
+          rm -f -- "$_qm" && _qmoved=$((_qmoved + 1))
+        fi
+      done
+      if [ -r "$_qpd/.done" ]; then
+        awk -v p="$_qpn" 'NF == 3 { print $0, p }' "$_qpd/.done" \
+          2>/dev/null >>"$_qnd/.done" || :
+      fi
+      rm -f -- "$_qpd/.seq" "$_qpd/.done" "$_qpd/.kick" "$_qpd/.new"
+      rmdir "$_qpd" 2>/dev/null || :
+    done
+    ( umask 077; printf '%s\n' "$_qmax" >"$_qnd/.seq" ) 2>/dev/null || :
+    rmdir "$_qns" 2>/dev/null || :
+  done
+  rmdir "$_rt/mux/send-queue" 2>/dev/null || :
+  [ "$_qmoved" -eq 0 ] || { echo "$PKG: adopted $_qmoved queued message(s)"
+    _slog "adopted $_qmoved queued message(s) from $_rt/mux/send-queue"; }
+  :
+}
+
 do_install() {
   mkdir -p "$_bin" "$_shr"
   _payload_stage || return 1
@@ -481,6 +540,7 @@ do_install() {
   # provisioner log, which only works while both survive.
   _slog "installed $("$_bin/$PKG" -V 2>/dev/null || echo "$PKG ?") to $_pay"
   _adopt_runtime_state
+  _adopt_runtime_queue
   _reload_live
   _tmux_conf_notice
   _config_readme

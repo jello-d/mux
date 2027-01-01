@@ -45,6 +45,8 @@ _lib=$_libexec/../lib
 # cannot drift. The bar's COLOUR knobs (styles, accents) stay below: they are
 # the strip's own look, which the picker does not share.
 . "$_lib/mux-agent-state_lib"
+# mux_state_dir, for the queue's root (mux_agent_queue_root).
+. "$_lib/mux-paths_lib"
 
 
 # The view indicator lives at the RIGHT END of this strip, so its width has to
@@ -356,18 +358,43 @@ if [ -d "$dir" ] && [ -n "${live# }" ]; then
     rm -f "$f" "$f.beat" "$f.hum" "$f.ask" "$f.why" "$f.sent" "$f.turn"
     rm -f "$f.stale"
   done
-  # A QUEUE DIES WITH ITS PANE (mux-deliver_lib): messages for a pane that is
-  # gone have nowhere to go, and nothing else would ever collect them.
+  # A QUEUE OUTLIVES ITS PANE NUMBER (mux-deliver_lib): after a restart the
+  # pane it was for comes back under another number, or this one holds
+  # something else. So a directory holding any message goes to
+  # mux_dlv_rebind, which moves, stamps or (with a recorded fate) drops it;
+  # only an EMPTY one whose pane is gone is removed here. The pass costs a
+  # tmux call only while something is queued.
   _qr=$(mux_agent_queue_root "${dir##*/}")
+  _qany=
   if [ -d "$_qr" ]; then
     for _qp in "$_qr"/*; do
       # A pane's directory only: `N.lock` beside it belongs to a live one.
       case ${_qp##*/} in ''|*[!0-9]*) continue ;; esac
+      _qhas=
+      for _qx in "$_qp"/* "$_qp"/.*.sending; do
+        [ -f "$_qx" ] || continue
+        case ${_qx##*/} in
+          .*.sending) _qhas=1 ;;
+          *[!0-9]*) ;;
+          *) _qhas=1 ;;
+        esac
+      done
+      if [ -n "$_qhas" ]; then _qany=1; continue; fi
       case "$live" in *" %${_qp##*/} "*) continue ;; esac
-      rm -f "${_qp:?}"/* "$_qp/.seq" "$_qp/.new" "$_qp/.sending" \
-        "$_qp/.done" "$_qp/.kick" "$_qp.lock/at" 2>/dev/null || true
+      rm -f "$_qp/.kick" "$_qp/.new" "$_qp.lock/at" 2>/dev/null || true
       rmdir "$_qp" "$_qp.lock" 2>/dev/null || true
     done
+  fi
+  if [ -n "$_qany" ]; then
+    _dlv_libs=1
+    : "${MUX_SHARE:=$_libexec/../share}"
+    : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
+    for _sl in mux-log_lib mux-deliver_lib; do
+      [ -r "$_lib/$_sl" ] || { _dlv_libs=0; break; }
+      # shellcheck source=/dev/null
+      . "$_lib/$_sl"
+    done
+    [ "$_dlv_libs" = 0 ] || mux_dlv_rebind "${dir##*/}" "$live" || :
   fi
 fi
 

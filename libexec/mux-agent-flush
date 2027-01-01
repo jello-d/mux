@@ -35,7 +35,7 @@ _pane=%${2#%}
 : "${MUX_SHARE:=$_libexec/../share}"
 : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
 for _l in mux-data_lib mux-conf_lib mux-agentfile_lib mux-agent-state_lib \
-    mux-deliver_lib mux-class_lib mux-log_lib
+    mux-paths_lib mux-deliver_lib mux-class_lib mux-log_lib
 do
   [ -r "$_lib/$_l" ] || {
     echo "mux: $_l missing (incomplete install)" >&2; exit "$MUX_EC_FAIL"; }
@@ -52,9 +52,6 @@ mux_dlv_lock "$_qd" || {
   exit "$MUX_EC_OK"; }
 trap 'mux_dlv_unlock "$_qd"' EXIT
 
-_seq=$(mux_dlv_oldest "$_qd")
-[ -n "$_seq" ] || exit "$MUX_EC_OK"
-
 _rec=$(mux_agent_dir "$_ns")/${_pane#%}
 _st= _sess=
 read -r _st _w _p _e _n _sess 2>/dev/null <"$_rec" || true
@@ -63,38 +60,44 @@ read -r _st _w _p _e _n _sess 2>/dev/null <"$_rec" || true
 
 _tab=$(printf '\t')
 _cm=$(tmux -u -L "$_ns" display-message -p -t "$_pane" \
-  "#{@mux-control}$_tab#{@mux-mode}" 2>/dev/null || true)
-_cc= _cmd=
-IFS="$_tab" read -r _cc _cmd <<EOF
+  "#{pid}.#{start_time}$_tab#{@mux-control}$_tab#{@mux-mode}" \
+  2>/dev/null || true)
+_srv= _cc= _cmd=
+IFS="$_tab" read -r _srv _cc _cmd <<EOF
 $_cm
 EOF
+# ONLY A MESSAGE STAMPED WITH THIS SERVER: one queued before a restart names
+# a pane number this server may have given to something else, and waits for
+# mux_dlv_rebind (the render's) to move it to its target.
+_seq=$(mux_dlv_oldest "$_qd" "${_srv:-?}")
+[ -n "$_seq" ] || exit "$MUX_EC_OK"
 _class=$(mux_class_effective "$_cc" "$_cmd")
 if [ "$_class" = human ]; then
-  mux_log send "${_sess:-?} queued $_seq held: the session is human"
+  mux_log send "${_sess:-?} queued for ${_pane} held: the session is human"
   exit "$MUX_EC_OK"
 fi
 
 # CLAIMED BY RENAME before it is typed, so a crash mid-delivery cannot send
 # it twice; a failed delivery renames it back.
-_sf=$_qd/.sending
+_sf=$_qd/.$_seq.sending
 mv -f "$_qd/$_seq" "$_sf" || exit "$MUX_EC_OK"
-_qt= _from=
-read -r _qt _from 2>/dev/null <"$_sf" || true
-_text=$(sed 1d "$_sf")
+_qt= _qv= _qo= _from=
+read -r _qt _qv _qo _from 2>/dev/null <"$_sf" || true
+_text=$(sed 1,2d "$_sf")
 _agent=$(mux_dlv_agent "$_ns" "$_pane")
 
 if mux_dlv_send "$_ns" "$_pane" "$_agent" "$_text"; then
-  mux_dlv_finish "$_qd" "$_seq"
+  mux_dlv_finish "$(mux_agent_queue_root "$_ns")" "$_qd" "$_seq"
   mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq"
   _stash=
   [ "$MUX_DLV_STASHED" -eq 0 ] || _stash=", draft set aside"
-  mux_log send "${_sess:-?} queued $_seq delivered (box $MUX_DLV_BOX$_stash)" \
-    "${#_text} bytes"
+  mux_log send "${_sess:-?} queued ${_qo:-?}-$_seq from ${_from:--}" \
+    "delivered (box $MUX_DLV_BOX$_stash) ${#_text} bytes"
   # HOLD THE LOCK while the turn starts, so a second idle that lands before
   # the agent reports `working` cannot send the next message on top of it.
   sleep 2
 else
   mv -f "$_sf" "$_qd/$_seq" 2>/dev/null || true
-  mux_log send "${_sess:-?} queued $_seq held: $MUX_DLV_WHY"
+  mux_log send "${_sess:-?} queued ${_qo:-?}-$_seq held: $MUX_DLV_WHY"
 fi
 exit "$MUX_EC_OK"

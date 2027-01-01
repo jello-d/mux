@@ -590,8 +590,10 @@ case "$*" in
 *show-options*)  printf '\n' ;;
 *list-clients*)  printf '/dev/pts/0 161x64 alpha 1\n' ;;
 *client_width*)  printf '161x64 161x63 latest on alpha\n' ;;
-# The queue flush asks the pane's class: an agent pane takes messages.
-*@mux-control*)  printf 'agent\t\n' ;;
+# The queue flush asks the server and the pane's class: an agent pane
+# takes messages. The server is 5.5 (the queue's stamp, mux-deliver_lib).
+*@mux-control*)  printf '5.5\tagent\t\n' ;;
+*'#{pid}.#{start_time}'*) printf '5.5\n' ;;
 esac
 exit 0
 EOF
@@ -608,25 +610,31 @@ render delta 400 >/dev/null
 # ... and a LIVE pane's file is untouched.
 [ -f "$T/run/mux/agent-state/global/1" ] || fail "pruned a live pane's state"
 
-# A QUEUE DIES WITH ITS PANE, every file in it: the messages, the counter,
-# and the record of what became of them (`.done`, mux agent queue --id).
-# One left behind keeps the directory, and nothing would ever collect it.
-_qr=$T/run/mux/send-queue/global
+# A QUEUE OUTLIVES ITS PANE NUMBER (mux-deliver_lib): it is in $MUX_STATE,
+# and a message for a pane that closed under THIS server is settled as
+# dropped, with its reason, never silently removed. An empty queue of a
+# dead pane goes, with its retry mark; a live pane's stays.
+_qr=$T/state/send-queue/global
 mkdir -p "$_qr/9" "$_qr/1"
-for _qx in 3 .seq .done; do
-  : >"$_qr/9/$_qx"; : >"$_qr/1/$_qx"
-done
+printf '1 5.5 9 -\nghost\t0\tmain\nfor a closed pane' >"$_qr/9/3"
+: >"$_qr/9/.kick"; : >"$_qr/1/.kick"
+render delta 400 >/dev/null
+[ ! -e "$_qr/9/3" ] || fail "a closed pane's message was left queued"
+_qdf=$(cut -d' ' -f1,2,4,5 "$_qr/.done" 2>/dev/null || true)
+[ "$_qdf" = '3 dropped 9 pane-gone' ] \
+  || fail "a closed pane's message has no fate: [$_qdf]"
 render delta 400 >/dev/null
 [ ! -e "$_qr/9" ] \
   || fail "a dead pane's queue survived: [$(ls -A "$_qr/9" | tr '\n' ' ')]"
-[ -f "$_qr/1/.done" ] || fail "pruned a live pane's queue"
+[ -f "$_qr/1/.kick" ] || fail "pruned a live pane's queue"
+rm -f "$_qr/.done"
 
 # A QUEUED MESSAGE IS NEVER GIVEN UP: one held on a pane that then sat idle
 # (its flush found the queue locked, or a draft) is retried by the render,
 # not left for an idle that may never come. Not while the pane is blocked,
 # not while its idle is fresh or a send just went in, and once per 30s.
-rm -f "$_qr/1/3" "$_qr/1/.seq" "$_qr/1/.done"
-printf '1 -\nheld text' >"$_qr/1/5"
+rm -f "$_qr/1/.kick"
+printf '1 5.5 1 -\nalpha\t0\tmain\nheld text' >"$_qr/1/5"
 _rqs=$T/run/mux/agent-state/global/1
 render delta 400 >/dev/null
 [ ! -e "$_qr/1/.kick" ] || fail "a BLOCKED pane's queue was flushed"
@@ -653,9 +661,9 @@ while [ "$_rqn" -lt 100 ]; do
   sleep 0.1; _rqn=$((_rqn + 1))
 done
 [ ! -e "$_qr/1/5" ] || fail "the retried flush did not deliver the message"
-_rqf=$(cut -d' ' -f1,2 "$_qr/1/.done" 2>/dev/null || true)
-[ "$_rqf" = '5 delivered' ] || fail "the retried message's fate: [$_rqf]"
-rm -f "$_qr/1/.done" "$_qr/1/.kick" "$_rqs.sent" "$_rqs.turn" "$_rqs.why"
+_rqf=$(cut -d' ' -f1,2,4 "$_qr/.done" 2>/dev/null || true)
+[ "$_rqf" = '5 delivered 1' ] || fail "the retried message's fate: [$_rqf]"
+rm -f "$_qr/.done" "$_qr/1/.kick" "$_rqs.sent" "$_rqs.turn" "$_rqs.why"
 st %1 blocked alpha
 
 # --- the render KEEPS NO SCRATCH, and that is a bug fix -------------------

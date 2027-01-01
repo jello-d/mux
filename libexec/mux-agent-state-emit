@@ -526,7 +526,8 @@ fi
 # The names are mux-hookenv_lib's, the one list `mux agent-hook --env` also
 # prints from.
 if [ "$state" = idle ] && [ -r "$_lib/mux-deliver_lib" ] \
-  && [ -r "$_lib/mux-hookenv_lib" ]; then
+  && [ -r "$_lib/mux-hookenv_lib" ] && [ -r "$_lib/mux-paths_lib" ]; then
+  . "$_lib/mux-paths_lib"
   . "$_lib/mux-deliver_lib"
   . "$_lib/mux-hookenv_lib"
   if [ -n "$(mux_dlv_oldest "$(mux_dlv_qdir "${dir##*/}" "$key")")" ]; then

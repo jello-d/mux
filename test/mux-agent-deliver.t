@@ -66,7 +66,12 @@ case $_j in
 *paste-buffer*) cat "$TX/buf" >>"$TX/box" ;;
 *delete-buffer*) ;;
 *'#{pane_pid}'*) printf '%s\n' "${PANEPID:-}" ;;
-*'#{@mux-control}'*) printf '\t%s\n' "${MODE:-hybrid}" ;;
+# The server (`#{pid}.#{start_time}`) is $SRV: a test changes it to stand
+# for a restart. The pane map is $TX/panes.
+*list-panes*) cat "$TX/panes" 2>/dev/null || true ;;
+*'#{@mux-control}'*) printf '%s\t\t%s\n' "${SRV:-9.9}" "${MODE:-hybrid}" ;;
+*'#{pane_index}'*) printf '%s\tsess\t0\tmain\n' "${SRV:-9.9}" ;;
+*'#{pid}.#{start_time}'*) printf '%s\n' "${SRV:-9.9}" ;;
 *'#{window_index} #{session_name}'*) printf '0 sess\n' ;;
 *run-shell*)
   printf '%s\n' "$_j" >>"$TX/runshell"
@@ -88,7 +93,7 @@ PANEPID=$$
 export PANEPID
 
 for _l in mux-exit_lib mux-conf_lib mux-data_lib mux-agentfile_lib \
-    mux-agent-state_lib mux-deliver_lib mux-log_lib; do
+    mux-agent-state_lib mux-paths_lib mux-deliver_lib mux-log_lib; do
   . "$HERE/lib/$_l"
 done
 MUX_LOG=$T/log
@@ -166,7 +171,7 @@ eq nostash-nothing "$(cat "$TX/submitted")" ''
 # A message is NUMBERED before it is queued (mux_dlv_reserve), so a send can
 # sign the text with its own id: enq does both, and answers the id.
 enq() {   # <pane> <from> <text>
-  _es=$(mux_dlv_reserve global "$1") || return 1
+  _es=$(mux_dlv_reserve global) || return 1
   mux_dlv_enqueue global "$1" "$_es" "$2" "$3" || return 1
   printf '%s-%s' "${1#%}" "$_es"
 }
@@ -176,8 +181,21 @@ _id=$(enq %4 'global::peer @2' 'queued one')
 eq q-id "$_id" 4-1
 _id2=$(enq %4 - 'queued two')
 eq q-id2 "$_id2" 4-2
-QD=$XDG_RUNTIME_DIR/mux/send-queue/global/4
+# DURABLE: in $MUX_STATE, where a reboot cannot take it.
+QR=$(mux_agent_queue_root global)
+eq q-root "$QR" "$T/state/send-queue/global"
+QD=$QR/4
 eq q-oldest "$(mux_dlv_oldest "$QD")" 1
+# Each names the server it was queued on and its target, by name.
+eq q-stamp "$(cut -d' ' -f2,3,4 "$QD/1" | sed -n 1p)" '9.9 4 global::peer'
+eq q-target "$(sed -n 2p "$QD/1")" "$(printf 'sess\t0\tmain')"
+eq q-text "$(sed 1,2d "$QD/1")" 'queued one'
+eq q-oldest-here "$(mux_dlv_oldest "$QD" 9.9)" 1
+eq q-oldest-other "$(mux_dlv_oldest "$QD" 8.8)" ''
+# ONE COUNTER PER PARTITION: another pane's id takes the next number, so a
+# number never repeats (across a restart too: it is in $MUX_STATE).
+eq q-id-shared "$(mux_dlv_reserve global)" 3
+eq q-seq "$(cat "$QR/.seq")" 3
 : >"$TX/submitted"; setbox 'typing at the bell'; : >"$TX/stash"
 TMUX=/tmp/fake/global,1,0 TMUX_PANE=%4 \
   "$HERE/libexec/mux-agent-state-emit" idle --source Stop \
@@ -201,64 +219,66 @@ eq q-draft-back "$(box)" 'typing at the bell'
 [ ! -e "$QD/1" ] || fail "the delivered message is still queued"
 [ -e "$QD/2" ] || fail "the second message was lost"
 # Each has a FATE a sender can ask for (mux agent queue --id).
-case $(mux_dlv_fate "$QD" 1) in
-  'delivered '[0-9]*) ;;
-  *) fail "the delivered message's fate: [$(mux_dlv_fate "$QD" 1)]" ;;
+case $(mux_dlv_fate "$QR" 4 1) in
+  'delivered '[0-9]*' 4') ;;
+  *) fail "the delivered message's fate: [$(mux_dlv_fate "$QR" 4 1)]" ;;
 esac
-eq q-fate-waiting "$(mux_dlv_fate "$QD" 2)" queued
-eq q-fate-never "$(mux_dlv_fate "$QD" 9)" ''
-# In flight (renamed to .sending) is still queued, but an id past the
-# counter was never issued, in flight or not.
-mv "$QD/2" "$QD/.sending"
-eq q-fate-flight "$(mux_dlv_fate "$QD" 2)" queued
-eq q-fate-unissued "$(mux_dlv_fate "$QD" 9)" ''
-mv "$QD/.sending" "$QD/2"
+eq q-fate-waiting "$(mux_dlv_fate "$QR" 4 2)" 'queued 4'
+eq q-fate-never "$(mux_dlv_fate "$QR" 4 9)" ''
+# In flight (renamed to .SEQ.sending) is still queued.
+mv "$QD/2" "$QD/.2.sending"
+eq q-fate-flight "$(mux_dlv_fate "$QR" 4 2)" 'queued 4'
+mv "$QD/.2.sending" "$QD/2"
+# A fate settled on the id's own pane wins over another pane's same number
+# (numbers adopted from an older mux repeat across panes).
+printf '55 dropped 1 6 cancelled\n55 delivered 2 5\n' >>"$QR/.done"
+eq q-fate-own "$(mux_dlv_fate "$QR" 6 55)" 'dropped 1 6 cancelled'
+eq q-fate-any "$(mux_dlv_fate "$QR" 8 55)" 'delivered 2 5'
 # The record is capped: the oldest fates go, the newest stay.
-cp "$QD/.done" "$T/done.keep"
+cp "$QR/.done" "$T/done.keep"
 _i=0
 while [ "$_i" -lt "$MUX_DLV_DONE_KEEP" ]; do
-  _i=$((_i + 1)); printf '%s dropped 5\n' "$((_i + 100))"
-done >>"$QD/.done"
-mux_dlv_done "$QD" 999 dropped
-eq q-fate-capped "$(wc -l <"$QD/.done" | tr -d ' ')" "$MUX_DLV_DONE_KEEP"
-eq q-fate-aged-out "$(mux_dlv_fate "$QD" 1)" ''
-case $(mux_dlv_fate "$QD" 999) in
-  'dropped '[0-9]*) ;; *) fail "the newest fate was not kept" ;;
+  _i=$((_i + 1)); printf '%s dropped 5 4\n' "$((_i + 100))"
+done >>"$QR/.done"
+mux_dlv_done "$QR" 999 dropped %4 cancelled
+eq q-fate-capped "$(wc -l <"$QR/.done" | tr -d ' ')" "$MUX_DLV_DONE_KEEP"
+eq q-fate-aged-out "$(mux_dlv_fate "$QR" 4 1)" ''
+case $(mux_dlv_fate "$QR" 4 999) in
+  'dropped '[0-9]*' 4 cancelled') ;;
+  *) fail "the newest fate was not kept: $(mux_dlv_fate "$QR" 4 999)" ;;
 esac
-cp "$T/done.keep" "$QD/.done"
-# The reader's half, made deterministic: the writer settles and lets go
-# just after the reader's first look at .done (about 1 read in 600 lands
-# there), so only a second look can find the message.
-_RQ=$T/race; mkdir -p "$_RQ"
-printf '7\n' >"$_RQ/.seq"; printf 'x\n' >"$_RQ/.sending"
+[ ! -e "$QR/.done.lock" ] || fail "mux_dlv_done left its lock"
+cp "$T/done.keep" "$QR/.done"
+# The reader's half of a MOVE, made deterministic: a restart's rebind
+# carries message 7 from a queue not yet looked in to one already passed,
+# so only a second look finds it.
+_RQ=$T/race; mkdir -p "$_RQ/3" "$_RQ/5"; printf 'x\n' >"$_RQ/3/7"
 # A FILE marks the first look: the lib calls this inside $( ), so a
 # counter in a variable would reset on every call.
 _rlate=$(
   # shellcheck disable=SC2329   # called by mux_dlv_fate, the lib under test
-  mux_dlv_settled() {
+  mux_dlv_waiting() {
     if [ ! -e "$_RQ/.looked" ]; then
-      : >"$_RQ/.looked"
-      printf '7 delivered 9\n' >>"$_RQ/.done"; rm -f "$_RQ/.sending"
+      : >"$_RQ/.looked"; mv "$_RQ/3/7" "$_RQ/5/7"
       return 0
     fi
-    awk -v s="$2" '$1 == s { l = $2 " " $3 }
-      END { if (l != "") print l }' "$1/.done"
+    [ -f "$1/5/$3" ] && printf 5
   }
-  mux_dlv_fate "$_RQ" 7
+  mux_dlv_fate "$_RQ" 3 7
 )
-eq q-settle-late "$_rlate" 'delivered 9'
+eq q-move-late "$_rlate" 'queued 5'
 # A MESSAGE BEING SETTLED IS NEVER NOWHERE. A reader asks the fate while
 # the writer settles, the order mux-agent-flush uses; released before its
 # fate was written, 45% of such reads (measured) found it in neither.
-_RQ=$T/race2; mkdir -p "$_RQ"; _rn=0; _rmiss=0; _rreads=0
+_RQ=$T/race2; mkdir -p "$_RQ/4"; _rn=0; _rmiss=0; _rreads=0
 while [ "$_rn" -lt 150 ]; do
-  _rn=$((_rn + 1)); printf '%s\n' "$_rn" >"$_RQ/.seq"
-  printf 'x\n' >"$_RQ/.sending"
-  ( mux_dlv_finish "$_RQ" "$_rn" ) &
+  _rn=$((_rn + 1))
+  printf 'x\n' >"$_RQ/4/.$_rn.sending"
+  ( mux_dlv_finish "$_RQ" "$_RQ/4" "$_rn" ) &
   _rw=$!
   while kill -0 "$_rw" 2>/dev/null; do
     _rreads=$((_rreads + 1))
-    [ -n "$(mux_dlv_fate "$_RQ" "$_rn")" ] || _rmiss=$((_rmiss + 1))
+    [ -n "$(mux_dlv_fate "$_RQ" 4 "$_rn")" ] || _rmiss=$((_rmiss + 1))
   done
   wait "$_rw"
 done
@@ -390,5 +410,98 @@ done
 agent_rec "$REC" idle %4 100 sess
 "$HERE/libexec/mux-agent-flush" global %4
 eq blocked-then-idle "$(sed -n 1p "$TX/submitted")" 'not now'
+
+# --- AFTER A RESTART (mux_dlv_rebind) --------------------------------------
+# A reboot: a new server ($SRV), pane numbers handed out again, and `mux
+# resume` rebuilt the session under another number while %4 now holds
+# something else.
+rm -f "$QD"/[0-9]*
+agent_rec "$REC" idle %4 100 sess
+_rid=$(enq %4 'global::peer @2' 'before the reboot')
+_rs=${_rid#*-}
+: >"$TX/submitted"
+SRV=8.8; export SRV
+"$HERE/libexec/mux-agent-flush" global %4
+eq rb-not-misdelivered "$(cat "$TX/submitted")" ''
+[ -f "$QD/$_rs" ] || fail "the flush lost a message from before the restart"
+_now=$(date +%s)
+printf '%%4\tother\t0\t%s\tmain\n%%9\tsess\t0\t%s\tmain\n' \
+  "$_now" "$_now" >"$TX/panes"
+mux_dlv_rebind global ' %4 %9 '
+[ ! -e "$QD/$_rs" ] || fail "the rebind left it on the reused pane number"
+eq rb-moved "$(mux_dlv_fate "$QR" 4 "$_rs")" 'queued 9'
+eq rb-restamped "$(sed -n 1p "$QR/9/$_rs" | cut -d' ' -f2,3,4)" \
+  '8.8 4 global::peer'
+eq rb-text "$(sed 1,2d "$QR/9/$_rs")" 'before the reboot'
+grep -q "queued message $_rs moved from %4 to %9" "$MUX_LOG" \
+  || fail "the move was not logged"
+REC9=$XDG_RUNTIME_DIR/mux/agent-state/global/9
+agent_rec "$REC9" idle %9 100 sess
+"$HERE/libexec/mux-agent-flush" global %9
+eq rb-delivered "$(sed -n 1p "$TX/submitted")" 'before the reboot'
+case $(mux_dlv_fate "$QR" 4 "$_rs") in
+  'delivered '*' 9') ;;
+  *) fail "rb-fate: [$(mux_dlv_fate "$QR" 4 "$_rs")]" ;;
+esac
+
+# qmsg PANE SEQ SERVER SESSION WINDOW: a message as the lib writes one.
+qmsg() {
+  mkdir -p "$QR/$1"
+  printf '100 %s %s -\n%s\t0\t%s\nmessage %s' "$3" "$1" "$4" "$5" "$2" \
+    >"$QR/$1/$2"
+}
+# HELD while its session is not back (resume may not have built it yet),
+# while several panes match, and while a session is too young to judge.
+qmsg 3 201 7.7 gone main
+qmsg 3 202 7.7 twin main
+qmsg 3 203 7.7 young side
+qmsg 3 204 7.7 old side
+printf '%%5\ttwin\t0\t%s\tmain\n%%6\ttwin\t0\t%s\tmain\n' "$_now" "$_now" \
+  >"$TX/panes"
+printf '%%7\tyoung\t0\t%s\tmain\n' "$_now" >>"$TX/panes"
+printf '%%8\told\t0\t%s\tmain\n' "$((_now - 120))" >>"$TX/panes"
+mux_dlv_rebind global ' %5 %6 %7 %8 '
+for _h in 201 202 203; do
+  [ -f "$QR/3/$_h" ] || fail "rb-held: message $_h was not held"
+done
+# DROPPED, with its reason, once its session has been up a minute without
+# the window it was for.
+[ ! -e "$QR/3/204" ] || fail "rb-target-gone: message 204 still queued"
+case $(mux_dlv_fate "$QR" 3 204) in
+  'dropped '*' 3 target-gone') ;;
+  *) fail "rb-target-gone: [$(mux_dlv_fate "$QR" 3 204)]" ;;
+esac
+# This server's message for a pane that closed: dropped, `pane-gone`.
+qmsg 3 205 8.8 sess main
+mux_dlv_rebind global ' %5 %6 %7 %8 '
+case $(mux_dlv_fate "$QR" 3 205) in
+  'dropped '*' 3 pane-gone') ;;
+  *) fail "rb-pane-gone: [$(mux_dlv_fate "$QR" 3 205)]" ;;
+esac
+# NOT while it is fresh: the live list predates the pass, so a pane made
+# since (and a message queued to it at once) is missing from it.
+printf '%s 8.8 3 -\nsess\t0\tmain\nfresh' "$(date +%s)" >"$QR/3/209"
+mux_dlv_rebind global ' %5 %6 %7 %8 '
+eq rb-fresh-held "$(mux_dlv_fate "$QR" 3 209)" 'queued 3'
+rm -f "$QR/3/209"
+# ... and left alone while that pane lives: the common case.
+qmsg 5 206 8.8 twin main
+mux_dlv_rebind global ' %5 %6 %7 %8 '
+eq rb-live-kept "$(mux_dlv_fate "$QR" 5 206)" 'queued 5'
+# UNSTAMPED (adopted by setup.sh from an older mux): stamped with this
+# server and its live pane's target.
+mkdir -p "$QR/6"
+printf '100 - 6 -\n\nadopted text' >"$QR/6/207"
+mux_dlv_rebind global ' %5 %6 %7 %8 '
+eq rb-stamped "$(sed -n 1p "$QR/6/207")" '100 8.8 6 -'
+eq rb-stamped-target "$(sed -n 2p "$QR/6/207")" "$(printf 'sess\t0\tmain')"
+eq rb-stamped-text "$(sed 1,2d "$QR/6/207")" 'adopted text'
+# An older server's claim in flight: its flush died with that server, so
+# it is back in the queue (and then treated like any of that server's).
+mkdir -p "$QR/7"
+printf '100 7.7 7 -\nyoung\t0\tmain\nin flight' >"$QR/7/.208.sending"
+mux_dlv_rebind global ' %5 %6 %7 %8 '
+[ ! -e "$QR/7/.208.sending" ] || fail "rb-sending: still claimed"
+eq rb-sending "$(sed -n 1p "$QR/7/208" | cut -d' ' -f2)" 8.8
 
 pass

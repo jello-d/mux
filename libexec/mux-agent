@@ -407,28 +407,39 @@ _wunstale() {   # <session>
 # for an earlier one waits for that turn too.
 _wait_id() {
   _wn=${_wid%-*} _wq=${_wid#*-}
-  _wqd=$(mux_dlv_qdir "${_rp:-global}" "$_wn")
-  _wrec=$_rd/$_wn
-  _wss= _wnow=
-  read -r _wnow _w2 _w3 _w4 _w5 _wss 2>/dev/null <"$_wrec" || true
-  _wm="message $_wid is not for a pane of $_wsess in ${_rp:-global}"
-  [ "$_wss" = "$_wsess" ] || _out no-such-name 3 "$_wm"
+  _wroot=$(mux_agent_queue_root "${_rp:-global}")
+  _wtab=$(printf '\t')
   _t0=$(date +%s 2>/dev/null || echo 0)
   while :; do
     _wunstale "$_wsess"   # its turn may have ended unheard
-    _wft=$(mux_dlv_fate "$_wqd" "$_wq")
+    _wft=$(mux_dlv_fate "$_wroot" "$_wn" "$_wq")
     _wm="mux knows no fate for message $_wid in partition ${_rp:-global}"
     case $_wft in
       '') _out no-such-name 3 "$_wm" ;;
       dropped*) _out refused 1 "message $_wid was dropped, so no turn ran" ;;
     esac
-    _wnow= _wep=
+    # THE PANE IT WAITS IN OR WENT TO, not the id's: a restart moves a
+    # message to the pane now holding its target. Whose it is: the target
+    # the message names while it waits, the record of the pane it went to.
+    _wp=${_wft#* } _wat=
+    case $_wft in delivered*) _wat=${_wp%% *} _wp=${_wp#* } ;; esac
+    _wp=${_wp%% *}
+    _wrec=$_rd/$_wp
+    _wnow= _wep= _wss=
     read -r _wnow _w2 _w3 _wep _w5 _wss 2>/dev/null <"$_wrec" || true
+    if [ "${_wft%% *}" = queued ]; then
+      _wf=$_wroot/$_wp/$_wq
+      [ -f "$_wf" ] || _wf=$_wroot/$_wp/.$_wq.sending
+      _wss=
+      { read -r _w1; IFS= read -r _wss; } 2>/dev/null <"$_wf" || true
+      _wss=${_wss%%"$_wtab"*}
+    fi
+    _wm="message $_wid is not for a pane of $_wsess in ${_rp:-global}"
+    [ "$_wss" = "$_wsess" ] || _out no-such-name 3 "$_wm"
     [ "$_wnow" != idle ] || ! mux_agent_humming "$_wrec" || _wnow=humming
     _wtn=
     read -r _wtn 2>/dev/null <"$_wrec.turn" || true
     case $_wtn in ''|*[!0-9]*) _wtn=0 ;; esac
-    _wat=${_wft#delivered }
     _now=$(date +%s 2>/dev/null || echo 0)
     _el=$((_now - _t0))
     [ "$_el" -ge 0 ] || _el=0
@@ -599,13 +610,18 @@ _queue_drop() {
     mux_ctx_crossing "${_rp:-global}" 'cancel a message across' \
       || _out refused 1 "$MUX_CTX_CROSS"
   fi
-  _qd=$_qroot/${_qdrop%-*}
+  # WHEREVER IT WAITS NOW: a restart may have moved it (mux_dlv_rebind).
+  _qw=$(mux_dlv_waiting "$_qroot" "${_qdrop%-*}" "${_qdrop#*-}")
+  _qd=$_qroot/$_qw
   _qf=$_qd/${_qdrop#*-}
-  [ -f "$_qf" ] || _out no-such-name 3 \
+  [ -n "$_qw" ] && [ -f "$_qf" ] || _out no-such-name 3 \
     "no queued message $_qdrop in partition ${_rp:-global}"
-  mux_dlv_lock "$_qd" || _out refused 1 "the queue for %${_qdrop%-*} is busy"
+  mux_dlv_lock "$_qd" || _out refused 1 "the queue for %$_qw is busy"
+  # Taken in flight while the lock was asked for: no longer the sender's.
+  [ -f "$_qf" ] || { mux_dlv_unlock "$_qd"; _out refused 1 \
+    "message $_qdrop is being delivered"; }
   rm -f "$_qf"
-  mux_dlv_done "$_qd" "${_qdrop#*-}" dropped
+  mux_dlv_done "$_qroot" "${_qdrop#*-}" dropped "$_qw" cancelled
   mux_dlv_unlock "$_qd"
   mux_log send "queued $_qdrop dropped (${_rp:-global})"
   printf '{"status":"ok","partition":%s,"dropped":%s}\n' \
@@ -615,9 +631,11 @@ _queue_drop() {
 
 # _queue_fate: what became of one message, by the id `send` answered:
 # still `queued` (in flight counts), `delivered` or `dropped`, with `at` the
-# epoch it settled (null while queued). A READ, so it may look across a
-# partition like `queue` does. An id mux has no fate for is no-such-name:
-# never issued here, its pane gone, or settled too long ago to remember.
+# epoch it settled (null while queued), `pane` where it waits or went, and
+# a dropped one's `reason` (cancelled, pane-gone, target-gone; else null).
+# A READ, so it may look across a partition like `queue` does. An id mux
+# has no fate for is no-such-name: never issued here, or settled too long
+# ago to remember.
 _queue_fate() {
   case $_qid in
     *[!0-9-]*|-*|*-|*-*-*) _qid= ;;
@@ -626,54 +644,62 @@ _queue_fate() {
   esac
   [ -n "$_qid" ] \
     || _out usage 2 "--id wants an ID like 12-3, as mux agent send answered"
-  _qft=$(mux_dlv_fate "$_qroot/${_qid%-*}" "${_qid#*-}")
+  _qft=$(mux_dlv_fate "$_qroot" "${_qid%-*}" "${_qid#*-}")
   [ -n "$_qft" ] || _out no-such-name 3 \
     "mux knows no fate for message $_qid in partition ${_rp:-global}"
-  _qat=null
-  [ "${_qft% *}" = "$_qft" ] || _qat=$(mux_json_num "${_qft#* }")
-  printf '{"status":"ok","partition":%s,"id":%s,"state":%s,"at":%s}\n' \
+  _qat= _qpn= _qwhy=
+  # shellcheck disable=SC2086   # the fate's words, split on purpose
+  set -- $_qft
+  case $1 in
+    queued) _qpn=${2:-} ;;
+    *) _qat=${2:-} _qpn=${3:-} _qwhy=${4:-} ;;
+  esac
+  _qatj=null _qpj=null _qwj=null
+  [ -z "$_qat" ] || _qatj=$(mux_json_num "$_qat")
+  [ -z "$_qpn" ] || _qpj=$(mux_json_str "%$_qpn")
+  [ -z "$_qwhy" ] || _qwj=$(mux_json_str "$_qwhy")
+  printf '{"status":"ok","partition":%s,"id":%s,"state":%s,"at":%s,' \
     "$(mux_json_str "${_rp:-global}")" "$(mux_json_str "$_qid")" \
-    "$(mux_json_str "${_qft%% *}")" "$_qat"
+    "$(mux_json_str "$1")" "$_qatj"
+  printf '"pane":%s,"reason":%s}\n' "$_qpj" "$_qwj"
   exit "$MUX_EC_OK"
 }
 
 # _queue_list: every queued message in the partition, oldest first per pane,
-# or only SESSION's. The pane's session and window come from the live
-# server; a pane it no longer has shows null (the render prunes those).
+# or only SESSION's. Session and window are the message's own TARGET, named
+# when it was queued; `pane` is where it will go, null while it waits to be
+# moved to its target after a restart (mux_dlv_rebind). The id is the one
+# `send` answered, wherever the message waits now.
 _queue_list() {
   _qtab=$(printf '\t')
-  _qpanes=$(_tx list-panes -a \
-    -F "#{pane_id}$_qtab#{session_name}$_qtab#{window_name}" \
-    2>/dev/null || true)
+  _qsrv=$(_tx display-message -p '#{pid}.#{start_time}' 2>/dev/null || true)
   _qnow=$(date +%s)
   _qrows=
   for _qd in "$_qroot"/*; do
     _qn=${_qd##*/}
     case $_qn in ''|*[!0-9]*) continue ;; esac
-    _qps= _qpw=
-    while IFS="$_qtab" read -r _qpi _qpss _qpww; do
-      [ "$_qpi" = "%$_qn" ] || continue
-      _qps=$_qpss _qpw=$_qpww
-    done <<EOF
-$_qpanes
-EOF
-    [ -z "$_qsess" ] || [ "$_qps" = "$_qsess" ] || continue
     _qfs=$(for _qx in "$_qd"/*; do printf '%s\n' "${_qx##*/}"; done \
       | LC_ALL=C sort -n)
     for _qf in $_qfs; do
       case $_qf in *[!0-9]*) continue ;; esac
-      _qt= _qfrom=
-      read -r _qt _qfrom 2>/dev/null <"$_qd/$_qf" || true
+      _qt= _qv= _qo= _qfrom= _qtg=
+      { read -r _qt _qv _qo _qfrom; IFS= read -r _qtg; } 2>/dev/null \
+        <"$_qd/$_qf" || true
+      _qps=${_qtg%%"$_qtab"*} _qpw=${_qtg##*"$_qtab"}
+      [ -z "$_qsess" ] || [ "$_qps" = "$_qsess" ] || continue
       case ${_qt:-} in ''|*[!0-9]*) _qt=$_qnow ;; esac
-      _qb=$(sed 1d "$_qd/$_qf" | wc -c | tr -d ' ')
-      _qsj=null _qwj=null _qfj=null
+      case ${_qo:-} in ''|*[!0-9]*) _qo=$_qn ;; esac
+      _qb=$(sed 1,2d "$_qd/$_qf" | wc -c | tr -d ' ')
+      _qsj=null _qwj=null _qfj=null _qpj=null
       [ -z "$_qps" ] || _qsj=$(mux_json_str "$_qps")
       [ -z "$_qpw" ] || _qwj=$(mux_json_str "$_qpw")
       [ "${_qfrom:--}" = - ] || _qfj=$(mux_json_str "$_qfrom")
+      [ -z "$_qsrv" ] || [ "$_qv" != "$_qsrv" ] \
+        || _qpj=$(mux_json_str "%$_qn")
       _qrows="$_qrows$(printf '{"id":%s,"session":%s,"window":%s,' \
-        "$(mux_json_str "$_qn-$_qf")" "$_qsj" "$_qwj")"
+        "$(mux_json_str "$_qo-$_qf")" "$_qsj" "$_qwj")"
       _qrows="$_qrows$(printf '"pane":%s,"from":%s,"bytes":%s,"age":%s}' \
-        "$(mux_json_str "%$_qn")" "$_qfj" "$(mux_json_num "$_qb")" \
+        "$_qpj" "$_qfj" "$(mux_json_num "$_qb")" \
         "$(mux_json_num "$((_qnow - _qt))")")
 "
     done
@@ -1013,9 +1039,13 @@ be interrupted" ;;
     _slog="$_ssess (${_rp:-global}/${_swin:-?}) $_sclass $_sstate$_sov"
     _slog="$_slog ${#_stext} bytes $_sdel${_sid:+ $_sid}"
     [ "$_sstashed" -eq 0 ] || _slog="$_slog, draft set aside"
+    # WHO SENT IT, on every line: a queued message may be asked about long
+    # after, by someone who was not there.
+    _sby=
+    [ -z "${TMUX_PANE:-}" ] || _sby=$(_caller)
+    _slog="$_slog, sent by ${_sby:-a caller with no pane}"
     if [ -n "$_sov" ]; then
-      _sby=$(_caller)
-      mux_audit send "$_slog, sent by ${_sby:-a caller with no pane}"
+      mux_audit send "$_slog"
     else
       mux_log send "$_slog"
     fi
@@ -1147,7 +1177,7 @@ be interrupted" ;;
   # one (`N-SEQ`), queued or not; `--no-enter` submits nothing and has none.
   _sseq= _sid=
   if [ "$_senter" -eq 1 ]; then
-    _sseq=$(mux_dlv_reserve "${_rp:-global}" "$_spane") \
+    _sseq=$(mux_dlv_reserve "${_rp:-global}") \
       || _out refused 1 "could not number the message for $_spane"
     _sid=${_spane#%}-$_sseq
   fi

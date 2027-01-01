@@ -821,7 +821,9 @@ mux agent send api --window @7 'rerun the failing case'
 **A message never lands on top of a turn or a draft.** Sent to a `working`
 agent it is QUEUED (`"status":"queued"`, with an `id`) and typed in when that
 turn ends, one per turn; `--now` types it mid-turn, `mux agent queue` lists
-what is waiting and `--drop ID` takes one back. Sent while a human is halfway
+what is waiting and `--drop ID` takes one back. The queue survives a reboot:
+after `mux resume` each message goes to the pane now holding its session and
+window. Sent while a human is halfway
 through typing, mux sets the draft aside with the agent's own stash key,
 sends the message alone, and the agent restores the draft. The keys and the
 shape of the input box are DATA in the agent's definition

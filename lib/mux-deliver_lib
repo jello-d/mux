@@ -1,6 +1,6 @@
 #!/bin/sh
 # mux-deliver_lib - putting a message into an agent's input box, and the
-# short-lived queue that holds one until the agent can take it.
+# durable queue that holds one until the agent can take it.
 #
 # THE CALLER SOURCES THE DEPENDENCIES (a lib cannot source a lib):
 #
@@ -8,6 +8,8 @@
 #     mux-data_lib        (for mux-agentfile_lib)
 #     mux-conf_lib        (for mux-agentfile_lib)
 #     mux-agent-state_lib mux_agent_dir, mux_agent_queue_root
+#     mux-paths_lib       (for mux_agent_queue_root)
+#     mux-log_lib         mux_log, optional: the queue's own log lines
 #
 # SOCK below is the tmux `-L` name, which is also the agent-state namespace.
 #
@@ -165,18 +167,35 @@ mux_dlv_send() {   # <sock> <pane> <agent> <text>
 }
 
 # --- the queue ---------------------------------------------------------------
-# A message for an agent mid-turn waits HERE, one file per message, and the
-# pane's next turn END (an `idle` from mux-agent-state-emit) delivers the
-# oldest. Typing it in mid-turn instead is `--now`.
+# A message for an agent that cannot take it yet (mid-turn, or at a prompt)
+# waits HERE, one file per message, and the pane's next turn END (an `idle`
+# from mux-agent-state-emit) delivers the oldest. Typing it in mid-turn
+# instead is `--now`.
 #
-# RUNTIME, beside the agent state and not in it: every reader of the state
-# directory parses each file as a record, so a directory there would be read
-# as one. Lost on reboot, which is right: so are the panes it was meant for.
+# DURABLE, in $MUX_STATE (mux_agent_queue_root): nothing rebuilds a message.
+# It sat in the runtime dir on the theory that a reboot takes the panes too,
+# but `mux resume` brings the panes back, so a reboot silently lost what had
+# been sent to them. Never inside the agent-state directory: every reader of
+# that parses each file as a record.
 #
-#     send-queue/<ns>/<pane number>/<seq>   line 1: epoch, sender address
-#                                           (or `-`); then the text, verbatim
-#     send-queue/<ns>/<pane number>/.seq    the last sequence number used
-#     send-queue/<ns>/<pane number>.lock/   held while enqueueing or sending
+# A PANE NUMBER IS NO ADDRESS ACROSS A RESTART: a new server hands out %0,
+# %1, ... again, to whatever it builds first. So a message carries the
+# SERVER it was queued on (`#{pid}.#{start_time}`) and its TARGET by name,
+# and mux_dlv_rebind (the render's) moves one from an older server to the
+# pane now holding that target. Only a message stamped with the live server
+# is ever delivered.
+#
+#     send-queue/<ns>/.seq          the namespace's last sequence number, so
+#                                   an id (`PANE-SEQ`) never repeats, across
+#                                   restarts too, and SEQ alone names one
+#     send-queue/<ns>/.done         the fates (mux_dlv_done)
+#     send-queue/<ns>/<pane>/<seq>  line 1: epoch, server (`-` when not yet
+#                                   stamped), the id's pane number (where it
+#                                   was queued), sender address (or `-`);
+#                                   line 2: session, pane index, window name,
+#                                   TAB-separated; then the text, verbatim
+#     send-queue/<ns>/<pane>/.<seq>.sending   the one in flight
+#     send-queue/<ns>/<pane>.lock/  held while enqueueing, sending or moving
 
 # mux_dlv_qdir SOCK PANE -> that pane's queue directory (pane as `%N` or `N`).
 mux_dlv_qdir() {   # <sock> <pane>
@@ -184,7 +203,8 @@ mux_dlv_qdir() {   # <sock> <pane>
 }
 
 # mux_dlv_lock QDIR -> 0 holding the lock, 1 not. A lock older than 30s is a
-# dead holder's and is broken.
+# dead holder's and is broken. Also takes `ROOT/.seq` and `ROOT/.done`.
+# ORDER: a pane's lock before another pane's, any pane's before `.done`.
 mux_dlv_lock() {   # <qdir>
   _dln=0
   ( umask 077; mkdir -p "${1%/*}" ) 2>/dev/null || return 1
@@ -209,34 +229,52 @@ mux_dlv_unlock() {   # <qdir>
   rmdir "$1.lock" 2>/dev/null || true
 }
 
-# mux_dlv_reserve SOCK PANE -> prints the next sequence number of PANE's
-# queue, taken under its lock. EVERY submitted send takes one, queued or
-# not, so its id (`N-SEQ`) exists before the text is signed with it and a
-# direct delivery can be asked about the same way a queued one can.
-mux_dlv_reserve() {   # <sock> <pane>
-  _drq=$(mux_dlv_qdir "$1" "$2")
-  mux_dlv_lock "$_drq" || return 1
+# mux_dlv_reserve SOCK -> prints the namespace's next sequence number, taken
+# under its lock. EVERY submitted send takes one, queued or not, so its id
+# (`N-SEQ`) exists before the text is signed with it and a direct delivery
+# can be asked about the same way a queued one can.
+mux_dlv_reserve() {   # <sock>
+  _drr=$(mux_agent_queue_root "$1")
+  mux_dlv_lock "$_drr/.seq" || return 1
   _drs=0
-  read -r _drs 2>/dev/null <"$_drq/.seq" || true
+  read -r _drs 2>/dev/null <"$_drr/.seq" || true
   case $_drs in ''|*[!0-9]*) _drs=0 ;; esac
   _drs=$((_drs + 1))
-  if ( umask 077; mkdir -p "$_drq" \
-      && printf '%s\n' "$_drs" >"$_drq/.seq" ); then
-    mux_dlv_unlock "$_drq"
+  if ( umask 077; printf '%s\n' "$_drs" >"$_drr/.seq.new" \
+      && mv -f "$_drr/.seq.new" "$_drr/.seq" ); then
+    mux_dlv_unlock "$_drr/.seq"
     printf '%s' "$_drs"
     return 0
   fi
-  mux_dlv_unlock "$_drq"
+  mux_dlv_unlock "$_drr/.seq"
   return 1
 }
 
+# mux_dlv_target SOCK PANE -> `SERVER<TAB>SESSION<TAB>INDEX<TAB>WINDOW` for a
+# live pane, else nothing: tmux answers a pane it does not have with empty
+# fields and exit 0, and the server's own fields fill even then.
+mux_dlv_target() {   # <sock> <pane>
+  _dtt=$(printf '\t')
+  _dtg=$(tmux -u -L "$1" display-message -p -t "$2" "$(printf '%s\t' \
+    '#{pid}.#{start_time}' '#{session_name}' '#{pane_index}')#{window_name}" \
+    2>/dev/null || true)
+  _dtg=${_dtg%%"$MUX_AGENT_NL"*}
+  _dts=${_dtg#*"$_dtt"}
+  [ -n "${_dts%%"$_dtt"*}" ] || return 0
+  printf '%s' "$_dtg"
+}
+
 # mux_dlv_enqueue SOCK PANE SEQ FROM TEXT -> hold TEXT as message SEQ (from
-# mux_dlv_reserve) for the turn's end.
+# mux_dlv_reserve), stamped with the live server and PANE's target.
 mux_dlv_enqueue() {   # <sock> <pane> <seq> <from> <text>
+  _deg=$(mux_dlv_target "$1" "$2")
+  [ -n "$_deg" ] || return 1
+  _det=$(printf '\t')
   _deq=$(mux_dlv_qdir "$1" "$2")
   mux_dlv_lock "$_deq" || return 1
   if ( umask 077; mkdir -p "$_deq" \
-      && printf '%s %s\n%s' "$(date +%s)" "${4:--}" "$5" >"$_deq/.new" \
+      && printf '%s %s %s %s\n%s\n%s' "$(date +%s)" "${_deg%%"$_det"*}" \
+        "${2#%}" "${4:--}" "${_deg#*"$_det"}" "$5" >"$_deq/.new" \
       && mv -f "$_deq/.new" "$_deq/$3" ); then
     mux_dlv_unlock "$_deq"
     return 0
@@ -245,23 +283,25 @@ mux_dlv_enqueue() {   # <sock> <pane> <seq> <from> <text>
   return 1
 }
 
-# mux_dlv_settle SOCK PANE SEQ -> record a DIRECT delivery's fate, under
-# the queue's lock like every other `.done` write. Best effort.
+# mux_dlv_settle SOCK PANE SEQ -> record a DIRECT delivery's fate.
 mux_dlv_settle() {   # <sock> <pane> <seq>
-  _dsq=$(mux_dlv_qdir "$1" "$2")
-  mux_dlv_lock "$_dsq" || return 0
-  mux_dlv_done "$_dsq" "$3" delivered
-  mux_dlv_unlock "$_dsq"
-  return 0
+  mux_dlv_done "$(mux_agent_queue_root "$1")" "$3" delivered "$2"
 }
 
-# mux_dlv_oldest QDIR -> the oldest message's sequence number, or nothing.
-mux_dlv_oldest() {   # <qdir>
+# mux_dlv_oldest QDIR [SERVER] -> the oldest message's sequence number, or
+# nothing. Given SERVER, the oldest stamped with it: the only ones that may
+# be delivered (mux_dlv_rebind stamps or moves the rest).
+mux_dlv_oldest() {   # <qdir> [<server>]
   [ -d "$1" ] || return 0
   _dob=
   for _dof in "$1"/*; do
     _don=${_dof##*/}
     case $_don in ''|*[!0-9]*) continue ;; esac
+    if [ -n "${2:-}" ]; then
+      _dov=
+      read -r _dot _dov _dor 2>/dev/null <"$_dof" || true
+      [ "$_dov" = "$2" ] || continue
+    fi
     if [ -z "$_dob" ] || [ "$_don" -lt "$_dob" ]; then _dob=$_don; fi
   done
   printf '%s' "$_dob"
@@ -296,62 +336,235 @@ mux_dlv_turn() {   # <sock> <pane> <seq>
   return 0
 }
 
-# THE FATE OF A QUEUED MESSAGE, so a sender can ask later whether its id went
-# in. `.done` in the pane's queue dir holds one line per settled message,
-# `SEQ delivered|dropped EPOCH`, the newest MUX_DLV_DONE_KEEP kept; it is
-# written under the queue's lock, and dies with the queue (the render's
-# prune). A message in flight has been renamed to `.sending` and is still
-# QUEUED: it either goes in or is renamed back.
-MUX_DLV_DONE_KEEP=200
+# THE FATE OF A MESSAGE, so a sender can ask later whether its id went in.
+# `.done` at the namespace's root, one line per settled message:
+#
+#     SEQ delivered|dropped EPOCH PANE [REASON]
+#
+# PANE is the pane number it went to or was dropped from; REASON a dropped
+# one's cause: `cancelled` (queue --drop), `pane-gone` (closed while it
+# waited), `target-gone` (its window was not rebuilt after a restart). The
+# newest MUX_DLV_DONE_KEEP are kept. A message in flight has been renamed to
+# `.SEQ.sending` and is still QUEUED: it either goes in or is renamed back.
+MUX_DLV_DONE_KEEP=500
 
-# mux_dlv_done QDIR SEQ STATE -> record SEQ's fate. Best effort: a failed
-# write loses an answer to a later question, never the message.
-mux_dlv_done() {   # <qdir> <seq> <delivered|dropped>
+# mux_dlv_done ROOT SEQ STATE PANE [REASON] -> record SEQ's fate, under
+# `.done`'s own lock. Best effort: a failed write loses an answer to a later
+# question, never the message.
+mux_dlv_done() {   # <root> <seq> <delivered|dropped> <pane> [<reason>]
+  mux_dlv_lock "$1/.done" || return 0
   { { tail -n "$((MUX_DLV_DONE_KEEP - 1))" "$1/.done" 2>/dev/null || true
-      printf '%s %s %s\n' "$2" "$3" "$(date +%s)"; } >"$1/.done.$$" \
+      printf '%s %s %s %s%s\n' "$2" "$3" "$(date +%s)" "${4#%}" \
+        "${5:+ $5}"; } >"$1/.done.$$" \
     && mv -f "$1/.done.$$" "$1/.done"; } 2>/dev/null \
     || rm -f "$1/.done.$$" 2>/dev/null || true
+  mux_dlv_unlock "$1/.done"
   return 0
 }
 
-# mux_dlv_fate QDIR SEQ -> prints `queued`, `delivered EPOCH` or
-# `dropped EPOCH`; nothing when mux knows no such message (never queued
-# here, or settled so long ago its line was dropped).
-mux_dlv_fate() {   # <qdir> <seq>
-  if [ -f "$1/$2" ]; then printf 'queued'; return 0; fi
-  _dfl=$(mux_dlv_settled "$1" "$2")
-  if [ -n "$_dfl" ]; then printf '%s' "$_dfl"; return 0; fi
-  # Not settled and not waiting: the one in flight, if any. Only the
-  # oldest is ever in flight, and every older one is settled above; an id
-  # past the counter was never issued.
-  _dfs=0
-  read -r _dfs 2>/dev/null <"$1/.seq" || true
-  case $_dfs in ''|*[!0-9]*) _dfs=0 ;; esac
-  if [ -f "$1/.sending" ]; then
-    [ "$2" -gt "$_dfs" ] || printf 'queued'
+# mux_dlv_fate ROOT PANE SEQ -> `queued N` (N the pane number it waits in),
+# `delivered EPOCH N` or `dropped EPOCH N [REASON]`; nothing when mux knows
+# no such message (never issued, or settled so long ago its line is gone).
+# PANE is the id's own, where it was first queued; one a restart moved is
+# found wherever it waits now.
+#
+# WAITING IS ASKED BEFORE SETTLED, and it is the order that makes this
+# exact: mux_dlv_finish writes the fate BEFORE it lets go of the in-flight
+# copy, so a message not found waiting is in .done by now. TWICE, because a
+# move (mux_dlv_rebind) can carry one from a directory not yet looked in to
+# one already passed.
+mux_dlv_fate() {   # <root> <pane> <seq>
+  for _dfn in 1 2; do
+    _dfw=$(mux_dlv_waiting "$1" "${2#%}" "$3")
+    if [ -n "$_dfw" ]; then printf 'queued %s' "$_dfw"; return 0; fi
+    _dfl=$(mux_dlv_settled "$1" "${2#%}" "$3")
+    if [ -n "$_dfl" ]; then printf '%s' "$_dfl"; return 0; fi
+  done
+}
+
+# mux_dlv_waiting ROOT PANE SEQ -> the pane number whose queue holds SEQ
+# (waiting or in flight), PANE's asked first; nothing if none does.
+mux_dlv_waiting() {   # <root> <pane> <seq>
+  for _dwd in "$1/$2" "$1"/*; do
+    [ -f "$_dwd/$3" ] || [ -f "$_dwd/.$3.sending" ] || continue
+    printf '%s' "${_dwd##*/}"
     return 0
-  fi
-  # ASKED AGAIN, because the writer may have finished between the read of
-  # .done above and the test of .sending: mux_dlv_finish writes the fate
-  # BEFORE it lets go of .sending, so a .sending gone now means its line
-  # is in .done now. Without this a message mid-settle is in neither.
-  mux_dlv_settled "$1" "$2"
+  done
 }
 
-# mux_dlv_settled QDIR SEQ -> that message's settled fate from .done
-# (`delivered EPOCH` or `dropped EPOCH`, the latest line), or nothing.
-mux_dlv_settled() {   # <qdir> <seq>
+# mux_dlv_settled ROOT PANE SEQ -> SEQ's settled fate from .done, the latest
+# line (`delivered EPOCH N`, `dropped EPOCH N [REASON]`), one settled on PANE
+# preferred; or nothing.
+mux_dlv_settled() {   # <root> <pane> <seq>
   [ -r "$1/.done" ] || return 0
-  awk -v s="$2" '$1 == s { l = $2 " " $3 }
-    END { if (l != "") print l }' "$1/.done"
+  awk -v s="$3" -v p="$2" '$1 == s { a = $2 " " $3 " " $4
+      if ($5 != "") a = a " " $5
+      if ($4 == p) e = a; else o = a }
+    END { if (e != "") print e; else if (o != "") print o }' "$1/.done"
 }
 
-# mux_dlv_finish QDIR SEQ -> the in-flight message (`.sending`) was
+# mux_dlv_finish ROOT QDIR SEQ -> the in-flight message (`.SEQ.sending`) was
 # delivered: record that, THEN release it. In this order a reader
 # (mux_dlv_fate) finds the message somewhere at every instant; released
 # first, it was in neither for as long as the fate took to write, and
 # `wait --id` answered no-such-name for a message being delivered.
-mux_dlv_finish() {   # <qdir> <seq>
-  mux_dlv_done "$1" "$2" delivered
-  rm -f "$1/.sending"
+mux_dlv_finish() {   # <root> <qdir> <seq>
+  mux_dlv_done "$1" "$3" delivered "${2##*/}"
+  rm -f "$2/.$3.sending"
+}
+
+# --- after a restart ---------------------------------------------------------
+# mux_dlv_rebind SOCK LIVE -> settle every message the live server cannot
+# deliver as it stands. LIVE is the render's live pane ids, space-padded
+# (` %1 %4 `). Per message:
+#
+#   this server's, its pane live     left alone: the common case
+#   this server's, its pane gone     dropped, `pane-gone` (tmux never reuses
+#                                    a pane id within one server)
+#   not stamped (`-`, adopted from   stamped with this server and its pane's
+#   an older mux by setup.sh)        target; dropped if the pane is gone
+#   an OLDER server's                moved to the ONE pane now matching its
+#                                    target (session, pane index, window
+#                                    name); held while none or several do;
+#                                    dropped, `target-gone`, once its
+#                                    session has been up 60s without it
+#
+# A message whose SESSION is not up is HELD, never dropped: `mux resume` may
+# not have built it yet, and `mux agent queue` still lists it. An older
+# server's `.SEQ.sending` goes back in the queue first: its flush died with
+# that server, and typed twice beats lost.
+mux_dlv_rebind() {   # <sock> <live>
+  _dbr=$(mux_agent_queue_root "$1")
+  [ -d "$_dbr" ] || return 0
+  _dbv=$(tmux -u -L "$1" display-message -p '#{pid}.#{start_time}' \
+    2>/dev/null || true)
+  case $_dbv in ''|*[!0-9.]*|.*|*.) return 0 ;; esac
+  _dbm= _dbnow=$(date +%s)
+  for _dbd in "$_dbr"/*; do
+    _dbn=${_dbd##*/}
+    case $_dbn in ''|*[!0-9]*) continue ;; esac
+    for _dbf in "$_dbd"/.*.sending; do
+      [ -f "$_dbf" ] || continue
+      _dbs=${_dbf##*/.}; _dbs=${_dbs%.sending}
+      _dbv2=
+      read -r _dbt _dbv2 _dbx 2>/dev/null <"$_dbf" || true
+      [ "$_dbv2" != "$_dbv" ] || continue
+      mux_dlv_lock "$_dbd" || continue
+      [ -e "$_dbd/$_dbs" ] || mv -f "$_dbf" "$_dbd/$_dbs" 2>/dev/null || :
+      mux_dlv_unlock "$_dbd"
+    done
+    for _dbf in "$_dbd"/*; do
+      _dbs=${_dbf##*/}
+      case $_dbs in ''|*[!0-9]*) continue ;; esac
+      _mux_dlv_rebind1 "$1" "$_dbr" "$_dbn" "$_dbs" "$2" || :
+    done
+  done
+  return 0
+}
+
+# _mux_dlv_rebind1 SOCK ROOT PANE SEQ LIVE -> one message, per the table
+# above. Uses and fills the caller's _dbv (live server), _dbm (pane map).
+_mux_dlv_rebind1() {   # <sock> <root> <pane> <seq> <live>
+  _d1f=$2/$3/$4
+  _d1tab=$(printf '\t')
+  _d1t= _d1v= _d1w=
+  read -r _d1t _d1v _d1w 2>/dev/null <"$_d1f" || return 0
+  case $_d1v in
+    "$_dbv")
+      case $5 in *" %$3 "*) return 0 ;; esac
+      _mux_dlv_gone "$2" "$3" "$4" "$_d1t"
+      return 0 ;;
+    -)
+      case $5 in
+        *" %$3 "*) ;;
+        *) _mux_dlv_gone "$2" "$3" "$4" "$_d1t"; return 0 ;;
+      esac
+      _d1g=$(mux_dlv_target "$1" "%$3")
+      [ -n "$_d1g" ] || return 0
+      _mux_dlv_move "$2" "$3" "$4" "$3" "$_d1t $_dbv $_d1w" \
+        "${_d1g#*"$_d1tab"}"
+      return 0 ;;
+  esac
+  _d1g=$(sed -n 2p "$_d1f")
+  _d1ss=${_d1g%%"$_d1tab"*}; _d1g=${_d1g#*"$_d1tab"}
+  _d1si=${_d1g%%"$_d1tab"*}; _d1sw=${_d1g#*"$_d1tab"}
+  [ -n "$_dbm" ] || _dbm=$(tmux -u -L "$1" list-panes -a -F "$(printf \
+    '%s\t' '#{pane_id}' '#{session_name}' '#{pane_index}' \
+    '#{session_created}')#{window_name}" 2>/dev/null || true)
+  _d1x=$(printf '%s\n' "$_dbm" | awk -F'\t' -v s="$_d1ss" -v i="$_d1si" \
+    -v w="$_d1sw" '$2 == s { c = $4; if ($3 == i && $5 == w) { n++
+      p = $1 } }
+    END { print n + 0, (p == "" ? "-" : p), (c == "" ? "-" : c) }')
+  _d1n=${_d1x%% *}; _d1x=${_d1x#* }
+  _d1p=${_d1x%% *}; _d1c=${_d1x#* }
+  if [ "$_d1n" -eq 1 ]; then
+    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_dbv $_d1w" ''
+  elif [ "$_d1n" -eq 0 ] && [ "$_d1c" != - ] \
+      && [ $((_dbnow - _d1c)) -ge 60 ]; then
+    _mux_dlv_drop "$2" "$3" "$4" target-gone
+  fi
+  return 0
+}
+
+# _mux_dlv_move ROOT FROM SEQ TO LINE1 [LINE2] -> rewrite message SEQ into
+# pane TO's queue with a new first line (and second, if given), under both
+# locks, the new copy made before the old is removed (mux_dlv_fate's
+# order). FROM and TO may be the same pane: that is a restamp.
+_mux_dlv_move() {   # <root> <from> <seq> <to> <line1> [<line2>]
+  _dmf=$1/$2 _dmt=$1/$4
+  mux_dlv_lock "$_dmf" || return 0
+  [ -f "$_dmf/$3" ] || { mux_dlv_unlock "$_dmf"; return 0; }
+  if [ "$2" != "$4" ]; then
+    mux_dlv_lock "$_dmt" || { mux_dlv_unlock "$_dmf"; return 0; }
+    if [ -e "$_dmt/$3" ]; then
+      mux_dlv_unlock "$_dmt"; mux_dlv_unlock "$_dmf"; return 0
+    fi
+  fi
+  _dmk=1
+  [ -z "${6:-}" ] || _dmk=2
+  if ( umask 077; mkdir -p "$_dmt" \
+      && { printf '%s\n' "$5"
+           [ -z "${6:-}" ] || printf '%s\n' "$6"
+           sed "1,${_dmk}d" "$_dmf/$3"; } >"$_dmt/.new" \
+      && mv -f "$_dmt/.new" "$_dmt/$3" ); then
+    if [ "$2" = "$4" ]; then
+      _mux_dlv_log "queued message $3 (in %$4) stamped for this server"
+    else
+      rm -f "$_dmf/$3"
+      _mux_dlv_log "queued message $3 moved from %$2 to %$4 after a restart"
+    fi
+  fi
+  [ "$2" = "$4" ] || mux_dlv_unlock "$_dmt"
+  mux_dlv_unlock "$_dmf"
+  return 0
+}
+
+# _mux_dlv_gone ROOT PANE SEQ EPOCH -> drop a message whose pane is not in
+# the live list as `pane-gone`, once it is 10s old. LIVE was listed before
+# this pass began, so a pane made since, with a message queued to it in the
+# same moment, is missing from it and must not be judged by it.
+_mux_dlv_gone() {   # <root> <pane> <seq> <epoch>
+  case $4 in ''|*[!0-9]*) ;; *)
+    [ $((_dbnow - $4)) -ge 10 ] || return 0 ;;
+  esac
+  _mux_dlv_drop "$1" "$2" "$3" pane-gone
+}
+
+# _mux_dlv_drop ROOT PANE SEQ REASON -> settle a message that can never be
+# delivered: removed, and its fate recorded with the reason.
+_mux_dlv_drop() {   # <root> <pane> <seq> <reason>
+  mux_dlv_lock "$1/$2" || return 0
+  if [ -f "$1/$2/$3" ]; then
+    rm -f "$1/$2/$3"
+    mux_dlv_done "$1" "$3" dropped "$2" "$4"
+    _mux_dlv_log "queued message $3 (in %$2) dropped: $4"
+  fi
+  mux_dlv_unlock "$1/$2"
+  return 0
+}
+
+# A line in the send log when the caller has mux-log_lib, else nothing.
+_mux_dlv_log() {   # <text>
+  command -v mux_log >/dev/null 2>&1 || return 0
+  mux_log send "$1" || :
 }

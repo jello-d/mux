@@ -103,6 +103,18 @@ case "$*" in
 # BEFORE the self arm, which this format would also match.
 # The agent in a pane is found by its PROCESS under the pane's pid.
 *display-message*'#{pane_pid}'*) printf '%s\n' "${PANEPID:-}" ;;
+# THE QUEUE'S SERVER STAMP (mux-deliver_lib, `#{pid}.#{start_time}`) is
+# 1.1 here, and every question opening with it is the queue's: a pane's
+# target (session, index 0, window name, or empty fields for a pane it
+# lacks), the flush's gate, the server alone.
+*display-message*'#{pid}.#{start_time}'*'#{pane_index}'*)
+  _j=$*; _dp=${_j##*-t }; _dp=${_dp%% *}
+  awk -F'\t' -v pane="$_dp" -v k="$_sock" \
+    '$4 == pane && $5 == k { print "1.1\t" $1 "\t0\t" $3; n++ }
+     END { if (!n) print "1.1\t\t\t" }' "${PANESFILE:-/dev/null}" ;;
+*'#{pid}.#{start_time}'*'@mux-control'*)
+  printf '1.1\t%s\t%s\n' "${CLASS:-}" "$_mode" ;;
+*display-message*'#{pid}.#{start_time}'*) printf '1.1\n' ;;
 *display-message*'#{session_name}'?'#{window_id}')
   printf '%s\n' "${FROMID:-}" ;;
 # emit's own question (mux ending a turn through it): EMITSESS answers;
@@ -130,10 +142,6 @@ case "$*" in
     printf '\342\224\200\342\224\200\n'
   fi ;;
 *display-message*'#{socket_path}'*) printf '/tmp/fake/%s\n' "$_sock" ;;
-# `queue` names each queued pane's session and window, server-wide.
-*list-panes*-a*'#{pane_id}'?'#{session_name}'?'#{window_name}')
-  awk -F'\t' -v k="$_sock" '$5 == k { print $4 "\t" $1 "\t" $3 }' \
-    "${PANESFILE:-/dev/null}" ;;
 # TWO list-panes QUESTIONS NOW, SO TWO ARMS, which is this stub's own rule.
 # `-a` is SERVER-WIDE (peers asks the class of every pane); `-s` is
 # SESSION-SCOPED, and that is how the window resolver gets membership from
@@ -724,12 +732,14 @@ eq wait-badt-rc "$RC" 2
 # fate), named by `.turn` (or a later message), and no longer working. Built
 # by hand on a pane of its own, removed afterwards; -t 0 checks once.
 _wsd=$XDG_RUNTIME_DIR/mux/agent-state/global
-_wqd=$XDG_RUNTIME_DIR/mux/send-queue/global/40
+_wqr=$T/state/send-queue/global
+_wqd=$_wqr/40
 _wnow=$(date +%s)
 mkdir -p "$_wqd"
-printf '3\n' >"$_wqd/.seq"
-printf '1 delivered %s\n2 dropped %s\n' "$_wnow" "$_wnow" >"$_wqd/.done"
-printf '%s -\nqueued text' "$_wnow" >"$_wqd/3"
+printf '3\n' >"$_wqr/.seq"
+printf '1 delivered %s 40\n2 dropped %s 40 cancelled\n' "$_wnow" "$_wnow" \
+  >"$_wqr/.done"
+printf '%s 1.1 40 -\nwaiter\t0\tmain\nqueued text' "$_wnow" >"$_wqd/3"
 agent_rec "$_wsd/40" idle %40 "$((_wnow - 50))" waiter
 run wait waiter --id 40-1 -t 0
 eq wid-not-started "$RC:$(jq 'd["status"]')" 1:timed-out
@@ -754,13 +764,19 @@ printf '5\n' >"$_wsd/40.turn"
 agent_rec "$_wsd/40" idle %40 "$_wnow" waiter
 run wait waiter --id 40-1 -t 0
 eq wid-later "$RC" 0
+# A MESSAGE A RESTART MOVED is waited for on the pane it went to, not the
+# pane its id names (39 here, which holds nothing of waiter's).
+printf '4 delivered %s 40\n' "$_wnow" >>"$_wqr/.done"
+run wait waiter --id 39-4 -t 0
+eq wid-moved "$RC:$(jq 'd["status"]')" 0:ok
 # Still queued, dropped, never issued, someone else's pane, malformed.
 run wait waiter --id 40-3 -t 0
 eq wid-queued "$RC:$(jq '"queued" in d["message"]')" 1:True
 run wait waiter --id 40-2 -t 0
 eq wid-dropped "$RC:$(jq 'd["status"]')" 1:refused
 run wait waiter --id 40-9 -t 0
-eq wid-unknown "$RC:$(jq 'd["status"]')" 3:no-such-name
+eq wid-unknown "$RC:$(jq 'd["status"]'):$(jq '"no fate" in d["message"]')" \
+  3:no-such-name:True
 run wait alpha --id 40-1 -t 0
 eq wid-other-session "$RC:$(jq 'd["status"]')" 3:no-such-name
 run wait waiter idle --id 40-1
@@ -802,7 +818,7 @@ kill "$_WAP" 2>/dev/null || true
 t_trap :
 eq wid-unstale "$RC:$(jq 'd["state"]')" 0:idle
 rm -f "$_wsd/40" "$_wsd/40.turn" "$_wsd/40.why" "$_wsd/40.stale" \
-  "$_wqd/.seq" "$_wqd/.done" "$_wqd/3"
+  "$_wqr/.seq" "$_wqr/.done" "$_wqd/3"
 rmdir "$_wqd"
 
 # --- send: the hook a higher layer needs ----------------------------------
@@ -986,11 +1002,15 @@ _qid=$(jq 'd["id"]')
 case $_qid in 2-[0-9]*) ;; *) fail "a queued send answered id [$_qid]" ;; esac
 grep -q 'paste-buffer' "$CAPLOG" \
   && fail "a queued send typed into the pane: $(cat "$CAPLOG")"
-_qf=$XDG_RUNTIME_DIR/mux/send-queue/global/2/${_qid#2-}
+_qf=$T/state/send-queue/global/2/${_qid#2-}
 [ -f "$_qf" ] || fail "no queue entry at $_qf"
-eq q-file-from "$(sed -n '1s/^[0-9]* //p' "$_qf")" 'global::alpha @9'
-eq q-file-text "$(sed 1d "$_qf")" \
+eq q-file-stamp "$(sed -n '1s/^[0-9]* //p' "$_qf")" '1.1 2 global::alpha @9'
+eq q-file-target "$(sed -n 2p "$_qf")" "$(printf 'bravo\t0\tmain')"
+eq q-file-text "$(sed 1,2d "$_qf")" \
   "[from global::alpha @9 msg $_qid via mux agent send] later please"
+# WHO SENT IT is on the log line, for whoever asks about the id later.
+grep -q "queued $_qid, sent by global::alpha @9" "$T/log" \
+  || fail "q-log-sender: $(grep 'later' "$T/log" || cat "$T/log")"
 run queue bravo
 eq ql-rc "$RC" 0
 eq ql-has "$(jq '[q["id"] for q in d["queued"]].count("'"$_qid"'")')" 1
@@ -1000,18 +1020,32 @@ eq ql-session "$(jq 'd["queued"][0]["session"]')" bravo
 eq ql-pane "$(jq 'd["queued"][0]["pane"]')" %2
 run queue alpha
 eq ql-other "$(jq 'len(d["queued"])')" 0
+# One from before a restart (another server's stamp) lists its own target,
+# and a null pane until the render moves it (mux_dlv_rebind).
+_qsd=$T/state/send-queue/global/41
+mkdir -p "$_qsd"
+printf '100 0.0 41 -\nbravo\t0\tmain\nold text' >"$_qsd/77"
+run queue bravo
+_qsel2='[q for q in d["queued"] if q["id"]=="41-77"][0]'
+eq ql-stale-session "$(jq "$_qsel2"'["session"]')" bravo
+eq ql-stale-pane "$(jq "$_qsel2"'["pane"]')" None
+rm -f "$_qsd/77"
+rmdir "$_qsd"
 # --id: what became of one message, by the id send answered.
 run queue --id "$_qid"
 eq qi-rc "$RC" 0
 eq qi-state "$(jq 'd["state"]')" queued
 eq qi-at "$(jq 'd["at"]')" None
 eq qi-id "$(jq 'd["id"]')" "$_qid"
+eq qi-pane "$(jq 'd["pane"]')" %2
+eq qi-reason "$(jq 'd["reason"]')" None
 run queue --drop "$_qid"
 eq qd-rc "$RC" 0
 eq qd-dropped "$(jq 'd["dropped"]')" "$_qid"
 [ ! -e "$_qf" ] || fail "--drop left the entry: $_qf"
 run queue --id "$_qid"
 eq qi-dropped "$(jq 'd["state"]')" dropped
+eq qi-dropped-why "$(jq 'd["reason"]')" cancelled
 case $(jq 'd["at"]') in
   [0-9]*) ;; *) fail "a dropped message has no settle time: $OUT" ;;
 esac

@@ -275,22 +275,28 @@ mux agent queue builder        # what is waiting there, oldest first
 mux agent queue --drop 12-3    # cancel one, by the id send answered
 ```
 
-Each entry has `id`, `session`, `window`, `from`, `bytes` and `age`
-(seconds). Drop yours when events overtake it, so a stale instruction does
-not arrive after the fact. A queue dies with its pane.
+Each entry has `id`, `session`, `window`, `pane`, `from`, `bytes` and
+`age` (seconds). Drop yours when events overtake it, so a stale instruction
+does not arrive after the fact.
+
+The queue survives a reboot. After `mux resume` the panes have new numbers,
+so mux moves each message to the pane now holding its session and window;
+until then its `pane` is null. Ids never repeat, a restart included.
 
 To learn whether one went in, ask by its id:
 
 ```sh
 mux agent queue --id 12-3
 {"status":"ok","partition":"global","id":"12-3","state":"delivered",
- "at":1798503511}
+ "at":1798503511,"pane":"%12","reason":null}
 ```
 
 `state` is `queued` (in flight counts), `delivered` (typed in, at once or
 at a turn end) or `dropped`; `at` is the epoch it settled, null while
-queued. An id mux has no fate for answers `no-such-name`: never issued, its
-pane gone, or settled long ago.
+queued; `pane` is where it waits or went. A dropped one says why in
+`reason`: `cancelled` (someone ran `--drop`), `pane-gone` (its pane closed)
+or `target-gone` (its session came back without that window). An id mux
+has no fate for answers `no-such-name`: never issued, or settled long ago.
 
 ## Stopping a peer's turn
 

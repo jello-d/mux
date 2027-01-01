@@ -115,11 +115,13 @@ mux_agent_dir() {
 }
 
 # mux_agent_queue_root NS -> where that namespace's queued sends live
-# (mux-deliver_lib): beside the agent state, never inside it, since every
-# reader of the state directory parses each entry as a record.
+# (mux-deliver_lib). In $MUX_STATE, not beside the runtime records: nothing
+# rebuilds a message, and a reboot wiped them while `mux resume` brought
+# back every pane they were for. The caller sources mux-paths_lib
+# (mux_state_dir) to call this.
 mux_agent_queue_root() {   # [<ns>]
   _aqd=$(mux_agent_dir "${1:-}")
-  printf '%s/send-queue/%s' "${_aqd%/agent-state/*}" "${_aqd##*/}"
+  printf '%s/send-queue/%s' "$(mux_state_dir)" "${_aqd##*/}"
 }
 
 # mux_strip_page_dir DIR -> where clients' strip pages live for the agent-state
