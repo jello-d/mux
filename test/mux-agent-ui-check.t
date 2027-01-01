@@ -15,8 +15,7 @@
 set -eu
 _name=mux-agent-ui-check
 . "$(dirname "$0")/harness_lib"
-command -v python3 >/dev/null 2>&1 || {
-  printf 'skip %s (no python3 for the fake agent)\n' "$_name"; exit 0; }
+dep_skip cmd python3 'the fake agent'
 
 MUX_SHARE=$HERE/share MUX_DIR=$T/conf MUX_CACHE=$T/cache
 export MUX_SHARE MUX_DIR MUX_CACHE

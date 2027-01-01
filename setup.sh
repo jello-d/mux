@@ -10,6 +10,7 @@
 #   ./setup.sh check       audit install + deps; [OK]/[FAIL] markers; drift rc
 #   ./setup.sh test        run the in-repo test suite (test/run)
 #   ./setup.sh version     the packaged version
+#   ./setup.sh deps        the system deps (share/deps), one per line
 #   ./setup.sh all         install + the optional desktop notifier
 #   ./setup.sh <install|uninstall|check|paths> --system
 #                          the MACHINE-WIDE mode, as root (below)
@@ -50,6 +51,11 @@ _root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
   || { echo "setup.sh: $_root/lib/mux-exit_lib missing" >&2; exit 1; }
 # shellcheck source=/dev/null
 . "$_root/lib/mux-exit_lib"
+# The deps grammar and probes: the shared-notes canonical, vendored. The
+# list, share/deps, is the only copy of the names (_install-placement.md,
+# "setup.sh deps"); deps_report renders check's section.
+# shellcheck source=/dev/null
+. "$_root/lib/deps_lib"
 
 _MODE=user
 [ "${2:-}" = --system ] && _MODE=system
@@ -874,8 +880,6 @@ _check_system() {
         ok "no user-mode copy for $SUDO_USER"
       fi ;;
   esac
-  if command -v tmux >/dev/null 2>&1; then ok "tmux on PATH"
-  else bad "tmux not on PATH (mux drives tmux)"; fi
   echo "  [INFO] per-user setup is each user's: run 'mux check' as them"
 }
 
@@ -923,7 +927,7 @@ do_paths() {
 }
 
 _U="usage: setup.sh [install|uninstall|check|paths [--system]|test|version|\
-all|desktop-notifier]"
+deps|all|desktop-notifier]"
 # --- ARGUMENTS PAST THE VERB ARE REFUSED, NEVER IGNORED --------------------
 # FOUND BY MAKING THE MISTAKE, on a live box: `sh setup.sh install
 # PREFIX=/var/tmp/scratch` installed to the REAL prefix and printed its usual
@@ -967,6 +971,13 @@ _badarg() {   # <verb> <offending argument>
 # for, which is the very accident this guard exists for.
 case "${1:-help}" in
   desktop-notifier) ;;
+  # deps TAKES NO OPTION, and refuses one with 1, not the usage 2: an
+  # integrator reads exit 2 from `deps` as "not adopted" (one list, both
+  # modes, so `--system` is an option here too).
+  deps)
+    [ "$#" -le 1 ] || {
+      printf "setup.sh: deps takes no option ('%s'): one list\n" "$2" >&2
+      exit "$MUX_EC_FAIL"; } ;;
   install|uninstall|check|paths)
     if [ "${2:-}" = --system ]; then
       [ "$#" -le 2 ] || _badarg "$1" "$3"
@@ -979,7 +990,11 @@ esac
 case "${1:-help}" in
     install)   do_install ;;
     uninstall) do_uninstall ;;
-    check)     do_check; exit "$RC" ;;
+    check)     do_check
+               echo "== $PKG (system deps, share/deps) =="
+               deps_report "$_root/share/deps" '  ' || RC=1
+               exit "$RC" ;;
+    deps)      deps_lines < "$_root/share/deps" ;;
     paths)     do_paths ;;
     test)      exec sh "$_root/test/run" ;;
     version)   _v=$(git -C "$_root" describe --tags --always 2>/dev/null \

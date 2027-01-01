@@ -182,8 +182,7 @@ fi
 # a bare box and the package's stated floor is "a shell and the repo checkout",
 # so a missing linter must not make a correct checkout look broken. The skip
 # says which half ran.
-command -v shellcheck >/dev/null 2>&1 || {
-  printf 'skip %s (%s files parse; no shellcheck)\n' "$_name" "$_n"; exit 0; }
+dep_skip cmd shellcheck "$_n files parse"
 
 _out=$T/out
 # Run from the repo root so shellcheck finds .shellcheckrc, and pass the list

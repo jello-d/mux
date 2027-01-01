@@ -3177,10 +3177,20 @@ if [ -n "$state" ] && [ "$_pstate" = working ]; then
 %file HomebrewFormula/mux.rb
 %run sh test/mux-homebrew.t
 %old
-    libexec.install "bin", "libexec", "share"
+    libexec.install "bin", "lib", "libexec", "share"
 %new
-    libexec.install "bin", "libexec"
+    libexec.install "bin", "lib", "libexec"
 %expect under libexec alongside
+%end
+
+%mutation brew-leaves-out-lib
+%file HomebrewFormula/mux.rb
+%run sh test/mux-homebrew.t
+%old
+    libexec.install "bin", "lib", "libexec", "share"
+%new
+    libexec.install "bin", "libexec", "share"
+%expect `lib` under libexec
 %end
 
 %mutation et-connect-failure-retries
@@ -10918,4 +10928,66 @@ _busy_shown() { :; }
 %new
 [ "$_st" != working ] || exit "$MUX_EC_OK"
 %expect blocked-held
+%end
+
+%mutation deps-miss-does-not-fail-check
+%file setup.sh
+%run sh test/deps.t
+%old
+               deps_report "$_root/share/deps" '  ' || RC=1
+%new
+               deps_report "$_root/share/deps" '  ' || :
+%expect a runtime miss did not fail
+%end
+
+%mutation deps-section-missing-from-check
+%file setup.sh
+%run sh test/deps.t
+%old
+               deps_report "$_root/share/deps" '  ' || RC=1
+%new
+               :
+%expect counted nothing
+%end
+
+%mutation deps-option-reads-as-not-adopted
+%file setup.sh
+%run sh test/deps.t
+%old
+      printf "setup.sh: deps takes no option ('%s'): one list\n" "$2" >&2
+      exit "$MUX_EC_FAIL"; } ;;
+%new
+      printf "setup.sh: deps takes no option ('%s'): one list\n" "$2" >&2
+      exit "$MUX_EC_USAGE"; } ;;
+%expect deps took an option
+%end
+
+%mutation deps-verb-prints-the-raw-file
+%file setup.sh
+%run sh test/deps.t
+%old
+    deps)      deps_lines < "$_root/share/deps" ;;
+%new
+    deps)      cat "$_root/share/deps" ;;
+%expect deps did not print the validated
+%end
+
+%mutation mux-check-runtime-miss-passes
+%file libexec/mux-check
+%run sh test/mux-check.t
+%old
+  _dr=$(printf '%s\n' "$_dl" | deps_report /dev/stdin '  ') || RC=1
+%new
+  _dr=$(printf '%s\n' "$_dl" | deps_report /dev/stdin '  ') || :
+%expect a missing tmux exited 0
+%end
+
+%mutation mux-check-reports-test-deps
+%file libexec/mux-check
+%run sh test/mux-check.t
+%old
+  _dl=$(grep '^[[:space:]]*runtime[[:space:]]' "$_deps" || true)
+%new
+  _dl=$(grep -v '^[[:space:]]*optional[[:space:]]' "$_deps" || true)
+%expect reported a TEST dep
 %end

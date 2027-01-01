@@ -11,8 +11,7 @@ set -eu
 _name=mux-discover
 . "$(dirname "$0")/harness_lib"
 
-command -v git >/dev/null 2>&1 || { printf 'skip %s (no git)\n' "$_name"
-  exit 0; }
+dep_skip cmd git 'it works in real repos'
 
 mkdir -p "$T/bin" "$T/conf" "$T/tree/alpha" "$T/tree/nested/alpha" \
   "$T/tree/solo" "$T/elsewhere"

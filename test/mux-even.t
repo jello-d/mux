@@ -19,8 +19,7 @@ set -eu
 _name=mux-even
 . "$(dirname "$0")/harness_lib"
 
-command -v tmux >/dev/null 2>&1 || {
-  printf 'skip %s (no tmux)\n' "$_name"; exit 0; }
+dep_skip cmd tmux 'it drives a real server'
 
 SOCK=$(tmux_fresh_socket muxeven)
 PATH=$HERE/bin:$PATH; export PATH

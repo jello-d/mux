@@ -10,8 +10,7 @@ set -eu
 _name=mux-resume
 . "$(dirname "$0")/harness_lib"
 
-command -v git >/dev/null 2>&1 || { printf 'skip %s (no git)\n' "$_name"
-  exit 0; }
+dep_skip cmd git 'it works in real repos'
 
 mkdir -p "$T/bin" "$T/conf" "$T/tree/alpha" "$T/tree/bravo" "$T/elsewhere"
 for _d in alpha bravo; do git init -q "$T/tree/$_d"; done

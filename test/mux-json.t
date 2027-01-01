@@ -20,8 +20,7 @@ set -eu
 _name=mux-json
 . "$(dirname "$0")/harness_lib"
 
-command -v python3 >/dev/null 2>&1 || {
-  printf 'skip %s (no python3 to parse with)\n' "$_name"; exit 0; }
+dep_skip cmd python3 'JSON is parsed with it'
 
 . "$HERE/lib/mux-json_lib"
 

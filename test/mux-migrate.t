@@ -7,8 +7,7 @@ set -eu
 _name=mux-migrate
 . "$(dirname "$0")/harness_lib"
 
-command -v git >/dev/null 2>&1 || { printf 'skip %s (no git)\n' "$_name"
-  exit 0; }
+dep_skip cmd git 'it works in real repos'
 
 mkdir -p "$T/conf" "$T/src/proj/sub/deep" "$T/src/other"
 git init -q "$T/src/proj"

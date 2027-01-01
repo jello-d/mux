@@ -52,8 +52,8 @@ tree has shipped since the focus/toast split: [$(printf '%s\n' "$ALL" \
 
 # focus/wayfire's TOOL IS python3, so its absence is a skip rather than a
 # failure, the same call test/lab makes about a missing compositor.
-PY3=$(command -v python3 2>/dev/null || true)
-[ -n "$PY3" ] || skip "no python3, which focus/wayfire needs"
+dep_skip cmd python3 'focus/wayfire needs it'
+PY3=$(command -v python3)
 
 # A tool that records what it was asked and answers as told.
 mk() {   # <name> <exit-code> [stdout]

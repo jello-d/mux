@@ -15,8 +15,7 @@ set -eu
 _name=mux-setup
 . "$(dirname "$0")/harness_lib"
 
-command -v python3 >/dev/null 2>&1 || {
-  printf 'skip %s (no python3)\n' "$_name"; exit 0; }
+dep_skip cmd python3 'mux setup edits with it'
 
 CDIR=$T/claude; mkdir -p "$CDIR"
 SET=$CDIR/settings.json

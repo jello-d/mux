@@ -1,0 +1,46 @@
+# share/deps - mux's system deps, its ONLY list. `sh setup.sh deps` prints
+# it, `sh setup.sh check` probes all of it, `mux check` its runtime lines,
+# and the tests' skips read it (harness `dep_skip`), never a copy of the
+# names. Grammar and rules: shared-notes _install-placement.md, "setup.sh
+# deps". The package names are Ubuntu's; the probe is the truth elsewhere.
+#
+#   <scope> <kind> <arg> <pkg>      pkg `-`: no apt package provides it
+
+# --- runtime ---------------------------------------------------------------
+# mux is POSIX sh over tmux
+runtime cmd tmux tmux
+# an agent is found by PROCESS (mux-deliver_lib, the stale check, doctor)
+runtime cmd ps   procps
+runtime cmd awk  mawk
+runtime cmd sed  sed
+
+# --- optional --------------------------------------------------------------
+# `mux setup` edits the agent's settings file with it; the desktop notifier
+# is its own package (desktop-notifier/setup.sh) and installs its own
+optional cmd python3 python3
+# the session picker (a numbered menu without it)
+optional cmd fzf fzf
+# the system-log copy of an override (mux_audit; mux.log keeps it anyway)
+optional cmd logger util-linux
+# latch transports: ssh is the default, mosh and Eternal Terminal (from its
+# own upstream packages) are chosen per host
+optional cmd ssh  openssh-client
+optional cmd mosh mosh
+optional cmd et   -
+
+# --- test ------------------------------------------------------------------
+# the mutation driver, the corpus rider, and most tests' JSON parsing
+test cmd python3    python3
+# conventions reads `git ls-files`; new, resume, migrate, discover use repos
+test cmd git        git
+test cmd shellcheck shellcheck
+# test/jail (every entry re-execs in it unless TEST_SUBSTRATE=vm)
+test cmd bwrap      bubblewrap
+# mux-latch-stall drives a real ssh client
+test cmd ssh        openssh-client
+# the harness's pty helpers
+test cmd script     bsdutils
+# parts of a test run only with these, and say so when skipped
+optional cmd nc   netcat-openbsd
+optional cmd jq   jq
+optional cmd ruby ruby

@@ -308,6 +308,25 @@ _name=${_name:-$(basename -- "$0")}
 fail() { MUX_T_SAID=1; printf 'FAIL %s: %s\n' "$_name" "$1" >&2; exit 1; }
 pass() { MUX_T_SAID=1; printf 'ok   %s\n' "$_name"; exit 0; }
 
+# dep_skip KIND ARG WHY: go on if share/deps' test or runtime dep KIND ARG
+# is present; otherwise end this test as a skip naming its package FROM THE
+# LIST, never a second copy of the names (_install-placement.md, "setup.sh
+# deps"). A dep the list does not declare (or only as optional) is a test
+# bug: it fails.
+dep_skip() {   # <kind> <arg> <why>
+  # shellcheck source=/dev/null
+  . "$HERE/lib/deps_lib"
+  deps_probe "$1" "$2" && return 0
+  _dsp=$(deps_lines < "$HERE/share/deps" | awk -v k="$1" -v a="$2" \
+    '($1 == "test" || $1 == "runtime") && $2 == k && $3 == a {
+      print $4; exit }')
+  [ -n "$_dsp" ] || fail "dep_skip $1 $2: share/deps declares no such dep"
+  MUX_T_SAID=1
+  printf 'skip %s (%s; needs %s %s: install %s)\n' "$_name" "$3" "$1" "$2" \
+    "$_dsp"
+  exit 0
+}
+
 # agent_rec FILE STATE PANE EPOCH SESSION [NOTIF]: write ONE per-pane
 # agent-state record, in the current format, to FILE.
 #

@@ -159,7 +159,13 @@ it came from. Clone it and let `setup.sh` wire it in:
 git clone https://github.com/jello-d/mux ~/.mux
 ~/.mux/setup.sh install    # copies mux into ~/.local/share/mux, links bin+man
 ~/.mux/setup.sh paths      # every directory mux owns, one `KIND<TAB>PATH` line
+~/.mux/setup.sh deps       # its system deps (share/deps), one per line
 ```
+
+`setup.sh deps` prints `share/deps`, the only list of what mux needs from the
+system (`<scope> <kind> <arg> <pkg>`: tmux and `ps` at runtime; python3,
+git, shellcheck and bubblewrap for the tests). `setup.sh check` probes it
+and `mux check` its runtime lines, naming the package for anything missing.
 
 `setup.sh paths` is the one place every root is declared, so an installer, an
 audit, an uninstall or a human asking "where does this live?" all read the

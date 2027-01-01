@@ -27,10 +27,8 @@ set -eu
 _name=mux-latch-stall
 . "$(dirname "$0")/harness_lib"
 
-command -v ssh >/dev/null 2>&1 || {
-  printf 'skip %s (no ssh)\n' "$_name"; exit 0; }
-command -v python3 >/dev/null 2>&1 || {
-  printf 'skip %s (no python3 for the stall peer)\n' "$_name"; exit 0; }
+dep_skip cmd ssh 'a real ssh client is driven'
+dep_skip cmd python3 'the stall peer'
 
 # THE OPTIONS UNDER TEST, taken from the shipped source. Both lines, because
 # _DEF_ALIVE is built in two steps and reading only the first would silently

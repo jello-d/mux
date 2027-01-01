@@ -53,9 +53,22 @@ ok()   { printf '  %s[OK]%s   %s\n'   "$_G" "$_O" "$*"; }
 bad()  { printf '  %s[FAIL]%s %s\n'   "$_R" "$_O" "$*"; RC=1; }
 warn() { printf '  %s[WARN]%s %s\n'   "$_Y" "$_O" "$*"; }
 
-# 1. tmux: the one hard runtime dependency.
-if command -v tmux >/dev/null 2>&1; then ok "tmux present"
-else bad "tmux not found (mux's one runtime dependency)"; fi
+# 1. the RUNTIME deps, from share/deps (the package's only list, read
+# through the vendored shared-notes deps_lib): a missing one FAILs naming
+# its package. Only the runtime lines: test and optional deps are
+# `sh setup.sh check`'s to report, not a user's doctor's.
+_deps=$_libexec/../share/deps
+if [ ! -r "$_deps" ] || [ ! -r "$_lib/deps_lib" ]; then
+  bad "share/deps or lib/deps_lib missing (incomplete install)"
+else
+  # shellcheck source=/dev/null
+  . "$_lib/deps_lib"
+  _dl=$(grep '^[[:space:]]*runtime[[:space:]]' "$_deps" || true)
+  _dr=$(printf '%s\n' "$_dl" | deps_report /dev/stdin '  ') || RC=1
+  # Its markers are plain; coloured here like every other line.
+  printf '%s\n' "$_dr" | sed -e "s/\\[OK\\]/$_G[OK]$_O/" \
+    -e "s/\\[FAIL\\]/$_R[FAIL]$_O/" -e "s/\\[WARN\\]/$_Y[WARN]$_O/"
+fi
 
 # 1a. the AUDIT copy's command (mux_audit, `logger` unless MUX_AUDIT says
 # otherwise). A WARN: mux keeps working and keeps mux.log, it is only the

@@ -16,8 +16,7 @@
 _name=mux-kitten-raise
 . "$(dirname "$0")/harness_lib"
 
-command -v python3 >/dev/null 2>&1 || {
-  printf 'skip %s (no python3)\n' "$_name"; exit 0; }
+dep_skip cmd python3 'the kitten is python'
 
 mkdir -p "$T/stub/kittens/tui"
 : >"$T/stub/kittens/__init__.py"

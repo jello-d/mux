@@ -13,8 +13,7 @@ set -eu
 _name=mux-new
 . "$(dirname "$0")/harness_lib"
 
-command -v git >/dev/null 2>&1 || { printf 'skip %s (no git)\n' "$_name"
-  exit 0; }
+dep_skip cmd git 'it works in real repos'
 
 mkdir -p "$T/bin" "$T/conf" "$T/myrepo/deep/sub" "$T/plaindir/sub"
 git init -q "$T/myrepo" 2>/dev/null || fail "could not make a scratch repo"

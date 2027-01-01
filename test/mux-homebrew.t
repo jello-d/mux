@@ -89,8 +89,9 @@ done
 # of a mux with lib/ could not start.
 _sibs=$(sed -n 's|.*\${_self%/\*}/\.\./\([a-z]*\).*|\1|p' "$HERE/bin/mux" \
   | sort -u)
+_sibl=" $(printf '%s\n' "$_sibs" | tr '\n' ' ')"
 for _d in lib libexec share; do
-  case " $(echo $_sibs) " in
+  case "$_sibl" in
     *" $_d "*) ;;
     *) fail "could not derive bin/mux's sibling directories: [$_sibs]" ;;
   esac

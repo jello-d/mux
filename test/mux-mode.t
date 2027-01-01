@@ -7,8 +7,7 @@ set -eu
 _name=mux-mode
 . "$(dirname "$0")/harness_lib"
 
-command -v tmux >/dev/null 2>&1 || {
-  printf 'skip %s (no tmux)\n' "$_name"; exit 0; }
+dep_skip cmd tmux 'it drives a real server'
 
 # THE DEFAULT SOCKET IS SAFE HERE because the harness pins TMUX_TMPDIR into
 # the scratch tree, so `global` (no -L) is a server of this test's own.

@@ -16,8 +16,7 @@ set -eu
 _name=mux-agent
 . "$(dirname "$0")/harness_lib"
 
-command -v python3 >/dev/null 2>&1 || {
-  printf 'skip %s (no python3 to parse with)\n' "$_name"; exit 0; }
+dep_skip cmd python3 'JSON is parsed with it'
 
 XDG_RUNTIME_DIR=$T/run
 MUX_DIR=$T/conf

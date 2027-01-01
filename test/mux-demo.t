@@ -16,8 +16,7 @@ set -eu
 _name=mux-demo
 . "$(dirname "$0")/harness_lib"
 
-command -v tmux >/dev/null 2>&1 || {
-  printf 'skip %s (no tmux)\n' "$_name"; exit 0; }
+dep_skip cmd tmux 'it drives a real server'
 
 # Its own runtime dir as well as its own socket, so an assertion about what the
 # demo wrote cannot be confused by anything already on this machine.

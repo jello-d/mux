@@ -21,8 +21,7 @@ CORPUS=$HERE/test/mutants.rec
 DRV=$HERE/test/mutate-driver
 [ -x "$DRV" ] || fail "test/mutate-driver (vendored) is missing or not
 executable"
-command -v python3 >/dev/null 2>&1 || {
-  printf 'skip %s (no python3 for the mutation driver)\n' "$_name"; exit 0; }
+dep_skip cmd python3 'the mutation driver'
 
 # EVERY PLANT, BY THE DRIVER ITSELF: --dry-run checks each record against the
 # tree exactly as a run would (present, unique, an indented OLD at a line

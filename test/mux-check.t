@@ -61,7 +61,7 @@ printf '#!/bin/sh\nexit 0\n' >"$T/bin/mux";  chmod +x "$T/bin/mux"
 # notification checks below turn backends on and off by their PRESENCE), so
 # the ordinary tools have to be put back explicitly.
 for _c in sed awk grep cut tr head tail wc cat ls id date find sort \
-    basename dirname mktemp rm mkdir cp mv readlink; do
+    basename dirname mktemp rm mkdir cp mv readlink ps; do
   _p=$(command -v "$_c" 2>/dev/null) && ln -sf "$_p" "$T/bin/$_c"
 done
 # Partition `probe`, NOT `global`: mux resolves MUX_DIR over MUX_SHARE, so
@@ -90,7 +90,7 @@ check >/dev/null
 [ "$RC" -eq 0 ] || fail "a healthy install exited $RC:
 $OUT"
 no_has "[FAIL]" "healthy install reported a FAIL"
-has "tmux present" "no tmux line"
+has "[OK]   4 runtime and test deps present" "no runtime deps line (share/deps)"
 has "package data" "no package-data line"
 has "config overlay" "no overlay line"
 has "scan root $T/src" "the configured scan root was not checked"
@@ -701,11 +701,15 @@ set, so it performed the migration it must only observe"
 rm -f "$T/cache/sessions.probe"
 
 
-# --- tmux itself: the one hard runtime dependency -------------------------
+# --- a runtime dep (share/deps), tmux the first of them --------------------
+# Named with its package, FROM THE LIST; the test deps are not a user's
+# doctor's to report.
 rm -f "$T/bin/tmux"
 check >/dev/null
 [ "$RC" -ne 0 ] || fail "a missing tmux exited 0"
-has "tmux not found" "no report of the missing dependency"
+has "[FAIL] missing runtime dep: cmd tmux (install tmux)" "no report of the
+missing dependency, named with its package"
+no_has "test dep" "mux check reported a TEST dep"
 
 # --- THE PROBE MUST NOT CREATE A SERVER, against a REAL tmux -------------
 # The one case a stub cannot answer, and the reason it went unnoticed for the
