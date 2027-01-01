@@ -2786,7 +2786,8 @@ them, so the sheet cannot drift from the keys it documents. The prefix shown is
 read from the running server rather than assumed, because telling someone to
 press C\-b when they have rebound it is worse than saying nothing.
 .TP
-.B mux setup " " \fIAGENT\fR " [" \-\-yes "] [" \-\-remove "] [" \-\-dry\-run ]
+.B mux setup " " \fIAGENT\fR " [" \-\-yes "] [" \-\-remove "] [" \-\-dry\-run \
+" | " \-\-check " | " \-\-print "] [" \-\-stdin ]
 Wire that agent's lifecycle hooks to mux, and install its skill. THE HARDEST
 PART OF MUX IS THE FIRST TEN MINUTES and it is this step: install mux, start a
 session, and the strip is full of
@@ -2836,8 +2837,12 @@ under
 .IR ~/.claude ),
 with the skill placed beside it;
 .B codex
-in a marked block of
+as its own
+.B [[hooks.\fIEvent\fB]]
+tables in
 .I config.toml
+(found by their exact text wherever they sit, since Codex rewrites the file
+when it records trust; a mux hook in any other shape is refused)
 under
 .B $CODEX_HOME
 (else
@@ -2865,6 +2870,26 @@ one verb uses
 It is a one-shot, human-speed command rather than a hot path; with no python3
 it says so (for claude it also prints the block and says where it goes). A
 codex result that would not parse as TOML is refused, not written.
+.IP
+FOR A CALLER THAT IS NOT THE ACCOUNT (a provisioner placing another user's
+files), three options write nothing.
+.B \-\-check
+answers by its exit status alone: 0 current, 1 a change is due, 4 cannot
+tell (a file that does not parse, a broken install), so a crash never reads
+as drift.
+.B \-\-print
+writes the resulting file to stdout and nothing else (notes go to stderr);
+on a refusal it prints nothing and exits 1.
+.B \-\-stdin
+reads the current file from standard input instead of the agent's path, with
+.BR \-\-dry\-run ,
+.B \-\-check
+or
+.BR \-\-print ,
+so the caller reads the file, pipes it through and places the answer
+itself. Empty input is no file. These do not place the skill. With
+.BR \-\-remove ,
+each answers for the removal.
 .TP
 .B mux agent\-hook \-\-env
 What an agent's pane must carry for mux to see it, as

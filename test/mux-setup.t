@@ -240,7 +240,7 @@ case $_o in
   *) fail "the refusal did not say the file does not parse: [$_o]" ;;
 esac
 
-# --- codex: a marked block in config.toml, and nothing else of the file --
+# --- codex: mux's own tables in config.toml, and nothing else of the file
 XDIR=$T/codex; mkdir -p "$XDIR"; XSET=$XDIR/config.toml
 xmux() { env -u MUX_SHARE CODEX_HOME="$XDIR" "$HERE/bin/mux" "$@"; }
 cat >"$XSET" <<'EOF'
@@ -274,7 +274,7 @@ case $_o in *"nothing to change"*) ;;
 esac
 [ "$(grep -c 'mux agent-hook Stop' "$XSET")" = 1 ] \
   || fail "codex: Stop is wired more than once"
-# Codex records its trust OUTSIDE the block; --remove leaves that alone.
+# Codex records its trust in this file; --remove leaves that alone.
 printf '\n[hooks.state."x:stop:0:0"]\ntrusted_hash = "h"\n' >>"$XSET"
 _o=$(xmux setup codex --remove --yes 2>&1) || fail "codex remove failed: $_o"
 grep -q 'mux agent-hook' "$XSET" && fail "codex: --remove left mux's hooks"
@@ -299,14 +299,58 @@ if python3 -c 'import tomllib' 2>/dev/null; then
 Stop = []' ] || fail "codex: the unparseable result was written (rc $_rc):
 $(cat "$XSET")"
 fi
-# Markers that are not one pair are not guessed at.
-sed -n 's/^BEGIN = "\(.*\)"$/\1/p' "$HERE/libexec/mux-setup-codex" >"$XSET"
-grep -q '^# >>> mux agent hooks' "$XSET" || fail "codex: no begin marker read"
-_rc=0; _o=$(xmux setup codex --yes 2>&1) || _rc=$?
-[ "$_rc" != 0 ] || fail "codex: a lone begin marker was accepted"
-case $_o in *"begin/end pair"*) ;;
-  *) fail "codex: a lone begin marker was not refused as such: [$_o]" ;;
+# WHAT CODEX WRITES WHEN A HUMAN TRUSTS THE HOOKS, as measured (0.179): it
+# adds its tables BEFORE a trailing comment, so the end marker an earlier
+# build wrote lands at the END of the file, past Codex's trust and settings.
+# Removing a span between the markers took both with it.
+_mk() { sed -n "s/^$1 = \"\\(.*\\)\"\$/\\1/p" "$HERE/libexec/mux-setup-codex"; }
+{ _mk BEGIN
+  for _e in $(hooks_of codex); do
+    printf '[[hooks.%s]]\n[[hooks.%s.hooks]]\ntype = "command"\n' "$_e" "$_e"
+    printf 'command = "mux agent-hook %s >/dev/null 2>&1 || true"\n\n' "$_e"
+  done
+  printf '[hooks.state]\n\n[hooks.state."p:stop:0:0"]\ntrusted_hash = "h"\n\n'
+  printf '[tui]\nscreen_reader_detection_done = true\n'
+  _mk END; } >"$XSET"
+grep -q '^# <<< mux agent hooks$' "$XSET" || fail "codex: no end marker read"
+_o=$(xmux setup codex --yes 2>&1) || fail "codex: the trusted file: $_o"
+case $_o in *"nothing to change"*) ;;
+  *) fail "codex: a trusted file was not current: [$_o]" ;;
 esac
+_o=$(xmux setup codex --remove --yes 2>&1) || fail "codex: remove: $_o"
+printf '[hooks.state]\n\n[hooks.state."p:stop:0:0"]\ntrusted_hash = "h"\n\n[tui]
+screen_reader_detection_done = true\n' >"$T/codex.kept"
+cmp -s "$XSET" "$T/codex.kept" || fail "codex: --remove of a trusted file did
+not leave exactly Codex's own tables: $(diff "$T/codex.kept" "$XSET")"
+# A table RIGHT UNDER THE LABEL owns no blank line: the one after it parts
+# the user's next table from mux's and stays.
+{ printf 'model = "m"\n\n'; _mk BEGIN
+  printf '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = "command"\n'
+  printf 'command = "mux agent-hook Stop >/dev/null 2>&1 || true"\n\n'
+  printf '[tui]\nx = 1\n'; } >"$XSET"
+xmux setup codex --remove --yes >/dev/null 2>&1 || fail "codex: label remove"
+printf 'model = "m"\n\n[tui]\nx = 1\n' >"$T/codex.kept"
+cmp -s "$XSET" "$T/codex.kept" || fail "codex: a table under the label took
+the user's blank line: $(diff "$T/codex.kept" "$XSET")"
+# A mux hook in a shape mux did not write is not guessed at.
+printf '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ncommand = "mux agent-hook Stop"
+type = "command"\n' >"$XSET"
+cp "$XSET" "$T/codex.odd"
+_rc=0; _o=$(xmux setup codex --remove --yes 2>&1) || _rc=$?
+[ "$_rc" = 1 ] || fail "codex: a reshaped mux hook exited $_rc"
+case $_o in *"shape mux did not write"*) ;;
+  *) fail "codex: a reshaped mux hook was not refused as such: [$_o]" ;;
+esac
+cmp -s "$XSET" "$T/codex.odd" || fail "codex: a refused file was modified"
+# A table for an event mux no longer wires goes; the rest stay IN PLACE
+# (Codex keys trust on a hook's position).
+{ _mk BEGIN
+  printf '[[hooks.Gone]]\n[[hooks.Gone.hooks]]\ntype = "command"\n'
+  printf 'command = "mux agent-hook Gone >/dev/null 2>&1 || true"\n'; } >"$XSET"
+_o=$(xmux setup codex --yes 2>&1) || fail "codex: stale table: $_o"
+grep -q 'hooks.Gone' "$XSET" && fail "codex: a stale table was kept"
+[ "$(grep -c '^# >>> mux agent hooks' "$XSET")" = 1 ] \
+  || fail "codex: the begin label was written twice"
 
 # An agent file wiring an event the table does not know is refused, not
 # written: that hook would exit 2 on every call.
@@ -353,6 +397,79 @@ case $_o in *"nothing to change"*) ;;
 esac
 _o=$(amux setup agy --remove --yes 2>&1) || fail "agy remove failed: $_o"
 [ "$(ja "sorted(d)")" = "['theirs']" ] || fail "agy: --remove left [$(ja d)]"
+
+# --- --check, --print, --stdin: for a caller that is not the account ------
+# A provisioner keys on the STATUS: 0 current, 1 a change is due, 4 cannot
+# tell. And it may not run anything as the account that owns the file, so it
+# pipes the file in and places what comes out: nothing read or written here.
+rm -f "$XSET"
+_rc=0; xmux setup codex --check >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 1 ] || fail "check: an unwired codex exited $_rc, not 1"
+[ -e "$XSET" ] && fail "check: --check wrote $XSET"
+xmux setup codex --print >"$T/printed" 2>"$T/printed.err" \
+  || fail "print: failed: $(cat "$T/printed.err")"
+[ -e "$XSET" ] && fail "print: --print wrote $XSET"
+grep -q '^command = "mux agent-hook Stop ' "$T/printed" \
+  || fail "print: stdout is not the wired file: [$(cat "$T/printed")]"
+_rc=0; xmux setup codex --check --stdin <"$T/printed" >/dev/null 2>&1 \
+  || _rc=$?
+[ "$_rc" = 0 ] || fail "check: the printed file was not current ($_rc)"
+xmux setup codex --print --stdin <"$T/printed" >"$T/reprinted" \
+  || fail "print: a current file failed"
+cmp -s "$T/printed" "$T/reprinted" || fail "print: a current file came back
+as [$(cat "$T/reprinted")]"
+# A NOTE IS NOT THE FILE: stdout is placed as-is, so notes go to stderr.
+printf 'x = "mux agent-emit"\n' | xmux setup codex --print --stdin \
+  2>"$T/noted.err" >"$T/noted" || fail "print: the noted file failed"
+grep -q 'note:' "$T/noted" && fail "print: a note reached stdout"
+grep -q 'note:' "$T/noted.err" || fail "print: the note was not said at all"
+# Empty input is no file (a caller's `cat` of an absent one).
+: | mux setup claude --print --stdin >"$T/fromnothing" \
+  || fail "print: empty input was refused"
+grep -q 'mux agent-hook' "$T/fromnothing" || fail "print: empty input gave
+[$(cat "$T/fromnothing")]"
+_rc=0; xmux setup codex --remove --check --stdin <"$T/printed" \
+  >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 1 ] || fail "check: a removal due exited $_rc, not 1"
+xmux setup codex --remove --print --stdin <"$T/printed" >"$T/unprinted" \
+  || fail "print: --remove --print failed"
+grep -q 'agent-hook' "$T/unprinted" && fail "print: the removal kept mux's"
+# CANNOT TELL is 4, never the 1 of a change due: a file that does not parse,
+# and a broken install.
+_rc=0; printf 'model = \n' | xmux setup codex --check --stdin \
+  >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 4 ] || fail "check: an unparseable file exited $_rc, not 4"
+_rc=0; xmux setup nosuchagent --check >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 4 ] || fail "check: an unknown agent exited $_rc, not 4"
+# --print of a refusal prints NOTHING to stdout, so no caller places it.
+_rc=0; printf 'model = \n' | xmux setup codex --print --stdin \
+  2>/dev/null >"$T/printed" || _rc=$?
+[ "$_rc" = 1 ] && [ ! -s "$T/printed" ] || fail "print: a refusal exited \
+$_rc and printed [$(cat "$T/printed")]"
+# The JSON agents through the same door.
+printf '{"theirs": {"Stop": []}}' | amux setup agy --print --stdin \
+  >"$T/agy.printed" || fail "print: agy failed"
+ja2() { python3 -c "import json,sys; d=json.load(open(sys.argv[1]))
+sys.stdout.write(str($1))" "$T/agy.printed"; }
+[ "$(ja2 'sorted(d)')" = "['mux', 'theirs']" ] \
+  || fail "print: agy printed [$(cat "$T/agy.printed")]"
+_rc=0; printf '{}' | mux setup claude --check --stdin >/dev/null 2>&1 \
+  || _rc=$?
+[ "$_rc" = 1 ] || fail "check: an unwired claude exited $_rc, not 1"
+# --dry-run --remove PREVIEWS THE REMOVAL (it used to preview an apply).
+cp "$T/codex.orig" "$XSET"; xmux setup codex --yes >/dev/null 2>&1
+_o=$(xmux setup codex --remove --dry-run 2>&1) || fail "dry remove: $_o"
+case $_o in *"would remove"*) ;;
+  *) fail "dry-run --remove did not preview a removal: [$_o]" ;;
+esac
+# One way to answer; --stdin names no file to write.
+for _bad in '--check --print' '--dry-run --check' '--stdin' '--stdin --yes'
+do
+  _rc=0
+  # shellcheck disable=SC2086 # the flags are split on purpose
+  xmux setup codex $_bad </dev/null >/dev/null 2>&1 || _rc=$?
+  [ "$_rc" = 2 ] || fail "[$_bad] should be a usage error, got $_rc"
+done
 
 # --- an agent mux cannot wire says so --------------------------------------
 _rc=0; _o=$(amux setup gemini --yes 2>&1) || _rc=$?

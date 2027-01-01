@@ -4,16 +4,20 @@
 Called by `mux setup codex`, never directly; the protocol (plan/write,
 backup, atomic replace) is lib/mux_setup_lib.py.
 
-A MARKED BLOCK, NOT A TOML REWRITE. Python reads TOML (tomllib, 3.11) but
+MUX'S OWN TABLES, NOT A TOML REWRITE. Python reads TOML (tomllib, 3.11) but
 writes none, and re-serialising a user's config would drop every comment in
-it. So mux owns the lines between two marker comments and nothing else:
-`[[hooks.<Event>]]` tables, which TOML lets sit anywhere and lets other
-tables of the same array join. The result is parsed before it is written
-when tomllib exists, so a block that would break the file (the user already
-spells `hooks.Stop` some other way) is refused, not written.
+it. So mux owns exactly the four lines of each `[[hooks.<Event>]]` table it
+writes (TOML lets them sit anywhere, beside other tables of the same array)
+and finds them by that exact text, wherever they are.
 
-Codex keeps the trust it records for a hook (`[hooks.state...]`) in this
-file too; that is Codex's, outside the block, and never touched here.
+NOT BY A SPAN BETWEEN MARKERS. Codex rewrites this file when a human trusts
+the hooks (`[hooks.state."<path>:<event>:<i>:<j>"] trusted_hash = ...`), and
+it puts its new tables BEFORE a trailing comment: an end marker ends up at
+the end of the file, and a span would take Codex's trust and settings with
+it. The begin comment is only a label. A `mux agent-hook` line in any other
+shape is refused, not guessed at. The result is parsed before it is written
+when tomllib exists, so tables that would break the file (the user already
+spells `hooks.Stop` some other way) are refused, not written.
 """
 import os
 import sys
@@ -26,6 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 import mux_setup_lib  # noqa: E402
 
 BEGIN = "# >>> mux agent hooks (`mux setup codex`; --remove takes them out)"
+# Written by 0.91-era builds; stripped, never written.
 END = "# <<< mux agent hooks"
 
 
@@ -35,41 +40,59 @@ def command_for(event):
     return "mux agent-hook %s >/dev/null 2>&1 || true" % event
 
 
-def block(events):
-    out = [BEGIN]
-    for event in events:
-        out += ["[[hooks.%s]]" % event, "[[hooks.%s.hooks]]" % event,
-                'type = "command"',
-                'command = "%s"' % command_for(event), ""]
-    out[-1] = END
-    return "\n".join(out) + "\n"
+def unit(event):
+    """The four lines mux writes for EVENT, and the only ones it owns."""
+    return ["[[hooks.%s]]\n" % event, "[[hooks.%s.hooks]]\n" % event,
+            'type = "command"\n', 'command = "%s"\n' % command_for(event)]
 
 
-def split(text):
-    """-> (text without mux's block, the block or None)."""
-    lines = text.splitlines(keepends=True)
-    starts = [i for i, ln in enumerate(lines) if ln.rstrip("\n") == BEGIN]
-    ends = [i for i, ln in enumerate(lines) if ln.rstrip("\n") == END]
-    if not starts and not ends:
-        return text, None
-    if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
-        raise mux_setup_lib.Refusal(
-            "mux's markers in this file are not one begin/end pair; "
-            "refusing to guess which lines are mux's")
-    s, e = starts[0], ends[0]
-    mine = "".join(lines[s:e + 1])
-    # The blank line mux put before its block goes with it.
-    if s > 0 and lines[s - 1] == "\n":
-        s -= 1
-    return "".join(lines[:s] + lines[e + 1:]), mine
+def find(lines):
+    """-> [(first line, event)] for every table of mux's in LINES."""
+    found = []
+    for i, ln in enumerate(lines):
+        if ln.startswith("[[hooks.") and ln.endswith("]]\n") \
+                and "." not in ln[8:-3]:
+            event = ln[8:-3]
+            if lines[i:i + 4] == unit(event):
+                found.append((i, event))
+    return found
+
+
+def strip(lines, drop, markers):
+    """-> LINES without the tables starting at DROP and, when MARKERS,
+    without mux's marker comments. Each goes with the blank line mux wrote
+    BEFORE it; the line after belongs to whatever follows. A table right
+    under the label has none of its own (the label's goes with the label)."""
+    gone = set()
+    for i in drop:
+        gone.update(range(i, i + 4))
+        before = lines[i - 1] if i > 0 else ""
+        if before == "\n":
+            gone.add(i - 1)
+        elif before.rstrip("\n") not in (BEGIN, END) \
+                and i + 4 < len(lines) and lines[i + 4] == "\n":
+            gone.add(i + 4)
+    if markers:
+        for i, ln in enumerate(lines):
+            if ln.rstrip("\n") in (BEGIN, END):
+                gone.add(i)
+                if ln.rstrip("\n") == BEGIN and i > 0 and lines[i - 1] == "\n":
+                    gone.add(i - 1)
+    kept = [ln for i, ln in enumerate(lines) if i not in gone]
+    # Mux's at the TOP of the file leave the blank that parted them from
+    # the rest as a first line the file never had.
+    if lines and lines[0] != "\n":
+        while kept and kept[0] == "\n":
+            kept.pop(0)
+    return kept
 
 
 def parses(text, what):
     try:
         import tomllib
     except ImportError:
-        print("mux: setup: note: no tomllib (Python < 3.11), so %s is not "
-              "checked as TOML" % what)
+        mux_setup_lib.note("no tomllib (Python < 3.11), so %s is not "
+                           "checked as TOML" % what)
         return
     try:
         tomllib.loads(text)
@@ -78,38 +101,68 @@ def parses(text, what):
                                     "refusing to touch it" % (what, exc))
 
 
-def load(path):
-    if path is None:
+def load(text, name):
+    if text is None:
         return ""
-    with open(path) as fh:
-        text = fh.read()
-    parses(text, path)
+    parses(text, name)
     return text
 
 
 def plan(text, events, remove):
     """-> (new text, list of human-readable changes). Pure but for the
     TOML check of the result."""
-    rest, mine = split(text)
+    if text and not text.endswith("\n"):
+        text += "\n"
+    lines = text.splitlines(keepends=True)
+    found = find(lines)
+    owned = set()
+    for i, _ in found:
+        owned.update(range(i, i + 4))
+    for i, ln in enumerate(lines):
+        if "mux agent-hook" in ln and i not in owned:
+            raise mux_setup_lib.Refusal(
+                "line %d calls mux agent-hook in a shape mux did not write; "
+                "refusing to guess which lines are mux's" % (i + 1))
+    marked = any(ln.rstrip("\n") in (BEGIN, END) for ln in lines)
     if remove:
-        return (rest, ["remove the hooks block"]) if mine else (text, [])
-    want = block(events)
-    if mine == want:
+        if not found and not marked:
+            return text, []
+        return "".join(strip(lines, [i for i, _ in found], True)), \
+            ["remove the hooks for %s" % " ".join(e for _, e in found)
+             if found else "remove mux's markers"]
+    seen, drop = set(), []
+    for i, event in found:
+        if event not in events or event in seen:
+            drop.append(i)
+        seen.add(event)
+    missing = [e for e in events if e not in seen]
+    if not drop and not missing:
         return text, []
-    if "mux agent-" in rest:
+    if any("mux agent-" in ln for i, ln in enumerate(lines)
+           if i not in owned):
         # Somebody else's wiring of mux (an integrator's, or the pre-0.52
         # `mux agent-emit`): not mux's to delete, but both would fire.
-        print("mux: setup: note: this file already calls mux outside "
-              "mux's block; those hooks will fire as well")
-    new = rest
-    if new and not new.endswith("\n"):
-        new += "\n"
-    if new:
-        new += "\n"
-    new += want
+        mux_setup_lib.note("this file already calls mux outside mux's "
+                           "tables; those hooks will fire as well")
+    # KEPT IN PLACE: Codex keys its trust on a hook's position, so a table
+    # that stays right is not moved. What is missing is added at the end.
+    kept = strip(lines, drop, False)
+    new = "".join(kept)
+    if missing:
+        add = [] if any(ln.rstrip("\n") == BEGIN for ln in kept) \
+            else [BEGIN + "\n"]
+        for n, event in enumerate(missing):
+            add += (["\n"] if n else []) + unit(event)
+        if new:
+            new += "\n"
+        new += "".join(add)
     parses(new, "the file with mux's hooks added")
-    return new, ["%s hooks for %s" % ("update" if mine else "add",
-                                       " ".join(events))]
+    changes = []
+    if missing:
+        changes.append("add hooks for %s" % " ".join(missing))
+    if drop:
+        changes.append("remove %d stale hook table(s)" % len(drop))
+    return new, changes
 
 
 def main():

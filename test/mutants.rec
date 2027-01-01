@@ -11414,27 +11414,7 @@ _seq=$(mux_dlv_oldest "$_qd")
 %expect wait-ask
 %end
 
-%mutation codex-remove-keeps-the-block
-%file libexec/mux-setup-codex
-%run sh test/mux-setup.t
-%old
-        return (rest, ["remove the hooks block"]) if mine else (text, [])
-%new
-        return (text, ["remove the hooks block"]) if mine else (text, [])
-%expect left mux's hooks
-%end
 
-%mutation codex-rewrite-appends-again
-%file libexec/mux-setup-codex
-%run sh test/mux-setup.t
-%old
-    if mine == want:
-        return text, []
-%new
-    if False:
-        return text, []
-%expect was not a no-op
-%end
 
 %mutation codex-unchecked-result
 %file libexec/mux-setup-codex
@@ -11445,16 +11425,213 @@ _seq=$(mux_dlv_oldest "$_qd")
     pass
 %expect codex: the unparseable result was written
 %end
-
-%mutation codex-lone-marker-guessed
+%mutation codex-remove-keeps-the-tables
 %file libexec/mux-setup-codex
 %run sh test/mux-setup.t
 %old
-    if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
+        return "".join(strip(lines, [i for i, _ in found], True)), \
 %new
-    if False:
-%expect not refused as such
+        return "".join(strip(lines, [], True)), \
+%expect left mux's hooks
 %end
+%mutation codex-rewrite-appends-again
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+        seen.add(event)
+%new
+        pass
+%expect was not a no-op
+%end
+%mutation codex-reshaped-hook-guessed
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+        if "mux agent-hook" in ln and i not in owned:
+%new
+        if False:
+%expect a reshaped mux hook exited
+%end
+%mutation codex-takes-the-blank-after
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+        if before == "\n":
+            gone.add(i - 1)
+%new
+        if i + 4 < len(lines) and lines[i + 4] == "\n":
+            gone.add(i + 4)
+%expect did not give
+%end
+%mutation codex-label-table-takes-the-blank
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+        elif before.rstrip("\n") not in (BEGIN, END) \
+%new
+        elif True \
+%expect took
+%end
+%mutation codex-leaves-a-leading-blank
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+        while kept and kept[0] == "\n":
+%new
+        while False:
+%expect not leave exactly Codex
+%end
+%mutation codex-keeps-the-end-marker
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+            if ln.rstrip("\n") in (BEGIN, END):
+                gone.add(i)
+%new
+            if ln.rstrip("\n") in (BEGIN,):
+                gone.add(i)
+%expect not leave exactly Codex
+%end
+%mutation codex-keeps-a-stale-table
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+        if event not in events or event in seen:
+%new
+        if event in seen:
+%expect a stale table was kept
+%end
+%mutation codex-labels-twice
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+        add = [] if any(ln.rstrip("\n") == BEGIN for ln in kept) \
+%new
+        add = [] if False \
+%expect begin label was written twice
+%end
+%mutation setup-check-pending-is-current
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+    10) exit "$MUX_EC_FAIL" ;;
+%new
+    10) exit "$MUX_EC_OK" ;;
+%expect an unwired codex exited
+%end
+%mutation setup-check-crash-is-drift
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+    *)  exit "$MUX_EC_NOTREADY" ;;
+%new
+    *)  exit "$MUX_EC_FAIL" ;;
+%expect an unparseable file exited
+%end
+%mutation setup-check-die-is-drift
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+[ "$_check" -eq 0 ] || _diec=$MUX_EC_NOTREADY
+%new
+true
+%expect an unknown agent exited
+%end
+%mutation setup-lib-check-never-pending
+%file lib/mux_setup_lib.py
+%run sh test/mux-setup.t
+%old
+        return PENDING if action == "check" else 0
+%new
+        return 0
+%expect an unwired codex exited
+%end
+%mutation setup-print-writes
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+  MUX_SETUP_EVENTS="$_events" "$_impl" print "$_file" "$_mode" || _rc=$?
+%new
+  MUX_SETUP_EVENTS="$_events" "$_impl" write "$_settings" "$_mode" || _rc=$?
+%expect print: --print wrote
+%end
+%mutation setup-print-refusal-is-ok
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+  [ "$_rc" -eq 0 ] || exit "$MUX_EC_FAIL"
+  exit "$MUX_EC_OK"
+%new
+  exit "$MUX_EC_OK"
+%expect a refusal exited
+%end
+%mutation setup-print-current-is-empty
+%file lib/mux_setup_lib.py
+%run sh test/mux-setup.t
+%old
+        sys.stdout.write(out if changes else (text or ""))
+%new
+        sys.stdout.write(out if changes else "")
+%expect print: a current file
+%end
+%mutation setup-stdin-ignored
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+[ "$_stdin" -eq 0 ] || _file=-
+%new
+true
+%expect the printed file was not current
+%end
+%mutation setup-stdin-alone-allowed
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+[ "$_stdin" -eq 0 ] || [ $((_dry + _check + _print)) -eq 1 ] || {
+%new
+true || {
+%expect should be a usage error
+%end
+%mutation setup-answers-two-ways
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+[ $((_dry + _check + _print)) -le 1 ] || {
+%new
+true || {
+%expect should be a usage error
+%end
+%mutation setup-empty-stdin-is-a-file
+%file lib/mux_setup_lib.py
+%run sh test/mux-setup.t
+%old
+    return (text if text.strip() else None), name
+%new
+    return text, name
+%expect print: empty input
+%end
+%mutation setup-notes-on-stdout
+%file lib/mux_setup_lib.py
+%run sh test/mux-setup.t
+%old
+    sys.stderr.write("mux: setup: note: %s\n" % msg)
+%new
+    sys.stdout.write("mux: setup: note: %s\n" % msg)
+%expect a note reached stdout
+%end
+%mutation setup-dry-remove-previews-apply
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+_file=$_settings
+[ "$_stdin" -eq 0 ] || _file=-
+%new
+_file=$_settings
+[ "$_dry" -eq 0 ] || _mode=apply
+[ "$_stdin" -eq 0 ] || _file=-
+%expect did not preview a removal
+%end
+
 
 %mutation codex-no-trust-note
 %file libexec/mux-setup

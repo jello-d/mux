@@ -1,7 +1,8 @@
 #!/bin/sh
 # mux-setup: wire an agent up to mux, idempotently and reversibly.
 #
-#   mux setup <AGENT> [--yes] [--remove] [--dry-run]
+#   mux setup <AGENT> [--yes] [--remove] [--dry-run | --check | --print]
+#                     [--stdin]
 #
 # THE HARDEST PART OF MUX IS THE FIRST TEN MINUTES, and it is this. A new user
 # installs mux, starts a session, and sees a status strip full of "no agent"
@@ -49,14 +50,23 @@ _lib=$_libexec/../lib
 . "$_lib/mux-exit_lib"
 [ -d "${MUX_SHARE:-}" ] || MUX_SHARE=$_lib/../share
 
-_die() { echo "mux: setup: $*" >&2; exit "$MUX_EC_FAIL"; }
+# Under --check a failure is "cannot tell", never the 1 that means a change
+# is due: a caller keys on the status, so a broken install must not read as
+# drift. _diec is set once the options are read.
+_diec=$MUX_EC_FAIL
+_die() { echo "mux: setup: $*" >&2; exit "$_diec"; }
 
 _usage() {
-  echo "usage: mux setup <AGENT> [--yes] [--remove] [--dry-run]"
+  echo "usage: mux setup <AGENT> [--yes] [--remove]" \
+    "[--dry-run | --check | --print] [--stdin]"
   echo "  wire an agent's lifecycle hooks to mux, and install its skill"
   echo "  --yes       apply without asking (for a provisioner)"
   echo "  --remove    take mux's wiring back out"
   echo "  --dry-run   show what would change and stop"
+  echo "  --check     answer by status: current, a change is due, cannot tell"
+  echo "  --print     write the resulting file to stdout, touch nothing"
+  echo "  --stdin     read the current file from stdin (--dry-run, --check" \
+    "or --print)"
 }
 
 # The agents mux ships a descriptor for. DERIVED, so a new .agent file is
@@ -68,13 +78,16 @@ _known() {
   done
 }
 
-_agent= _yes=0 _remove=0 _dry=0
+_agent= _yes=0 _remove=0 _dry=0 _check=0 _print=0 _stdin=0
 while [ $# -gt 0 ]; do
   case $1 in
     -h|--help) _usage; exit "$MUX_EC_OK" ;;
     --yes|-y)  _yes=1; shift ;;
     --remove)  _remove=1; shift ;;
     --dry-run) _dry=1; shift ;;
+    --check)   _check=1; shift ;;
+    --print)   _print=1; shift ;;
+    --stdin)   _stdin=1; shift ;;
     -*) echo "mux: setup: unknown option: $1" >&2; _usage >&2
        exit "$MUX_EC_USAGE" ;;
     *)
@@ -85,6 +98,15 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$_agent" ] || { _usage >&2; exit "$MUX_EC_USAGE"; }
+# ONE WAY TO ANSWER. --stdin names no file to write, so it needs one of the
+# three that write nothing.
+[ $((_dry + _check + _print)) -le 1 ] || {
+  echo "mux: setup: --dry-run, --check and --print are exclusive" >&2
+  exit "$MUX_EC_USAGE"; }
+[ "$_stdin" -eq 0 ] || [ $((_dry + _check + _print)) -eq 1 ] || {
+  echo "mux: setup: --stdin needs --dry-run, --check or --print" >&2
+  exit "$MUX_EC_USAGE"; }
+[ "$_check" -eq 0 ] || _diec=$MUX_EC_NOTREADY
 # VALIDATED BEFORE IT IS A PATH, the same rule `mux skill` follows: the name
 # picks a file, so a traversal must be refused as a usage error and not read.
 # ENUMERATED RATHER THAN `[a-z]`, for the reason mux_ctx_valid records: a range
@@ -97,7 +119,7 @@ if ! _known | grep -qxF -- "$_agent"; then
   echo "mux: setup: mux ships no descriptor for $_agent" >&2
   _known | while IFS= read -r _h; do
     echo "mux: setup: have: $_h" >&2; done
-  exit "$MUX_EC_FAIL"
+  exit "$_diec"
 fi
 
 # THE EVENTS COME FROM MUX, not from a list typed here. Which events an agent
@@ -138,14 +160,14 @@ esac
 
 command -v python3 >/dev/null 2>&1 || {
   echo "mux: setup: python3 is needed to edit $_settings safely." >&2
-  [ "$_agent" = claude ] || exit "$MUX_EC_FAIL"
+  [ "$_agent" = claude ] || exit "$_diec"
   echo "mux: setup: add these to its \"hooks\" object by hand:" >&2
   for _e in $_events; do
     printf '  "%s": [{"hooks":[{"type":"command",' "$_e" >&2
     printf '"command":"mux agent-hook %s ' "$_e" >&2
     printf '>/dev/null 2>&1 || true"}]}]\n' >&2
   done
-  exit "$MUX_EC_FAIL"
+  exit "$_diec"
 }
 
 # RUN DIRECTLY, not as `python3 "$_impl"`. Dropping the suffix is only half the
@@ -158,12 +180,36 @@ _impl=$_libexec/mux-setup-$_agent
 
 _mode=apply
 [ "$_remove" -eq 0 ] || _mode=remove
-[ "$_dry" -eq 0 ] || _mode=diff
+_file=$_settings
+[ "$_stdin" -eq 0 ] || _file=-
+
+# --print: the file as it would be, on stdout and nothing else (notes go to
+# stderr), for an account mux does not run as: the caller reads the file,
+# pipes it through --stdin and places the answer itself.
+if [ "$_print" -eq 1 ]; then
+  _rc=0
+  MUX_SETUP_EVENTS="$_events" "$_impl" print "$_file" "$_mode" || _rc=$?
+  [ "$_rc" -eq 0 ] || exit "$MUX_EC_FAIL"
+  exit "$MUX_EC_OK"
+fi
+# --check: the writer's PENDING (10) is the only "a change is due"; any other
+# non-zero, a crash included, is "cannot tell".
+if [ "$_check" -eq 1 ]; then
+  _rc=0
+  _plan=$(MUX_SETUP_EVENTS="$_events" "$_impl" check "$_file" \
+    "$_mode" 2>&1) || _rc=$?
+  printf '%s\n' "$_plan"
+  case $_rc in
+    0)  exit "$MUX_EC_OK" ;;
+    10) exit "$MUX_EC_FAIL" ;;
+    *)  exit "$MUX_EC_NOTREADY" ;;
+  esac
+fi
 
 # THE DIFF IS SHOWN FIRST, ALWAYS, and it is the same code path that applies:
 # a preview computed by different logic than the write is a preview that can
 # lie. `plan` prints what would change and exits 0 having touched nothing.
-_plan=$(MUX_SETUP_EVENTS="$_events" "$_impl" plan "$_settings" \
+_plan=$(MUX_SETUP_EVENTS="$_events" "$_impl" plan "$_file" \
     "$_mode" 2>&1) || _die "$_plan"
 printf '%s\n' "$_plan"
 case $_plan in
