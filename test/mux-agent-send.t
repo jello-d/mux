@@ -171,6 +171,11 @@ eq human-marker-reason "$(jq 'd["reason"]')" human
 # ways, which is what lets one pane of a human session take work.
 MODE=none CLASS=agent run send bravo 'for the agent'; unset MODE CLASS
 eq agent-in-human-rc "$RC" 0
+# `agent` IS NO SESSION MODE: an unmarked pane under it is human, and never
+# takes the mode for its own marker.
+MODE=agent run send bravo 'not for you'; unset MODE
+eq agent-mode-rc "$RC" 1
+eq agent-mode-reason "$(jq 'd["reason"]')" human
 
 # --- --from: mux signs the text with the SENDER's address -----------------
 : >"$CAPLOG"; : >"$CAPLOG.buf"

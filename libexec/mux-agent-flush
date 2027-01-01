@@ -58,14 +58,17 @@ read -r _st _w _p _e _n _sess 2>/dev/null <"$_rec" || true
 # `humming` is idle with background work: the turn is over either way.
 [ "$_st" = idle ] || exit "$MUX_EC_OK"
 
+# Each class field carries a letter, as send's gate does: `read` folds an
+# empty tab-separated field into the next.
 _tab=$(printf '\t')
 _cm=$(tmux -u -L "$_ns" display-message -p -t "$_pane" \
-  "#{pid}.#{start_time}$_tab#{@mux-control}$_tab#{@mux-mode}" \
+  "#{pid}.#{start_time}${_tab}c#{@mux-control}${_tab}m#{@mux-mode}" \
   2>/dev/null || true)
 _srv= _cc= _cmd=
 IFS="$_tab" read -r _srv _cc _cmd <<EOF
 $_cm
 EOF
+_cc=${_cc#c} _cmd=${_cmd#m}
 # ONLY A MESSAGE STAMPED WITH THIS SERVER: one queued before a restart names
 # a pane number this server may have given to something else, and waits for
 # mux_dlv_rebind (the render's) to move it to its target.

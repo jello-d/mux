@@ -69,7 +69,7 @@ case $_j in
 # The server (`#{pid}.#{start_time}`) is $SRV: a test changes it to stand
 # for a restart. The pane map is $TX/panes.
 *list-panes*) cat "$TX/panes" 2>/dev/null || true ;;
-*'#{@mux-control}'*) printf '%s\t\t%s\n' "${SRV:-9.9}" "${MODE:-hybrid}" ;;
+*'#{@mux-control}'*) printf '%s\tc\tm%s\n' "${SRV:-9.9}" "${MODE:-hybrid}" ;;
 *'#{pane_index}'*) printf '%s\tsess\t0\tmain\n' "${SRV:-9.9}" ;;
 *'#{pid}.#{start_time}'*) printf '%s\n' "${SRV:-9.9}" ;;
 *'#{window_index} #{session_name}'*) printf '0 sess\n' ;;
@@ -370,6 +370,10 @@ _id=$(enq %4 - 'not now')
 : >"$TX/submitted"; setbox ''
 MODE=human "$HERE/libexec/mux-agent-flush" global %4
 eq human-held "$(cat "$TX/submitted")" ''
+# A MODE THAT IS NO MODE is human too, and an unmarked pane does not take
+# it for its own marker (`agent` is a pane class, never a session mode).
+MODE=agent "$HERE/libexec/mux-agent-flush" global %4
+eq agent-mode-held "$(cat "$TX/submitted")" ''
 [ -n "$(mux_dlv_oldest "$QD")" ] || fail "a human session dropped the message"
 # ... and a pane mid-turn again holds it too.
 agent_rec "$REC" working %4 100 sess

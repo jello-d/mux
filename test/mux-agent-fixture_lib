@@ -111,7 +111,7 @@ case "$*" in
     '$4 == pane && $5 == k { print "1.1\t" $1 "\t0\t" $3; n++ }
      END { if (!n) print "1.1\t\t\t" }' "${PANESFILE:-/dev/null}" ;;
 *'#{pid}.#{start_time}'*'@mux-control'*)
-  printf '1.1\t%s\t%s\n' "${CLASS:-}" "$_mode" ;;
+  printf '1.1\tc%s\tm%s\n' "${CLASS:-}" "$_mode" ;;
 *display-message*'#{pid}.#{start_time}'*) printf '1.1\n' ;;
 *display-message*'#{session_name}'?'#{window_id}')
   printf '%s\n' "${FROMID:-}" ;;
@@ -236,7 +236,7 @@ case "$*" in
 # send asks control and mode in ONE query, tab separated; class and self
 # ask the mode alone. Both before the bare control arm, which matches the
 # first.
-*@mux-control*@mux-mode*) printf '%s\t%s\n' "${CLASS:-}" "$_mode" ;;
+*@mux-control*@mux-mode*) printf 'c%s\tm%s\n' "${CLASS:-}" "$_mode" ;;
 *@mux-mode*)     printf '%s\n' "$_mode" ;;
 *@mux-control*)  printf '%s\n' "${CLASS:-}" ;;
 # THE PASTED TEXT is load-buffer's stdin, kept so --from can be asserted.

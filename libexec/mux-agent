@@ -828,14 +828,18 @@ if [ "$_verb" = send ] || [ "$_verb" = interrupt ]; then
     2>/dev/null || true)
   # THE EFFECTIVE CLASS: the pane's own marker, else its SESSION's mode,
   # else human (mux_class_effective). One query, tab separated, since the
-  # session option is visible through the pane's format.
+  # session option is visible through the pane's format. EACH FIELD CARRIES
+  # A LETTER: a tab is IFS whitespace, so `read` folds an empty field into
+  # the next, and an unmarked pane read its session's mode as its MARKER (a
+  # hand-set `@mux-mode agent`, no mode, made every pane an agent).
   _stab=$(printf '\t')
   _scm=$(_tx display-message -p -t "$_spane" \
-    "#{@mux-control}$_stab#{@mux-mode}" 2>/dev/null || true)
+    "c#{@mux-control}${_stab}m#{@mux-mode}" 2>/dev/null || true)
   _scc= _scmd=
   IFS="$_stab" read -r _scc _scmd <<EOF
 $_scm
 EOF
+  _scc=${_scc#c} _scmd=${_scmd#m}
   _sclass=$(mux_class_effective "$_scc" "$_scmd")
 
   # A SEND MAY NOT LEAVE THE CALLER'S OWN PARTITION, refused structurally
