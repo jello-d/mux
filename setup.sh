@@ -11,6 +11,9 @@
 #   ./setup.sh test        run the in-repo test suite (test/run)
 #   ./setup.sh version     the packaged version
 #   ./setup.sh deps        the system deps (share/deps), one per line
+#   ./setup.sh deps install [runtime|test|optional...]
+#                          install the missing ones (sudo apt-get; runtime
+#                          by default). `install` asks for them first.
 #   ./setup.sh all         install + the optional desktop notifier
 #   ./setup.sh <install|uninstall|check|paths> --system
 #                          the MACHINE-WIDE mode, as root (below)
@@ -453,6 +456,10 @@ _adopt_runtime_state() {
 }
 
 do_install() {
+  # ITS SYSTEM DEPS FIRST, before anything is placed: a missing one is
+  # installed on a terminal (sudo and apt ask), named off one (and the
+  # install fails), only warned under an integrator (DEPS_INTEGRATOR).
+  deps_ensure "$_root/share/deps" "$0" || return 1
   mkdir -p "$_bin" "$_shr"
   _payload_stage || return 1
   _ln "$_payt/bin/$PKG" "$_bin/$PKG"
@@ -927,7 +934,7 @@ do_paths() {
 }
 
 _U="usage: setup.sh [install|uninstall|check|paths [--system]|test|version|\
-deps|all|desktop-notifier]"
+deps [install [runtime|test|optional...]]|all|desktop-notifier]"
 # --- ARGUMENTS PAST THE VERB ARE REFUSED, NEVER IGNORED --------------------
 # FOUND BY MAKING THE MISTAKE, on a live box: `sh setup.sh install
 # PREFIX=/var/tmp/scratch` installed to the REAL prefix and printed its usual
@@ -971,13 +978,20 @@ _badarg() {   # <verb> <offending argument>
 # for, which is the very accident this guard exists for.
 case "${1:-help}" in
   desktop-notifier) ;;
-  # deps TAKES NO OPTION, and refuses one with 1, not the usage 2: an
-  # integrator reads exit 2 from `deps` as "not adopted" (one list, both
-  # modes, so `--system` is an option here too).
+  # deps TAKES NO OPTION but `install`, and refuses one with 1, not the
+  # usage 2: an integrator reads exit 2 from `deps` as "not adopted" (one
+  # list, both modes, so `--system` is an option here too).
   deps)
-    [ "$#" -le 1 ] || {
-      printf "setup.sh: deps takes no option ('%s'): one list\n" "$2" >&2
-      exit "$MUX_EC_FAIL"; } ;;
+    [ "$#" -le 1 ] || [ "$2" = install ] || {
+      printf "setup.sh: deps takes only 'install' ('%s'): one list\n" \
+        "$2" >&2
+      exit "$MUX_EC_FAIL"; }
+    [ "$#" -le 2 ] || for _ds in $(shift 2; echo "$@"); do
+      case $_ds in runtime|test|optional) ;; *)
+        echo "setup.sh: deps install: no scope '$_ds'" >&2
+        exit "$MUX_EC_FAIL" ;;
+      esac
+    done ;;
   install|uninstall|check|paths)
     if [ "${2:-}" = --system ]; then
       [ "$#" -le 2 ] || _badarg "$1" "$3"
@@ -992,9 +1006,14 @@ case "${1:-help}" in
     uninstall) do_uninstall ;;
     check)     do_check
                echo "== $PKG (system deps, share/deps) =="
-               deps_report "$_root/share/deps" '  ' || RC=1
+               deps_report "$_root/share/deps" '  ' "$0" || RC=1
                exit "$RC" ;;
-    deps)      deps_lines < "$_root/share/deps" ;;
+    deps)      if [ "$#" -gt 1 ]; then
+                 shift 2
+                 deps_install "$_root/share/deps" "$@" || exit "$MUX_EC_FAIL"
+               else
+                 deps_lines < "$_root/share/deps"
+               fi ;;
     paths)     do_paths ;;
     test)      exec sh "$_root/test/run" ;;
     version)   _v=$(git -C "$_root" describe --tags --always 2>/dev/null \

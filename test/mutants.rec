@@ -10853,9 +10853,9 @@ _busy_shown() { :; }
 %file setup.sh
 %run sh test/deps.t
 %old
-               deps_report "$_root/share/deps" '  ' || RC=1
+               deps_report "$_root/share/deps" '  ' "$0" || RC=1
 %new
-               deps_report "$_root/share/deps" '  ' || :
+               deps_report "$_root/share/deps" '  ' "$0" || :
 %expect a runtime miss did not fail
 %end
 
@@ -10863,7 +10863,7 @@ _busy_shown() { :; }
 %file setup.sh
 %run sh test/deps.t
 %old
-               deps_report "$_root/share/deps" '  ' || RC=1
+               deps_report "$_root/share/deps" '  ' "$0" || RC=1
 %new
                :
 %expect counted nothing
@@ -10873,11 +10873,11 @@ _busy_shown() { :; }
 %file setup.sh
 %run sh test/deps.t
 %old
-      printf "setup.sh: deps takes no option ('%s'): one list\n" "$2" >&2
-      exit "$MUX_EC_FAIL"; } ;;
+        "$2" >&2
+      exit "$MUX_EC_FAIL"; }
 %new
-      printf "setup.sh: deps takes no option ('%s'): one list\n" "$2" >&2
-      exit "$MUX_EC_USAGE"; } ;;
+        "$2" >&2
+      exit "$MUX_EC_USAGE"; }
 %expect deps took an option
 %end
 
@@ -10885,9 +10885,11 @@ _busy_shown() { :; }
 %file setup.sh
 %run sh test/deps.t
 %old
-    deps)      deps_lines < "$_root/share/deps" ;;
+                 deps_lines < "$_root/share/deps"
+               fi ;;
 %new
-    deps)      cat "$_root/share/deps" ;;
+                 cat "$_root/share/deps"
+               fi ;;
 %expect deps did not print the validated
 %end
 
@@ -11564,4 +11566,44 @@ pass
 %new
         if true \
 %expect nostash-stash-key
+%end
+
+%mutation deps-install-hook-skipped
+%file setup.sh
+%run sh test/deps.t
+%old
+  deps_ensure "$_root/share/deps" "$0" || return 1
+%new
+  :
+%expect install passed with a runtime dep missing
+%end
+
+%mutation deps-install-verb-lists-instead
+%file setup.sh
+%run sh test/deps.t
+%old
+                 deps_install "$_root/share/deps" "$@" || exit "$MUX_EC_FAIL"
+%new
+                 deps_lines < "$_root/share/deps"
+%expect did not install the missing dep
+%end
+
+%mutation deps-install-takes-any-scope
+%file setup.sh
+%run sh test/deps.t
+%old
+      case $_ds in runtime|test|optional) ;; *)
+%new
+      case $_ds in *) ;; -*)
+%expect took a bad scope
+%end
+
+%mutation deps-check-names-no-remedy
+%file setup.sh
+%run sh test/deps.t
+%old
+               deps_report "$_root/share/deps" '  ' "$0" || RC=1
+%new
+               deps_report "$_root/share/deps" '  ' || RC=1
+%expect names no remedy
 %end

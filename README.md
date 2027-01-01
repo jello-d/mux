@@ -160,6 +160,7 @@ git clone https://github.com/jello-d/mux ~/.mux
 ~/.mux/setup.sh install    # copies mux into ~/.local/share/mux, links bin+man
 ~/.mux/setup.sh paths      # every directory mux owns, one `KIND<TAB>PATH` line
 ~/.mux/setup.sh deps       # its system deps (share/deps), one per line
+~/.mux/setup.sh deps install  # install the missing ones (sudo apt-get)
 ```
 
 `setup.sh deps` prints `share/deps`, the only list of what mux needs from the

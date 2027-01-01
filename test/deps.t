@@ -9,6 +9,8 @@ _name=deps
 # shellcheck source=/dev/null
 . "$HERE/lib/deps_lib"
 S=$HERE/setup.sh
+# The apt and sudo stubs first (below), set before any subshell edits PATH.
+DPATH=$T/dstub:$PATH
 
 # --- deps: the validated list, no option, and the usage exit ---------------
 _o=$(sh "$S" deps) || fail "setup.sh deps failed"
@@ -63,7 +65,7 @@ $(cat "$T/c")"
 
 # --- dep_skip: the skip names the package FROM THE LIST ---------------------
 _rc=0
-# shellcheck disable=SC2123  # a PATH without ps IS the fixture
+# shellcheck disable=SC2123,SC2030  # a PATH without ps IS the fixture
 ( PATH=$T/nops; dep_skip cmd ps 'it reads processes' ) >"$T/s" 2>&1 || _rc=$?
 [ "$_rc" = 0 ] || fail "dep_skip on a missing dep did not skip: $(cat "$T/s")"
 grep -qF "skip $_name (it reads processes; needs cmd ps: install procps)" \
@@ -75,5 +77,67 @@ _rc=0
 ( dep_skip cmd sh 'present' ) >"$T/s" 2>&1 || _rc=$?
 [ "$_rc" = 0 ] && [ ! -s "$T/s" ] || fail "dep_skip on a present dep said:
 $(cat "$T/s")"
+
+# --- deps install, and install's deps hook (deps_install, deps_ensure) ------
+# A scratch copy of the tree whose share/deps holds one runtime dep, a file
+# a stub apt-get creates; sudo and apt only log. The stub sudo RESETS the
+# environment as the real one does, so nothing reaches apt by inheritance.
+ST=$T/tree
+mkdir -p "$ST"
+( cd "$HERE" && tar -cf - setup.sh bin lib libexec share man ) \
+  | ( cd "$ST" && tar -xf - )
+mkdir -p "$T/dstub"
+# shellcheck disable=SC2016  # stub bodies: they expand when the stub runs
+printf '%s\n' '#!/bin/sh' 'echo "apt-get $*" >> "$DLOG"' 'shift' \
+  'for p; do : > "$DHAVE-${p#pkg-}"; done' > "$T/dstub/apt-get"
+# shellcheck disable=SC2016  # stub bodies: they expand when the stub runs
+printf '%s\n' '#!/bin/sh' 'echo "sudo $*" >> "$DLOG"' \
+  'exec env -i PATH="$PATH" HOME="$HOME" DLOG="$DLOG" DHAVE="$DHAVE" "$@"' \
+  > "$T/dstub/sudo"
+chmod +x "$T/dstub/apt-get" "$T/dstub/sudo"
+DLOG=$T/dlog DHAVE=$T/dhave
+export DLOG DHAVE
+printf 'runtime file %s-a pkg-a\n' "$DHAVE" > "$ST/share/deps"
+di() { env PATH="$DPATH" NO_COLOR=1 sh "$ST/setup.sh" "$@"; }
+
+_rc=0; di deps install bogus >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 1 ] || fail "deps install took a bad scope (exit $_rc)"
+_rc=0; di deps frob >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 1 ] || fail "deps took a word other than install (exit $_rc)"
+rm -f "$DLOG" "$DHAVE-a"
+di deps install >"$T/di.out" 2>&1 \
+  || fail "deps install failed: $(cat "$T/di.out")"
+[ -e "$DHAVE-a" ] || fail "deps install did not install the missing dep"
+grep -qx 'sudo apt-get install pkg-a' "$DLOG" \
+  || fail "deps install did not run sudo apt-get: $(cat "$DLOG" 2>/dev/null)"
+grep -q 'needs root' "$T/di.out" \
+  || fail "deps install did not say it needs root: $(cat "$T/di.out")"
+
+# install, off a terminal, with the dep missing: FAILS before placing
+# anything, naming the command, and runs no apt.
+rm -f "$DLOG" "$DHAVE-a"
+D2=$T/dest2
+_rc=0
+env DESTDIR="$D2" PATH="$DPATH" NO_COLOR=1 \
+  sh "$ST/setup.sh" install --system </dev/null >"$T/i.out" 2>&1 || _rc=$?
+[ "$_rc" != 0 ] || fail "install passed with a runtime dep missing"
+grep -q 'deps install (it needs root' "$T/i.out" \
+  || fail "install off a terminal did not name the remedy: $(cat "$T/i.out")"
+[ ! -e "$DLOG" ] || fail "install off a terminal ran apt: $(cat "$DLOG")"
+[ ! -e "$D2/opt/mux" ] || fail "install placed the payload before its deps"
+# Under an integrator it only warns, and installs.
+_rc=0
+env DEPS_INTEGRATOR=drydock DESTDIR="$D2" PATH="$DPATH" NO_COLOR=1 \
+  sh "$ST/setup.sh" install --system </dev/null >"$T/i.out" 2>&1 || _rc=$?
+[ "$_rc" = 0 ] || fail "install under an integrator failed: $(cat "$T/i.out")"
+grep -q 'WARNING: missing runtime dep' "$T/i.out" \
+  || fail "install under an integrator did not warn: $(cat "$T/i.out")"
+[ ! -e "$DLOG" ] || fail "install under an integrator ran apt"
+# check's FAIL names the remedy.
+_rc=0
+env DESTDIR="$D2" NO_COLOR=1 sh "$ST/setup.sh" check --system \
+  >"$T/c2" 2>&1 || _rc=$?
+grep -q 'deps install' "$T/c2" \
+  || fail "check's missing-dep FAIL names no remedy: $(cat "$T/c2")"
 
 pass
