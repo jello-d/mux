@@ -189,8 +189,8 @@ mux_dlv_send() {   # <sock> <pane> <agent> <text>
 #                                   an id (`PANE-SEQ`) never repeats, across
 #                                   restarts too, and SEQ alone names one
 #     send-queue/<ns>/.done         the fates (mux_dlv_done)
-#     send-queue/<ns>/<pane>/<seq>  line 1: epoch, server (`-` when not yet
-#                                   stamped), the id's pane number (where it
+#     send-queue/<ns>/<pane>/<seq>  line 1: epoch, server, the id's pane
+#                                   number (where it
 #                                   was queued), sender address (or `-`);
 #                                   line 2: session, pane index, window name,
 #                                   TAB-separated; then the text, verbatim
@@ -290,7 +290,7 @@ mux_dlv_settle() {   # <sock> <pane> <seq>
 
 # mux_dlv_oldest QDIR [SERVER] -> the oldest message's sequence number, or
 # nothing. Given SERVER, the oldest stamped with it: the only ones that may
-# be delivered (mux_dlv_rebind stamps or moves the rest).
+# be delivered (mux_dlv_rebind moves the rest).
 mux_dlv_oldest() {   # <qdir> [<server>]
   [ -d "$1" ] || return 0
   _dob=
@@ -421,8 +421,6 @@ mux_dlv_finish() {   # <root> <qdir> <seq>
 #   this server's, its pane live     left alone: the common case
 #   this server's, its pane gone     dropped, `pane-gone` (tmux never reuses
 #                                    a pane id within one server)
-#   not stamped (`-`, adopted from   stamped with this server and its pane's
-#   an older mux by setup.sh)        target; dropped if the pane is gone
 #   an OLDER server's                moved to the ONE pane now matching its
 #                                    target (session, pane index, window
 #                                    name); held while none or several do;
@@ -474,16 +472,6 @@ _mux_dlv_rebind1() {   # <sock> <root> <pane> <seq> <live>
       case $5 in *" %$3 "*) return 0 ;; esac
       _mux_dlv_gone "$2" "$3" "$4" "$_d1t"
       return 0 ;;
-    -)
-      case $5 in
-        *" %$3 "*) ;;
-        *) _mux_dlv_gone "$2" "$3" "$4" "$_d1t"; return 0 ;;
-      esac
-      _d1g=$(mux_dlv_target "$1" "%$3")
-      [ -n "$_d1g" ] || return 0
-      _mux_dlv_move "$2" "$3" "$4" "$3" "$_d1t $_dbv $_d1w" \
-        "${_d1g#*"$_d1tab"}"
-      return 0 ;;
   esac
   _d1g=$(sed -n 2p "$_d1f")
   _d1ss=${_d1g%%"$_d1tab"*}; _d1g=${_d1g#*"$_d1tab"}
@@ -498,7 +486,7 @@ _mux_dlv_rebind1() {   # <sock> <root> <pane> <seq> <live>
   _d1n=${_d1x%% *}; _d1x=${_d1x#* }
   _d1p=${_d1x%% *}; _d1c=${_d1x#* }
   if [ "$_d1n" -eq 1 ]; then
-    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_dbv $_d1w" ''
+    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_dbv $_d1w"
   elif [ "$_d1n" -eq 0 ] && [ "$_d1c" != - ] \
       && [ $((_dbnow - _d1c)) -ge 60 ]; then
     _mux_dlv_drop "$2" "$3" "$4" target-gone
@@ -506,11 +494,11 @@ _mux_dlv_rebind1() {   # <sock> <root> <pane> <seq> <live>
   return 0
 }
 
-# _mux_dlv_move ROOT FROM SEQ TO LINE1 [LINE2] -> rewrite message SEQ into
-# pane TO's queue with a new first line (and second, if given), under both
-# locks, the new copy made before the old is removed (mux_dlv_fate's
-# order). FROM and TO may be the same pane: that is a restamp.
-_mux_dlv_move() {   # <root> <from> <seq> <to> <line1> [<line2>]
+# _mux_dlv_move ROOT FROM SEQ TO LINE1 -> rewrite message SEQ into pane
+# TO's queue with a new first line, under both locks, the new copy made
+# before the old is removed (mux_dlv_fate's order). FROM and TO may be the
+# same number (the target came back under it): that is a restamp.
+_mux_dlv_move() {   # <root> <from> <seq> <to> <line1>
   _dmf=$1/$2 _dmt=$1/$4
   mux_dlv_lock "$_dmf" || return 0
   [ -f "$_dmf/$3" ] || { mux_dlv_unlock "$_dmf"; return 0; }
@@ -520,12 +508,8 @@ _mux_dlv_move() {   # <root> <from> <seq> <to> <line1> [<line2>]
       mux_dlv_unlock "$_dmt"; mux_dlv_unlock "$_dmf"; return 0
     fi
   fi
-  _dmk=1
-  [ -z "${6:-}" ] || _dmk=2
   if ( umask 077; mkdir -p "$_dmt" \
-      && { printf '%s\n' "$5"
-           [ -z "${6:-}" ] || printf '%s\n' "$6"
-           sed "1,${_dmk}d" "$_dmf/$3"; } >"$_dmt/.new" \
+      && { printf '%s\n' "$5"; sed 1d "$_dmf/$3"; } >"$_dmt/.new" \
       && mv -f "$_dmt/.new" "$_dmt/$3" ); then
     if [ "$2" = "$4" ]; then
       _mux_dlv_log "queued message $3 (in %$4) stamped for this server"

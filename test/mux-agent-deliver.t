@@ -230,7 +230,7 @@ mv "$QD/2" "$QD/.2.sending"
 eq q-fate-flight "$(mux_dlv_fate "$QR" 4 2)" 'queued 4'
 mv "$QD/.2.sending" "$QD/2"
 # A fate settled on the id's own pane wins over another pane's same number
-# (numbers adopted from an older mux repeat across panes).
+# (numbering was per pane before contract 24, and those fates were kept).
 printf '55 dropped 1 6 cancelled\n55 delivered 2 5\n' >>"$QR/.done"
 eq q-fate-own "$(mux_dlv_fate "$QR" 6 55)" 'dropped 1 6 cancelled'
 eq q-fate-any "$(mux_dlv_fate "$QR" 8 55)" 'delivered 2 5'
@@ -491,14 +491,6 @@ rm -f "$QR/3/209"
 qmsg 5 206 8.8 twin main
 mux_dlv_rebind global ' %5 %6 %7 %8 '
 eq rb-live-kept "$(mux_dlv_fate "$QR" 5 206)" 'queued 5'
-# UNSTAMPED (adopted by setup.sh from an older mux): stamped with this
-# server and its live pane's target.
-mkdir -p "$QR/6"
-printf '100 - 6 -\n\nadopted text' >"$QR/6/207"
-mux_dlv_rebind global ' %5 %6 %7 %8 '
-eq rb-stamped "$(sed -n 1p "$QR/6/207")" '100 8.8 6 -'
-eq rb-stamped-target "$(sed -n 2p "$QR/6/207")" "$(printf 'sess\t0\tmain')"
-eq rb-stamped-text "$(sed 1,2d "$QR/6/207")" 'adopted text'
 # An older server's claim in flight: its flush died with that server, so
 # it is back in the queue (and then treated like any of that server's).
 mkdir -p "$QR/7"
@@ -506,5 +498,10 @@ printf '100 7.7 7 -\nyoung\t0\tmain\nin flight' >"$QR/7/.208.sending"
 mux_dlv_rebind global ' %5 %6 %7 %8 '
 [ ! -e "$QR/7/.208.sending" ] || fail "rb-sending: still claimed"
 eq rb-sending "$(sed -n 1p "$QR/7/208" | cut -d' ' -f2)" 8.8
+# The target back under the SAME number: restamped where it is.
+qmsg 8 210 7.7 old main
+mux_dlv_rebind global ' %5 %6 %7 %8 '
+eq rb-same-pane "$(sed -n 1p "$QR/8/210" | cut -d' ' -f2)" 8.8
+eq rb-same-text "$(sed 1,2d "$QR/8/210")" 'message 210'
 
 pass

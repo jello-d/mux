@@ -11049,7 +11049,7 @@ _seq=$(mux_dlv_oldest "$_qd")
 %file lib/mux-deliver_lib
 %run sh test/mux-agent-deliver.t
 %old
-    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_dbv $_d1w" ''
+    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_dbv $_d1w"
 %new
     :
 %expect the rebind left it on the reused pane number
@@ -11058,9 +11058,9 @@ _seq=$(mux_dlv_oldest "$_qd")
 %file lib/mux-deliver_lib
 %run sh test/mux-agent-deliver.t
 %old
-    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_dbv $_d1w" ''
+    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_dbv $_d1w"
 %new
-    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_d1v $_d1w" ''
+    _mux_dlv_move "$2" "$3" "$4" "${_d1p#%}" "$_d1t $_d1v $_d1w"
 %expect rb-restamped
 %end
 %mutation rebind-move-leaves-a-copy
@@ -11136,15 +11136,6 @@ _seq=$(mux_dlv_oldest "$_qd")
       :
 %expect rb-live-kept
 %end
-%mutation rebind-never-stamps
-%file lib/mux-deliver_lib
-%run sh test/mux-agent-deliver.t
-%old
-      _d1g=$(mux_dlv_target "$1" "%$3")
-%new
-      _d1g=
-%expect rb-stamped
-%end
 %mutation rebind-leaves-a-dead-claim
 %file lib/mux-deliver_lib
 %run sh test/mux-agent-deliver.t
@@ -11199,33 +11190,6 @@ _seq=$(mux_dlv_oldest "$_qd")
     :
 %expect q-log-sender
 %end
-%mutation adopt-leaves-the-old-queue
-%file setup.sh
-%run sh test/setup.t
-%old
-  _adopt_runtime_queue
-%new
-  :
-%expect an adopted message's first line
-%end
-%mutation adopt-restarts-the-counter
-%file setup.sh
-%run sh test/setup.t
-%old
-    ( umask 077; printf '%s\n' "$_qmax" >"$_qnd/.seq" ) 2>/dev/null || :
-%new
-    :
-%expect the counter did not carry over
-%end
-%mutation adopt-drops-the-fates
-%file setup.sh
-%run sh test/setup.t
-%old
-        awk -v p="$_qpn" 'NF == 3 { print $0, p }' "$_qpd/.done" \
-%new
-        awk -v p="$_qpn" 'NF == 9 { print $0, p }' "$_qpd/.done" \
-%expect the fates were not carried over
-%end
 %mutation rebind-judges-a-fresh-message
 %file lib/mux-deliver_lib
 %run sh test/mux-agent-deliver.t
@@ -11234,4 +11198,17 @@ _seq=$(mux_dlv_oldest "$_qd")
 %new
     : ;;
 %expect rb-fresh-held
+%end
+%mutation rebind-restamp-drops-the-copy
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+    if [ "$2" = "$4" ]; then
+      _mux_dlv_log "queued message $3 (in %$4) stamped for this server"
+    else
+      rm -f "$_dmf/$3"
+%new
+    if :; then
+      rm -f "$_dmf/$3"
+%expect rb-sending
 %end

@@ -372,32 +372,6 @@ old path present: $(cat "$T/aout2")"
 grep -q 'moving' "$_new/1" \
   || fail "a second install disturbed an adopted record"
 
-# --- THE INSTALL ADOPTS A QUEUE AN OLDER MUX LEFT IN THE RUNTIME DIR ------
-# A reboot wiped it there. Moved to $MUX_STATE once, UNSTAMPED (server `-`:
-# the render stamps it with the live server and its pane's target), its
-# fates and counter carried along so no new id repeats an old one.
-_oq=$XDG_RUNTIME_DIR/mux/send-queue/global
-_nq=$T/state/send-queue/global
-mkdir -p "$_oq/3"
-printf '100 global::peer @2\nheld text' >"$_oq/3/7"
-printf '7\n' >"$_oq/3/.seq"
-printf '6 delivered 90\n' >"$_oq/3/.done"
-run install >"$T/qout" 2>&1 || fail "install errored: $(cat "$T/qout")"
-[ "$(sed -n 1p "$_nq/3/7" 2>/dev/null)" = '100 - 3 global::peer @2' ] \
-  || fail "an adopted message's first line: [$(sed -n 1p "$_nq/3/7")]"
-[ -z "$(sed -n 2p "$_nq/3/7")" ] \
-  || fail "an adopted message names a target it never had"
-[ "$(sed 1,2d "$_nq/3/7")" = 'held text' ] \
-  || fail "an adopted message's text: [$(sed 1,2d "$_nq/3/7")]"
-[ "$(cat "$_nq/.seq" 2>/dev/null)" = 7 ] \
-  || fail "the counter did not carry over, so new ids repeat old ones"
-grep -qx '6 delivered 90 3' "$_nq/.done" 2>/dev/null \
-  || fail "the fates were not carried over: [$(cat "$_nq/.done")]"
-[ ! -e "$XDG_RUNTIME_DIR/mux/send-queue" ] \
-  || fail "the old queue tree survived the adoption"
-grep -q 'adopted 1 queued message' "$T/qout" \
-  || fail "the adoption was not reported: $(cat "$T/qout")"
-
 # --- A VENV INSIDE THE PAYLOAD SURVIVES A RESTAGE ------------------------
 # WHY THIS IS NOT HYPOTHETICAL: the indicator's venv folds into the payload,
 # the swap REMOVES the old payload, and the two steps are separate modules in
