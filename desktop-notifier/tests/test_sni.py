@@ -1010,10 +1010,13 @@ class Watch(unittest.TestCase):
         def set(self, state, count):
             self.calls.append((state, count))
 
-    def _spin(self, sni, item, argv, seconds=0.25, part=None):
+    def _spin(self, sni, item, argv, seconds=0.25, part=None, until=None):
         """Runs a Feed and one watcher briefly, then cancels both. stdout is
         swallowed: the loop logs every change by design, and a suite that
-        prints is a suite whose real output you stop reading."""
+        prints is a suite whose real output you stop reading. UNTIL, when
+        given, ends the run as soon as it holds (SECONDS is then a deadline):
+        a fixed window asserting something DOES happen fails on a loaded
+        runner, which is how macOS CI missed a repaint that was coming."""
         import contextlib
         import io
 
@@ -1021,7 +1024,10 @@ class Watch(unittest.TestCase):
             feed = sni.Feed(argv)
             pt = asyncio.ensure_future(feed.poll())
             task = asyncio.ensure_future(sni._watch(item, feed, part, "test"))
-            await asyncio.sleep(seconds)
+            loop = asyncio.get_running_loop()
+            end = loop.time() + seconds
+            while loop.time() < end and not (until and until()):
+                await asyncio.sleep(0.01)
             for t in (task, pt):
                 t.cancel()
                 try:
@@ -1061,7 +1067,8 @@ class Watch(unittest.TestCase):
             f'if [ "$n" -lt 2 ]; then p working 1\n'
             f'else p blocked 3; fi')
         item = self._Item()
-        self._spin(sni, item, [src])
+        self._spin(sni, item, [src], seconds=5,
+                   until=lambda: ("blocked", 3) in item.calls)
         self.assertIn(("working", 1), item.calls)
         self.assertIn(("blocked", 3), item.calls)
 
