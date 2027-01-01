@@ -764,6 +764,18 @@ printf '5\n' >"$_wsd/40.turn"
 agent_rec "$_wsd/40" idle %40 "$_wnow" waiter
 run wait waiter --id 40-1 -t 0
 eq wid-later "$RC" 0
+# LATER IS BY THE CLAIM'S EPOCH (`.turn` line 2), not the number: a
+# restart moves older messages, so a LOWER number claimed after delivery
+# is a later turn, and a HIGHER one claimed before it is not.
+printf '50 delivered %s 40\n51 delivered %s 40\n' "$_wnow" "$_wnow" \
+  >>"$_wqr/.done"
+printf '7\n%s\n' "$_wnow" >"$_wsd/40.turn"
+run wait waiter --id 40-50 -t 0
+eq wid-later-lower "$RC:$(jq 'd["status"]')" 0:ok
+printf '60\n%s\n' "$((_wnow - 100))" >"$_wsd/40.turn"
+run wait waiter --id 40-51 -t 0
+eq wid-earlier-higher "$RC:$(jq 'd["status"]')" 1:timed-out
+printf '5\n' >"$_wsd/40.turn"
 # A MESSAGE A RESTART MOVED is waited for on the pane it went to, not the
 # pane its id names (39 here, which holds nothing of waiter's).
 printf '4 delivered %s 40\n' "$_wnow" >>"$_wqr/.done"
@@ -851,7 +863,8 @@ eq send-id "$(jq 'd["id"]')" 2-1
 # `.turn` names it (no turn start is coming to claim it).
 run queue --id 2-1
 eq send-fate "$(jq 'd["state"]')" delivered
-eq send-now-turn "$(cat "$XDG_RUNTIME_DIR/mux/agent-state/global/2.turn")" 1
+eq send-now-turn \
+  "$(sed -n 1p "$XDG_RUNTIME_DIR/mux/agent-state/global/2.turn")" 1
 
 # BRACKETED PASTE, so the TUI sees pasted text rather than a stream of
 # keystrokes. Anything multi-line would otherwise submit its first line alone

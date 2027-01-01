@@ -88,7 +88,7 @@ _agent=$(mux_dlv_agent "$_ns" "$_pane")
 
 if mux_dlv_send "$_ns" "$_pane" "$_agent" "$_text"; then
   mux_dlv_finish "$(mux_agent_queue_root "$_ns")" "$_qd" "$_seq"
-  mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq"
+  mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq" "${_qo:-}"
   _stash=
   [ "$MUX_DLV_STASHED" -eq 0 ] || _stash=", draft set aside"
   mux_log send "${_sess:-?} queued ${_qo:-?}-$_seq from ${_from:--}" \

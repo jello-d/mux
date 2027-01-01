@@ -401,7 +401,9 @@ _wunstale() {   # <session>
 # `wait idle` straight after a send is satisfied by the idle BEFORE the
 # turn starts; this one asks for that turn by name. It is over when
 #   the message was delivered at T (its fate, as `queue --id` reads it),
-#   `.turn` names it or a later message (a later turn ran, so its ended),
+#   `.turn` names it, or was claimed since T (a later turn ran, so its
+#   ended: by the claim's epoch, since a restart's moves put numbers out of
+#   time order; a `.turn` with no epoch, from before, compares numbers),
 #   and the record is idle or humming, or blocked since T.
 # Several messages may share a turn: the latest one names it, and waiting
 # for an earlier one waits for that turn too.
@@ -437,14 +439,21 @@ _wait_id() {
     _wm="message $_wid is not for a pane of $_wsess in ${_rp:-global}"
     [ "$_wss" = "$_wsess" ] || _out no-such-name 3 "$_wm"
     [ "$_wnow" != idle ] || ! mux_agent_humming "$_wrec" || _wnow=humming
-    _wtn=
-    read -r _wtn 2>/dev/null <"$_wrec.turn" || true
+    _wtn= _wte=
+    { read -r _wtn; read -r _wte; } 2>/dev/null <"$_wrec.turn" || true
     case $_wtn in ''|*[!0-9]*) _wtn=0 ;; esac
+    _wlater=0
+    case $_wte in
+      ''|*[!0-9]*) [ "$_wtn" -lt "$_wq" ] || _wlater=1 ;;
+      *) [ "$_wtn" != "$_wq" ] && [ -n "$_wat" ] \
+           && [ "$_wte" -ge "$_wat" ] && _wlater=1 ;;
+    esac
+    [ "$_wtn" != "$_wq" ] || _wlater=1
     _now=$(date +%s 2>/dev/null || echo 0)
     _el=$((_now - _t0))
     [ "$_el" -ge 0 ] || _el=0
     _wdone=0
-    if [ "${_wft%% *}" = delivered ] && [ "$_wtn" -ge "$_wq" ]; then
+    if [ "${_wft%% *}" = delivered ] && [ "$_wlater" -eq 1 ]; then
       case $_wnow in
         idle|humming) _wdone=1 ;;
         blocked) [ "${_wep:-0}" -lt "$_wat" ] || _wdone=1 ;;

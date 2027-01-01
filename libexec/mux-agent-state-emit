@@ -389,18 +389,22 @@ if [ "$state" != "${_pstate:-}" ]; then
   _via=- _vfrom=- _vid=- _vclaim=
   if [ "$state" = working ] && [ -f "$file.sent" ]; then
     _vt= _vseq=
-    { read -r _vt; read -r _vfrom; read -r _vseq; } 2>/dev/null \
-      <"$file.sent" || true
+    _vorig=
+    { read -r _vt; read -r _vfrom; read -r _vseq; read -r _vorig; } \
+      2>/dev/null <"$file.sent" || true
     case ${_vt:-} in ''|*[!0-9]*) _vt=0 ;; esac
     if [ "$(($(date +%s) - _vt))" -le 15 ]; then _via=send _vclaim=1
     else _vfrom=- _vseq=
     fi
     # WHICH MESSAGE'S TURN THIS IS, for `mux agent wait --id`: `.turn`,
-    # one word, kept until a later send's turn replaces it.
+    # the number and the epoch it was claimed (mux_dlv_turn), kept until a
+    # later send's turn replaces it. The id names the pane it was queued on
+    # (`.sent` line 4), which a restart's move makes another than this one.
     case ${_vseq:-} in
       ''|*[!0-9]*) ;;   # no sequence number: an unnumbered mark
-      *) _vid=${TMUX_PANE#%}-$_vseq
-         { printf '%s\n' "$_vseq" >"$file.turn.$$" \
+      *) case ${_vorig:-} in ''|*[!0-9]*) _vorig=${TMUX_PANE#%} ;; esac
+         _vid=$_vorig-$_vseq
+         { printf '%s\n%s\n' "$_vseq" "$(date +%s)" >"$file.turn.$$" \
              && mv -f "$file.turn.$$" "$file.turn"; } 2>/dev/null \
            || rm -f "$file.turn.$$" 2>/dev/null || true ;;
     esac

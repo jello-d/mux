@@ -307,17 +307,20 @@ mux_dlv_oldest() {   # <qdir> [<server>]
   printf '%s' "$_dob"
 }
 
-# mux_dlv_mark SOCK PANE FROM SEQ -> leave the `.sent` sidecar beside the
-# pane's record: the epoch, then on line 2 the sender's address (or `-`), on
-# line 3 the message's sequence number. The next turn start claims it
-# (mux-agent-state-emit), which is how a state change can say it was a mux
-# send that started the turn, and which message's turn it is (`.turn`).
+# mux_dlv_mark SOCK PANE FROM SEQ [ORIGIN] -> leave the `.sent` sidecar
+# beside the pane's record: the epoch, then on line 2 the sender's address
+# (or `-`), on line 3 the message's sequence number, on line 4 its id's
+# pane (ORIGIN, else PANE: a restart may have moved it). The next turn start
+# claims it (mux-agent-state-emit), which is how a state change can say it
+# was a mux send that started the turn, and which message's turn it is
+# (`.turn`).
 # Line 1 holds ONE word so no reader of the state directory can parse it as
 # a record.
-mux_dlv_mark() {   # <sock> <pane> <from> <seq>
+mux_dlv_mark() {   # <sock> <pane> <from> <seq> [<origin>]
   _dmd=$(mux_agent_dir "$1")
   [ -d "$_dmd" ] || return 0
-  { printf '%s\n%s\n%s\n' "$(date +%s)" "${3:--}" "${4:--}" \
+  _dmo=${5:-${2#%}}
+  { printf '%s\n%s\n%s\n%s\n' "$(date +%s)" "${3:--}" "${4:--}" "${_dmo#%}" \
       >"$_dmd/${2#%}.sent.$$" \
     && mv -f "$_dmd/${2#%}.sent.$$" "$_dmd/${2#%}.sent"; } 2>/dev/null \
     || rm -f "$_dmd/${2#%}.sent.$$" 2>/dev/null || true
@@ -325,12 +328,14 @@ mux_dlv_mark() {   # <sock> <pane> <from> <seq>
 }
 
 # mux_dlv_turn SOCK PANE SEQ -> write `.turn`: message SEQ belongs to the
-# pane's CURRENT turn. The turn start that claims a `.sent` mark writes it;
-# a send typed into a turn already running (`--now`) writes it directly.
+# pane's CURRENT turn, claimed at line 2's epoch. The turn start that claims
+# a `.sent` mark writes it; a send typed into a turn already running
+# (`--now`) writes it directly. THE EPOCH, not the number, says a turn is
+# later: a restart moves older messages, so numbers leave time order.
 mux_dlv_turn() {   # <sock> <pane> <seq>
   _dtd=$(mux_agent_dir "$1")
   [ -d "$_dtd" ] || return 0
-  { printf '%s\n' "$3" >"$_dtd/${2#%}.turn.$$" \
+  { printf '%s\n%s\n' "$3" "$(date +%s)" >"$_dtd/${2#%}.turn.$$" \
     && mv -f "$_dtd/${2#%}.turn.$$" "$_dtd/${2#%}.turn"; } 2>/dev/null \
     || rm -f "$_dtd/${2#%}.turn.$$" 2>/dev/null || true
   return 0

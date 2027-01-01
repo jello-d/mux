@@ -276,7 +276,10 @@ eq why-line1 "$(sed -n 1p "$REC.why")" 'UserPromptSubmit send'
 eq why-from "$(sed -n 2p "$REC.why")" 'global::peer @2'
 [ ! -e "$REC.sent" ] || fail "the turn start did not claim the mark"
 # AND NAMES THE MESSAGE whose turn this is (mux agent wait --id reads it).
-eq turn-claimed "$(cat "$REC.turn" 2>/dev/null)" 1
+eq turn-claimed "$(sed -n 1p "$REC.turn" 2>/dev/null)" 1
+case $(sed -n 2p "$REC.turn" 2>/dev/null) in
+  [0-9]*) ;; *) fail "turn-epoch: .turn names no claim time" ;;
+esac
 eq why-id "$(sed -n 3p "$REC.why")" 4-1
 # THE TURN KEEPS ITS CAUSE TO ITS END: the announcement that matters reads
 # `.why` at the transition OUT of working, so only the event is new there.
@@ -442,6 +445,11 @@ REC9=$XDG_RUNTIME_DIR/mux/agent-state/global/9
 agent_rec "$REC9" idle %9 100 sess
 "$HERE/libexec/mux-agent-flush" global %9
 eq rb-delivered "$(sed -n 1p "$TX/submitted")" 'before the reboot'
+# Its turn names the id the sender was given, not the pane it went to.
+TMUX=/tmp/fake/global,1,0 TMUX_PANE=%9 \
+  "$HERE/libexec/mux-agent-state-emit" working --source UserPromptSubmit \
+  </dev/null >/dev/null 2>&1
+eq rb-turn-id "$(sed -n 3p "$REC9.why")" "4-$_rs"
 case $(mux_dlv_fate "$QR" 4 "$_rs") in
   'delivered '*' 9') ;;
   *) fail "rb-fate: [$(mux_dlv_fate "$QR" 4 "$_rs")]" ;;

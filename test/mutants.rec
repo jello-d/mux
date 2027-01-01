@@ -10359,7 +10359,7 @@ MUX_ST_TEXT_MAX=999
 %file libexec/mux-agent
 %run sh test/mux-agent.t
 %old
-    if [ "${_wft%% *}" = delivered ] && [ "$_wtn" -ge "$_wq" ]; then
+    if [ "${_wft%% *}" = delivered ] && [ "$_wlater" -eq 1 ]; then
 %new
     if [ "${_wft%% *}" = delivered ]; then
 %expect wid-not-started
@@ -10369,9 +10369,9 @@ MUX_ST_TEXT_MAX=999
 %file libexec/mux-agent
 %run sh test/mux-agent.t
 %old
-    if [ "${_wft%% *}" = delivered ] && [ "$_wtn" -ge "$_wq" ]; then
+    if [ "${_wft%% *}" = delivered ] && [ "$_wlater" -eq 1 ]; then
 %new
-    if [ "$_wtn" -ge "$_wq" ]; then
+    if [ "$_wlater" -eq 1 ]; then
 %expect wid-queued
 %end
 
@@ -10490,9 +10490,9 @@ MUX_ST_TEXT_MAX=999
 %file libexec/mux-agent-state-emit
 %run sh test/mux-agent-deliver.t
 %old
-      *) _vid=${TMUX_PANE#%}-$_vseq
+         _vid=$_vorig-$_vseq
 %new
-      *) _vid=-
+         _vid=-
 %expect why-id
 %end
 
@@ -11211,4 +11211,49 @@ _seq=$(mux_dlv_oldest "$_qd")
     if :; then
       rm -f "$_dmf/$3"
 %expect rb-sending
+%end
+%mutation wait-id-later-by-number
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+      *) [ "$_wtn" != "$_wq" ] && [ -n "$_wat" ] \
+%new
+      *) [ "$_wtn" -gt "$_wq" ] && [ -n "$_wat" ] \
+%expect wid-later-lower
+%end
+%mutation wait-id-any-claim-is-later
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+           && [ "$_wte" -ge "$_wat" ] && _wlater=1 ;;
+%new
+           && _wlater=1 ;;
+%expect wid-earlier-higher
+%end
+%mutation turn-id-names-this-pane
+%file libexec/mux-agent-state-emit
+%run sh test/mux-agent-deliver.t
+%old
+         _vid=$_vorig-$_vseq
+%new
+         _vid=${TMUX_PANE#%}-$_vseq
+%expect rb-turn-id
+%end
+%mutation turn-claim-has-no-epoch
+%file libexec/mux-agent-state-emit
+%run sh test/mux-agent-deliver.t
+%old
+         { printf '%s\n%s\n' "$_vseq" "$(date +%s)" >"$file.turn.$$" \
+%new
+         { printf '%s\n' "$_vseq" >"$file.turn.$$" \
+%expect turn-epoch
+%end
+%mutation mark-forgets-the-ids-pane
+%file lib/mux-deliver_lib
+%run sh test/mux-agent-deliver.t
+%old
+  _dmo=${5:-${2#%}}
+%new
+  _dmo=${2#%}
+%expect rb-turn-id
 %end
