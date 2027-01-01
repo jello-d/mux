@@ -315,7 +315,11 @@ mux_dlv_oldest() {   # <qdir> [<server>]
 # was a mux send that started the turn, and which message's turn it is
 # (`.turn`).
 # Line 1 holds ONE word so no reader of the state directory can parse it as
-# a record.
+# a record. IT IS LEFT BEFORE THE KEYS GO IN, never after: the turn start
+# claims it on the transition into working, once, and an agent whose hook
+# fires within milliseconds of the submit key (measured: a fake firing
+# synchronously) found no mark, so `wait --id` never saw that turn. A send
+# that fails takes its mark back (mux_dlv_unmark).
 mux_dlv_mark() {   # <sock> <pane> <from> <seq> [<origin>]
   _dmd=$(mux_agent_dir "$1")
   [ -d "$_dmd" ] || return 0
@@ -325,6 +329,11 @@ mux_dlv_mark() {   # <sock> <pane> <from> <seq> [<origin>]
     && mv -f "$_dmd/${2#%}.sent.$$" "$_dmd/${2#%}.sent"; } 2>/dev/null \
     || rm -f "$_dmd/${2#%}.sent.$$" 2>/dev/null || true
   return 0
+}
+
+# mux_dlv_unmark SOCK PANE -> take back the mark of a send that failed.
+mux_dlv_unmark() {   # <sock> <pane>
+  rm -f "$(mux_agent_dir "$1")/${2#%}.sent" 2>/dev/null || true
 }
 
 # mux_dlv_turn SOCK PANE SEQ -> write `.turn`: message SEQ belongs to the

@@ -89,9 +89,10 @@ read -r _qt _qv _qo _from 2>/dev/null <"$_sf" || true
 _text=$(sed 1,2d "$_sf")
 _agent=$(mux_dlv_agent "$_ns" "$_pane")
 
+# MARKED FIRST: the turn start this submit causes claims it (mux_dlv_mark).
+mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq" "${_qo:-}"
 if mux_dlv_send "$_ns" "$_pane" "$_agent" "$_text"; then
   mux_dlv_finish "$(mux_agent_queue_root "$_ns")" "$_qd" "$_seq"
-  mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq" "${_qo:-}"
   _stash=
   [ "$MUX_DLV_STASHED" -eq 0 ] || _stash=", draft set aside"
   mux_log send "${_sess:-?} queued ${_qo:-?}-$_seq from ${_from:--}" \
@@ -100,6 +101,7 @@ if mux_dlv_send "$_ns" "$_pane" "$_agent" "$_text"; then
   # the agent reports `working` cannot send the next message on top of it.
   sleep 2
 else
+  mux_dlv_unmark "$_ns" "$_pane"
   mv -f "$_sf" "$_qd/$_seq" 2>/dev/null || true
   mux_log send "${_sess:-?} queued ${_qo:-?}-$_seq held: $MUX_DLV_WHY"
 fi

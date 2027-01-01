@@ -244,6 +244,10 @@ case "$*" in
   printf 'TMUX %s\n' "$*" >>"$CAPLOG"
   cat >>"$CAPLOG.buf" ;;
 *paste-buffer*|*paste-buffer*|*send-keys*|*delete-buffer*)
+  # MARKAT: was the send's `.sent` mark there as the submit key went in?
+  case "$*" in *send-keys*Enter*)
+    [ ! -f "${MARKAT:-/nonexistent}" ] || echo marked >>"$CAPLOG.marked" ;;
+  esac
   printf 'TMUX %s\n' "$*" >>"$CAPLOG" ;;
 # $NOSESSION makes the existence check fail, which is a DIFFERENT answer
 # from "it exists and is empty" and the whole reason open exits 3.

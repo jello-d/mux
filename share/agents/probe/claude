@@ -14,6 +14,13 @@
 #     DIR/launch   Claude Code in DIR/work against the stand-in, its HOME,
 #                  config and state all inside DIR, onboarding, the key
 #                  and the folder's trust answered in advance
+#     DIR/approve  the keys that approve a tool's permission prompt
+#     DIR/dialogs  its offer to make auto mode the default, declined
+#
+# `RUN: CMD` in a message makes the stand-in answer with one shell tool
+# call running CMD (the delivery stage's blocked case), and the launch
+# wires mux's hooks with `mux setup`, the `mux` on PATH being the one
+# under test.
 #
 # MEASURED on 2.1.352: with this config the TUI starts straight at its
 # prompt, `esc to interrupt` shows for the whole turn, and the stand-in
@@ -36,17 +43,34 @@ json.dump({"hasCompletedOnboarding": True, "lastOnboardingVersion": v,
            "customApiKeyResponses": {"approved": [k[-20:]], "rejected": []},
            "projects": {d + "/work": {"hasTrustDialogAccepted": True}}},
           open(d + "/config/.claude.json", "w"))
-json.dump({"theme": "dark"}, open(d + "/config/settings.json", "w"))
+# DEFAULT PERMISSIONS, so a tool call asks (the blocked state under test);
+# an install may default to auto mode, which would run it unasked.
+json.dump({"theme": "dark", "permissions": {"defaultMode": "default"}},
+          open(d + "/config/settings.json", "w"))
 PY
   cat >"$_d/standin.py" <<'PY'
-import http.server, json, os, sys, time
+import http.server, itertools, json, os, re, sys, time
 D = sys.argv[1]
+SEQ = itertools.count(1)
 
 def delay():
     try:
         return float(open(os.path.join(D, "delay")).read().strip() or 1)
     except (OSError, ValueError):
         return 1.0
+
+def run_of(text):
+    # `RUN: CMD` asks for one Bash tool call running CMD.
+    got = re.search(r"RUN: (.*)", text, re.S)
+    return got.group(1).strip() if got else None
+
+def after_tool(req):
+    # The turn's second request, carrying the tool's result: answered with
+    # the reply, never logged as a delivery.
+    ms = req.get("messages", [])
+    c = ms[-1].get("content") if ms else None
+    return isinstance(c, list) and bool(c) and isinstance(c[-1], dict) \
+        and c[-1].get("type") == "tool_result"
 
 def asked(req):
     # The last user turn's text, so the check can see what was delivered.
@@ -85,9 +109,19 @@ class H(http.server.BaseHTTPRequestHandler):
             req = {}
         if "count_tokens" in self.path:
             return self._json({"input_tokens": 10})
-        with open(os.path.join(D, "asked"), "a") as f:
-            f.write(asked(req).replace("\n", " ") + "\n")
-        msg = {"id": "msg_probe", "type": "message", "role": "assistant",
+        text = asked(req)
+        tool = None
+        if req.get("tools") and not after_tool(req):
+            tool = run_of(text)
+        # A TURN CARRIES THE AGENT'S TOOLS; a side request (a title, a
+        # summary) has none and is answered but not logged.
+        if req.get("tools") and not after_tool(req):
+            with open(os.path.join(D, "asked"), "a") as f:
+                f.write(text.replace("\n", " ") + "\n")
+        # ONE ID PER REPLY: Claude Code merges assistant messages that share
+        # one, and the history then reads as a single tool turn.
+        msg = {"id": "msg_probe_%d" % next(SEQ), "type": "message",
+               "role": "assistant",
                "model": req.get("model", "probe"), "content": [],
                "stop_reason": None, "stop_sequence": None,
                "usage": {"input_tokens": 10, "output_tokens": 1}}
@@ -104,6 +138,8 @@ class H(http.server.BaseHTTPRequestHandler):
             w.write(("event: %s\ndata: %s\n\n"
                      % (name, json.dumps(data))).encode())
             w.flush()
+        if tool:
+            return self._call(ev, msg, tool)
         try:
             ev("message_start", {"type": "message_start", "message": msg})
             ev("content_block_start", {"type": "content_block_start",
@@ -123,6 +159,28 @@ class H(http.server.BaseHTTPRequestHandler):
             pass          # an interrupt hangs up mid-reply
         self.close_connection = True
 
+    def _call(self, ev, msg, cmd):
+        try:
+            ev("message_start", {"type": "message_start", "message": msg})
+            ev("content_block_start", {"type": "content_block_start",
+               "index": 0, "content_block": {
+                   "type": "tool_use", "id": "toolu_probe", "name": "Bash",
+                   "input": {}}})
+            ev("content_block_delta", {"type": "content_block_delta",
+               "index": 0, "delta": {"type": "input_json_delta",
+                                     "partial_json": json.dumps({
+                                         "command": cmd,
+                                         "description": "mux probe"})}})
+            ev("content_block_stop", {"type": "content_block_stop",
+                                      "index": 0})
+            ev("message_delta", {"type": "message_delta",
+               "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+               "usage": {"output_tokens": 3}})
+            ev("message_stop", {"type": "message_stop"})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        self.close_connection = True
+
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 with open(os.path.join(D, "port.new"), "w") as f:
     f.write("%d\n" % srv.server_address[1])
@@ -131,6 +189,9 @@ srv.serve_forever()
 PY
   printf '#!/bin/sh\nexec python3 -I "%s/standin.py" "%s"\n' "$_d" "$_d" \
     >"$_d/serve"
+  printf 'Make auto mode your default permission mode?\tEscape\n' \
+    >"$_d/dialogs"
+  printf 'Enter\n' >"$_d/approve"
   cat >"$_d/launch" <<EOF
 #!/bin/sh
 for _v in \$(env | sed -n 's/^\(CLAUDE[A-Za-z0-9_]*\)=.*/\1/p;
@@ -144,6 +205,7 @@ export XDG_CONFIG_HOME="$_d/home/.config" XDG_CACHE_HOME="$_d/home/.cache"
 export XDG_DATA_HOME="$_d/home/.local/share"
 export XDG_STATE_HOME="$_d/home/.local/state"
 export DISABLE_TELEMETRY=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+mux setup claude --yes >"$_d/setup.log" 2>&1 || exit 1
 cd "$_d/work" && exec claude
 EOF
   chmod +x "$_d/serve" "$_d/launch" ;;

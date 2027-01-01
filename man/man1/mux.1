@@ -716,6 +716,32 @@ key clears it within the three seconds
 .B "mux agent interrupt"
 waits.
 .IP
+THEN DELIVERY, for an agent whose file declares
+.B hooks
+(the recipe wires them with
+.BR "mux setup" ,
+the
+.B mux
+under test first on PATH): the real
+.B mux agent
+verbs, run from a shell in a second window as a peer would, against this
+server as its own partition, with a config and state of the run's own. The
+hooks report an idle record; an idle agent takes a send and
+.B wait \-\-id
+returns when that turn ends; a send during a turn is queued and goes in
+after it; a draft holds a send where there is no stash key, and it goes in
+once the box is empty; a tool call that asks first reads
+.BR blocked ,
+a send then is queued, and once the recipe's approve key is pressed the
+tool itself runs
+.B mux agent self
+(which must name its own pane) and
+.B mux agent send \-\-from
+to its own session, which arrives signed after the queued one; and
+.B mux agent interrupt
+ends a turn, the message queued behind it following. An agent with no
+hooks says the stage does not apply.
+.IP
 How to run the agent alone is a recipe,
 .IR agents/probe/<name> ,
 an executable answering
@@ -725,7 +751,15 @@ and
 (which writes
 .IB DIR /serve
 and
-.IB DIR /launch ;
+.IB DIR /launch ,
+and may write
+.IB DIR /dialogs ,
+lines of a question's text, a tab and the keys that answer it, and
+.IB DIR /approve ,
+the keys that approve a tool's prompt; a message saying
+.BI "RUN: " CMD
+makes the stand\-in answer with one shell tool call running
+.IR CMD ;
 the check feeds
 .IB DIR /delay
 and reads
@@ -744,6 +778,10 @@ runs in Gemini API key mode against a stand\-in Gemini API. agy has no
 switch for its telemetry or plugin catalogue, so its HTTP(S) proxy is the
 stand\-in, which refuses each such request and lists its host in
 .IB DIR /offbox .
+Each approves a tool with its own key; codex's recipe answers Codex's
+review of the wired hooks with "trust all" in its own dialog (mux never
+writes that trust), and claude's declines the offer to make auto mode its
+default, which would run the tool unasked.
 They need
 .BR python3 .
 .IP

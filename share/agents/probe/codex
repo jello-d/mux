@@ -13,6 +13,14 @@
 #                  each request's last user text appended to DIR/asked
 #     DIR/launch   Codex in DIR/work with CODEX_HOME and HOME inside DIR,
 #                  the provider and the folder's trust written in advance
+#     DIR/approve  the keys that approve a tool's permission prompt
+#     DIR/dialogs  its hook review, answered "trust all" (mux never
+#                  records that trust itself: Codex hashes what it ran)
+#
+# `RUN: CMD` in a message makes the stand-in answer with one shell tool
+# call running CMD (the delivery stage's blocked case), and the launch
+# wires mux's hooks with `mux setup`, the `mux` on PATH being the one
+# under test.
 #
 # MEASURED on 0.179.0: with this config the TUI starts straight at its
 # prompt (no login: a custom provider needs no OpenAI auth), `esc to
@@ -29,7 +37,7 @@ prepare)
   _d=${2:?prepare wants a directory}
   mkdir -p "$_d/home/.codex" "$_d/work"
   cat >"$_d/standin.py" <<'PY'
-import http.server, json, os, sys, time
+import http.server, json, os, re, sys, time
 D = sys.argv[1]
 
 def delay():
@@ -37,6 +45,17 @@ def delay():
         return float(open(os.path.join(D, "delay")).read().strip() or 1)
     except (OSError, ValueError):
         return 1.0
+
+def run_of(text):
+    # `RUN: CMD` asks for one shell tool call running CMD.
+    got = re.search(r"RUN: (.*)", text, re.S)
+    return got.group(1).strip() if got else None
+
+def after_tool(req):
+    # The turn's second request, carrying the tool's output: answered
+    # with the reply, never logged as a delivery.
+    items = req.get("input", [])
+    return bool(items) and items[-1].get("type") == "function_call_output"
 
 def asked(req):
     # The last user message's text, so the check can see what was
@@ -80,9 +99,11 @@ class H(http.server.BaseHTTPRequestHandler):
         # A TURN CARRIES THE AGENT'S TOOLS; a side request (the title
         # Codex asks for after the first prompt) has none and is answered
         # but not logged, or it would read as a second delivery.
-        if req.get("tools"):
+        text = asked(req)
+        tool = req.get("tools") and not after_tool(req) and run_of(text)
+        if req.get("tools") and not after_tool(req):
             with open(os.path.join(D, "asked"), "a") as f:
-                f.write(asked(req).replace("\n", " ") + "\n")
+                f.write(text.replace("\n", " ") + "\n")
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
@@ -94,6 +115,8 @@ class H(http.server.BaseHTTPRequestHandler):
             w.write(("event: %s\ndata: %s\n\n"
                      % (data["type"], json.dumps(data))).encode())
             w.flush()
+        if tool:
+            return self._call(ev, tool)
         try:
             ev({"type": "response.created",
                 "response": {"id": "resp_probe", "status": "in_progress"}})
@@ -128,6 +151,35 @@ class H(http.server.BaseHTTPRequestHandler):
             pass          # an interrupt hangs up mid-reply
         self.close_connection = True
 
+    def _call(self, ev, cmd):
+        call = {"type": "function_call", "id": "fc_probe",
+                "call_id": "call_probe", "name": "exec_command",
+                # ESCALATED, so Codex asks first: the approval prompt.
+                "arguments": json.dumps({
+                    "cmd": cmd, "sandbox_permissions": "require_escalated",
+                    "justification": "mux probe"}),
+                "status": "completed"}
+        try:
+            ev({"type": "response.created",
+                "response": {"id": "resp_probe", "status": "in_progress"}})
+            ev({"type": "response.output_item.added", "output_index": 0,
+                "item": dict(call, arguments="", status="in_progress")})
+            ev({"type": "response.output_item.done", "output_index": 0,
+                "item": call})
+            ev({"type": "response.completed",
+                "response": {"id": "resp_probe", "status": "completed",
+                             "output": [call],
+                             "usage": {"input_tokens": 10,
+                                       "input_tokens_details":
+                                           {"cached_tokens": 0},
+                                       "output_tokens": 3,
+                                       "output_tokens_details":
+                                           {"reasoning_tokens": 0},
+                                       "total_tokens": 13}}})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        self.close_connection = True
+
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 with open(os.path.join(D, "port.new"), "w") as f:
     f.write("%d\n" % srv.server_address[1])
@@ -136,6 +188,8 @@ srv.serve_forever()
 PY
   printf '#!/bin/sh\nexec python3 -I "%s/standin.py" "%s"\n' "$_d" "$_d" \
     >"$_d/serve"
+  printf 'Trust all and continue\t2 Enter\n' >"$_d/dialogs"
+  printf 'y\n' >"$_d/approve"
   # THE CONFIG IS WRITTEN AT LAUNCH, when the port is known.
   cat >"$_d/launch" <<EOF
 #!/bin/sh
@@ -148,6 +202,7 @@ cat >"$_d/home/.codex/config.toml" <<CFG
 model = "probe-model"
 model_provider = "probe"
 check_for_update_on_startup = false
+approval_policy = "on-request"
 
 [model_providers.probe]
 name = "probe"
@@ -163,6 +218,7 @@ export CODEX_HOME="$_d/home/.codex" HOME="$_d/home"
 export XDG_CONFIG_HOME="$_d/home/.config" XDG_CACHE_HOME="$_d/home/.cache"
 export XDG_DATA_HOME="$_d/home/.local/share"
 export XDG_STATE_HOME="$_d/home/.local/state"
+mux setup codex --yes >"$_d/setup.log" 2>&1 || exit 1
 cd "$_d/work" && exec codex
 EOF
   chmod +x "$_d/serve" "$_d/launch" ;;

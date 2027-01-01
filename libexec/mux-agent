@@ -1023,10 +1023,13 @@ be interrupted" ;;
         fi ;;
       *) _send_paste; return 0 ;;
     esac
-    mux_dlv_send "${_rp:-global}" "$_spane" "$_sagent" "$_stext" \
-      || _out refused 1 "$_ssess: $MUX_DLV_WHY"
-    _sstashed=$MUX_DLV_STASHED
+    # MARKED FIRST: the turn start this submit causes claims it.
     mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr" "$_sseq"
+    mux_dlv_send "${_rp:-global}" "$_spane" "$_sagent" "$_stext" || {
+      mux_dlv_unmark "${_rp:-global}" "$_spane"
+      _out refused 1 "$_ssess: $MUX_DLV_WHY"
+    }
+    _sstashed=$MUX_DLV_STASHED
     mux_dlv_settle "${_rp:-global}" "$_spane" "$_sseq"
     # --now JOINED THE TURN ALREADY RUNNING, which no turn start will claim.
     [ "$_sstate" != working ] \
@@ -1035,10 +1038,12 @@ be interrupted" ;;
 
   # _send_paste: a dialog's "box" is pasted and submitted as-is.
   _send_paste() {
-    mux_dlv_paste "${_rp:-global}" "$_spane" "$_stext" \
-      || _out refused 1 "could not paste into $_spane"
-    _tx send-keys -t "$_spane" Enter 2>/dev/null || true
     mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr" "$_sseq"
+    mux_dlv_paste "${_rp:-global}" "$_spane" "$_stext" || {
+      mux_dlv_unmark "${_rp:-global}" "$_spane"
+      _out refused 1 "could not paste into $_spane"
+    }
+    _tx send-keys -t "$_spane" Enter 2>/dev/null || true
     mux_dlv_settle "${_rp:-global}" "$_spane" "$_sseq"
   }
 

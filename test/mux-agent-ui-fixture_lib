@@ -1,0 +1,187 @@
+# test/mux-agent-ui-fixture_lib - the fake agent the agent-ui-check tests
+# share: sourced after harness_lib by test/mux-agent-ui-check.t (the screen
+# stage and the run's own contract) and test/mux-agent-ui-delivery.t (the
+# delivery stage, against the fake with hooks); never +x.
+#
+# THE AGENT IS A FAKE TUI in a real scratch tmux server, run through a
+# recipe in the overlay (agents/probe/fake), exactly as the real recipes
+# are run. It draws what Claude Code was measured to draw: rules around a
+# `❯` input line, the busy marker in its footer only while a turn runs over
+# an EMPTY box, a stash on C-s that comes back at submit, the interrupted
+# prompt put back in the box on Escape. FAKE_BUSY moves the marker and
+# FAKE_MERGE sends a stashed draft with the message, the ways an upgrade
+# could break mux. The recipe installed as `hooked` fires hooks (see
+# FAKE_HOOKS in the TUI).
+
+dep_skip cmd python3 'the fake agent'
+MUX_SHARE=$HERE/share MUX_DIR=$T/conf MUX_CACHE=$T/cache
+export MUX_SHARE MUX_DIR MUX_CACHE
+mkdir -p "$MUX_DIR/agents/probe"
+sed -n '/^busy/p; /^key /p; /^input/p' "$HERE/share/agents/claude.agent" \
+  >"$MUX_DIR/agents/fake.agent"
+grep -q '^input-end' "$MUX_DIR/agents/fake.agent" \
+  || fail "the fake agent file lost claude's markers: $(cat \
+"$MUX_DIR/agents/fake.agent")"
+
+cat >"$T/fake-tui.py" <<'PY'
+import os, select, subprocess, sys, termios, time, tty
+D = sys.argv[1]
+MARK = os.environ.get("FAKE_BUSY", "esc to interrupt")
+# FAKE_HOOKS: fire Claude's events through the real `mux agent-hook` (no
+# hook for an interrupt, as measured), and take `RUN: CMD` as a tool call
+# that asks first: `y` runs it. FAKE_PACE: a turn is PACE x delay seconds.
+HOOKS = os.environ.get("FAKE_HOOKS")
+PACE = float(os.environ.get("FAKE_PACE", "3"))
+pending = None
+# The hooked fake raises a DIALOG over its prompt 1.5s after drawing it, as
+# Codex raises its hook review: nothing else is drawn until `t` answers it.
+dialog, raise_at = False, (time.time() + 1.5 if HOOKS else None)
+if HOOKS:
+    # mux finds an agent by its PROCESS name, as it finds `claude`: the
+    # stale-turn repair and the approval check look for it.
+    import ctypes
+    ctypes.CDLL(None).prctl(15, HOOKS.encode(), 0, 0, 0)
+
+def hook(event):
+    if HOOKS:
+        subprocess.run(["mux", "agent-hook", event], input=b"{}",
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+fd = 0
+tty.setraw(fd)
+os.write(1, b"\x1b[?2004h")
+box, stash, log, end, msg = "", None, [], None, ""
+
+def delay():
+    try:
+        return float(open(os.path.join(D, "delay")).read())
+    except (OSError, ValueError):
+        return 1.0
+
+def draw():
+    if dialog:
+        os.write(1, b"\x1b[H\x1b[2JHooks need review\r\n"
+                 b"  2. Trust all and continue\r\n")
+        return
+    lines = log[-8:] + (["* Working..."] if end else []) \
+        + (["Run this command? (y)"] if pending else [])
+    foot = "  auto mode" + (" - " + MARK if end and not box else "")
+    s = "\x1b[H\x1b[2J" + "\r\n".join(lines) + "\r\n" + "\u2500" * 30 \
+        + "\r\n\u276f " + box + "\r\n" + "\u2500" * 30 + "\r\n" + foot
+    os.write(1, s.encode())
+
+def submit():
+    global box, stash, end, msg, pending
+    if not box or end or pending:
+        return
+    msg, box = box, ""
+    if os.environ.get("FAKE_MERGE") and stash is not None:
+        msg, stash = stash + " " + msg, None
+    # THE TURN START FIRES FIRST, as the real agents' do before they ask
+    # the model (the stand-in's log is the model's side).
+    hook("UserPromptSubmit")
+    with open(os.path.join(D, "asked"), "a") as f:
+        f.write(msg + "\n")
+    log.append("> " + msg)
+    if HOOKS and msg.startswith("RUN: "):
+        pending = msg[5:]
+        hook("PermissionRequest")
+        return
+    end = time.time() + PACE * delay()
+    if stash is not None:
+        box, stash = stash, None
+
+buf = b""
+hook("SessionStart")
+draw()
+while True:
+    r, _, _ = select.select([fd], [], [], 0.2)
+    if r:
+        buf += os.read(fd, 4096)
+        if buf == b"\x1b":
+            r, _, _ = select.select([fd], [], [], 0.1)
+            if not r:
+                buf = b""
+                if end:
+                    end = None
+                    log.append("Interrupted")
+                    # Claude puts the prompt back; codex and agy (no stash
+                    # key, as the hooked fake has) do not.
+                    if not HOOKS:
+                        box = box or msg
+                draw()
+                continue
+            buf += os.read(fd, 4096)
+    while buf:
+        if dialog:
+            dialog = buf[:1] != b"t"
+            buf = buf[1:]
+            continue
+        if pending and buf[:1] == b"y":
+            subprocess.run(["sh", "-c", pending])
+            pending = None
+            hook("PostToolUse")
+            end = time.time() + PACE * delay()
+            buf = buf[1:]
+            continue
+        if buf.startswith(b"\x1b[200~"):
+            i = buf.find(b"\x1b[201~")
+            if i < 0:
+                break
+            box += buf[6:i].decode("utf-8", "replace")
+            buf = buf[i + 6:]
+        elif buf[:1] == b"\r":
+            submit(); buf = buf[1:]
+        elif buf[:1] == b"\x13":
+            if box:
+                stash, box = box, ""
+            elif stash is not None:
+                box, stash = stash, None
+            buf = buf[1:]
+        elif buf[:1] == b"\x15":
+            box = ""; buf = buf[1:]
+        elif buf[:1] == b"\x1b":
+            buf = buf[1:]
+        else:
+            c = buf[:1].decode("utf-8", "replace")
+            if c.isprintable():
+                box += c
+            buf = buf[1:]
+    if raise_at and time.time() >= raise_at:
+        dialog, raise_at = True, None
+    if end and time.time() >= end:
+        end = None
+        log.append("* PROBE-REPLY")
+        hook("Stop")
+    draw()
+PY
+
+# The recipe, as the shipped one's contract reads (share/agents/probe/
+# claude): `version`, `prepare DIR` writing DIR/serve and DIR/launch. Each
+# call is logged, so a skipped run is seen to start nothing.
+cat >"$MUX_DIR/agents/probe/fake" <<EOF
+#!/bin/sh
+set -eu
+printf '%s\n' "\$*" >>"$T/calls"
+case \$1 in
+version) [ -z "\${FAKE_GONE:-}" ] || exit 1; echo "\${FAKE_VERSION:-1.0}" ;;
+prepare)
+  printf '#!/bin/sh\necho 1 >"%s/port"\nexec sleep 300\n' "\$2" >"\$2/serve"
+  _env=
+  [ "\${0##*/}" != hooked ] || _env='FAKE_HOOKS=hooked FAKE_PACE=1 '
+  printf '#!/bin/sh\n%sexec python3 -I "%s" "%s"\n' "\$_env" \
+    "$T/fake-tui.py" "\$2" >"\$2/launch"
+  printf 'y\n' >"\$2/approve"
+  [ "\${0##*/}" != hooked ] \
+    || printf 'Trust all and continue\tt\n' >"\$2/dialogs"
+  chmod +x "\$2/serve" "\$2/launch"
+  [ -z "\${FAKE_OFFBOX:-}" ] || printf 'a.example\nb.example\na.example\n' \
+    >"\$2/offbox" ;;
+esac
+EOF
+chmod +x "$MUX_DIR/agents/probe/fake"
+
+CHK=$HERE/libexec/mux-agent-ui-check
+run() { RC=0; "$CHK" "$@" >"$T/out" 2>&1 || RC=$?; OUT=$(cat "$T/out"); }
+eq() { [ "$2" = "$3" ] || fail "$1: got [$2] want [$3]
+$OUT"; }
+oks() { grep -c '^  \[OK\]' "$T/out" || :; }

@@ -14,6 +14,12 @@
 #                  each turn's user text appended to DIR/asked
 #     DIR/launch   agy in DIR/work with HOME inside DIR, onboarding and the
 #                  folder's trust recorded in advance
+#     DIR/approve  the keys that approve a tool's permission prompt
+#
+# `RUN: CMD` in a message makes the stand-in answer with one shell tool
+# call running CMD (the delivery stage's blocked case), and the launch
+# wires mux's hooks with `mux setup`, the `mux` on PATH being the one
+# under test.
 #
 # NOTHING LEAVES THE BOX, MEASURED RATHER THAN HOPED: agy has no switch for
 # its telemetry (play.googleapis.com) or its plugin catalogue
@@ -64,6 +70,19 @@ def asked(req):
                         re.S)
         return got.group(1) if got else text
     return ""
+
+def run_of(text):
+    # `RUN: CMD` asks for one run_command tool call running CMD.
+    got = re.search(r"RUN: (.*)", text, re.S)
+    return got.group(1).strip() if got else None
+
+def after_tool(req):
+    # The turn's second request, carrying the tool's result: answered
+    # with the reply, never logged as a delivery.
+    cs = req.get("contents", [])
+    parts = cs[-1].get("parts", []) if cs else []
+    return bool(parts) and isinstance(parts[-1], dict) \
+        and "functionResponse" in parts[-1]
 
 def chunk(text, finish=None):
     c = {"content": {"role": "model", "parts": [{"text": text}]},
@@ -120,13 +139,29 @@ class H(http.server.BaseHTTPRequestHandler):
         # A TURN CARRIES THE AGENT'S TOOLS; a side request (the title) has
         # none and is answered but not logged, or it would read as a
         # second delivery.
-        if req.get("tools"):
+        text = asked(req)
+        tool = None
+        if req.get("tools") and not after_tool(req):
+            tool = run_of(text)
             with open(os.path.join(D, "asked"), "a") as f:
-                f.write(asked(req).replace("\n", " ") + "\n")
+                f.write(text.replace("\n", " ") + "\n")
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
         w = self.wfile
+        if tool:
+            call = {"functionCall": {"name": "run_command", "args": {
+                "CommandLine": tool, "toolSummary": "mux probe",
+                "WaitMsBeforeAsync": 5000}}}
+            c = chunk("", "STOP")
+            c["candidates"][0]["content"]["parts"] = [call]
+            try:
+                w.write(("data: %s\r\n\r\n" % json.dumps(c)).encode())
+                w.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            self.close_connection = True
+            return
         try:
             pieces = ("PROBE", "-", "REPLY")
             for i, piece in enumerate(pieces):
@@ -147,6 +182,7 @@ srv.serve_forever()
 PY
   printf '#!/bin/sh\nexec python3 -I "%s/standin.py" "%s"\n' "$_d" "$_d" \
     >"$_d/serve"
+  printf 'Enter\n' >"$_d/approve"
   cat >"$_d/launch" <<EOF
 #!/bin/sh
 for _v in \$(env | sed -n 's/^\(GEMINI[A-Za-z0-9_]*\)=.*/\1/p;
@@ -162,6 +198,7 @@ export AGY_CLI_DISABLE_AUTO_UPDATE=1 HOME="$_d/home"
 export XDG_CONFIG_HOME="$_d/home/.config" XDG_CACHE_HOME="$_d/home/.cache"
 export XDG_DATA_HOME="$_d/home/.local/share"
 export XDG_STATE_HOME="$_d/home/.local/state"
+mux setup agy --yes >"$_d/setup.log" 2>&1 || exit 1
 cd "$_d/work" && exec agy --settings '{"modelProvider": "gemini"}'
 EOF
   chmod +x "$_d/serve" "$_d/launch" ;;

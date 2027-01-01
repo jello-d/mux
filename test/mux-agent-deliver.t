@@ -55,6 +55,8 @@ case $_j in
       fi ;;
     Enter)
       if [ -s "$TX/box" ]; then
+        # MARKAT: was the send's `.sent` mark there as the key went in?
+        [ ! -f "${MARKAT:-/nonexistent}" ] || echo marked >>"$TX/marked"
         { cat "$TX/box"; echo; echo '--'; } >>"$TX/submitted"; : >"$TX/box"
         if [ -s "$TX/stash" ]; then
           mv "$TX/stash" "$TX/box"; : >"$TX/stash"
@@ -62,7 +64,7 @@ case $_j in
       fi ;;
     esac
   done ;;
-*load-buffer*) cat >"$TX/buf" ;;
+*load-buffer*) [ -z "${LOADFAIL:-}" ] || exit 1; cat >"$TX/buf" ;;
 *paste-buffer*) cat "$TX/buf" >>"$TX/box" ;;
 *delete-buffer*) ;;
 *'#{pane_pid}'*) printf '%s\n' "${PANEPID:-}" ;;
@@ -363,6 +365,26 @@ agent_rec "$REC" blocked %4 500 sess
 cas 500 >/dev/null
 eq cas-not-working "$(cut -d' ' -f1,4 "$REC")" 'blocked 500'
 eq cas-bad-epoch "$(cas soon)" 2
+
+# THE MARK IS THERE WHEN THE KEY GOES IN: a turn start that fires at once
+# claims it on the transition into working, once, and `wait --id` stands
+# on that claim. A delivery that fails takes the mark back.
+agent_rec "$REC" idle %4 100 sess
+rm -f "$REC.sent" "$TX/marked"
+_id=$(enq %4 - 'marked first')
+: >"$TX/submitted"; setbox ''
+MARKAT=$REC.sent "$HERE/libexec/mux-agent-flush" global %4
+eq flush-marked-first "$(cat "$TX/marked" 2>/dev/null)" marked
+agent_rec "$REC" idle %4 100 sess
+rm -f "$REC.sent"
+_id=$(enq %4 - 'will not paste')
+: >"$TX/submitted"; setbox ''
+LOADFAIL=1 "$HERE/libexec/mux-agent-flush" global %4
+[ -e "$REC.sent" ] && fail "a delivery that failed left its mark behind"
+[ -n "$(mux_dlv_oldest "$QD")" ] || fail "a failed delivery lost the message"
+: >"$TX/submitted"; setbox ''
+"$HERE/libexec/mux-agent-flush" global %4
+eq failed-then-delivered "$(head -1 "$TX/submitted")" 'will not paste'
 
 # A HUMAN session holds the message: the gate is asked again at delivery.
 agent_rec "$REC" idle %4 100 sess

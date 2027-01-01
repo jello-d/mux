@@ -10319,9 +10319,9 @@ MUX_ST_TEXT_MAX=999
 %file libexec/mux-agent-flush
 %run sh test/mux-agent-deliver.t
 %old
-  mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq"
+mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq" "${_qo:-}"
 %new
-  mux_dlv_mark "$_ns" "$_pane" "${_from:--}"
+mux_dlv_mark "$_ns" "$_pane" "${_from:--}"
 %expect turn-claimed
 %end
 
@@ -11912,4 +11912,114 @@ MUX_SHARE=${_self%/*}/../share
 %new
   AfterAgent)       set -- working ;;
 %expect AfterAgent mapped to
+%end
+
+%mutation flush-marks-after-submit
+%file libexec/mux-agent-flush
+%run sh test/mux-agent-deliver.t
+%old
+mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq" "${_qo:-}"
+if mux_dlv_send "$_ns" "$_pane" "$_agent" "$_text"; then
+  mux_dlv_finish "$(mux_agent_queue_root "$_ns")" "$_qd" "$_seq"
+%new
+if mux_dlv_send "$_ns" "$_pane" "$_agent" "$_text"; then
+  mux_dlv_finish "$(mux_agent_queue_root "$_ns")" "$_qd" "$_seq"
+  mux_dlv_mark "$_ns" "$_pane" "${_from:--}" "$_seq" "${_qo:-}"
+%expect flush-marked-first
+%end
+
+%mutation flush-failed-keeps-mark
+%file libexec/mux-agent-flush
+%run sh test/mux-agent-deliver.t
+%old
+  mux_dlv_unmark "$_ns" "$_pane"
+%new
+  :
+%expect left its mark behind
+%end
+
+%mutation send-marks-after-submit
+%file libexec/mux-agent
+%run sh test/mux-agent-send.t
+%old
+    mux_dlv_mark "${_rp:-global}" "$_spane" "$_sfaddr" "$_sseq"
+    mux_dlv_send "${_rp:-global}" "$_spane" "$_sagent" "$_stext" || {
+%new
+    mux_dlv_send "${_rp:-global}" "$_spane" "$_sagent" "$_stext" || {
+%expect mark-first
+%end
+
+%mutation ui-check-dialog-unanswered
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-delivery.t
+%old
+  _dk=$(_dialog) || return 1
+%new
+  return 1
+%expect hooked
+%end
+
+%mutation ui-check-prompt-on-one-look
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-delivery.t
+%old
+  _at_prompt || return 1
+  sleep 2
+  ! _answer || return 1
+  _at_prompt
+%new
+  _at_prompt
+%expect hooked
+%end
+
+%mutation ui-check-stage-never-runs
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-delivery.t
+%old
+if [ -n "$(mux_agent_defs "$_agent" hooks)" ]; then
+%new
+if false; then
+%expect hooked
+%end
+
+%mutation ui-check-hooks-reach-another-mux
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-delivery.t
+%old
+XDG_RUNTIME_DIR=$_mx/run MUX_AUDIT=none PATH=$_libexec/../bin:$PATH
+%new
+XDG_RUNTIME_DIR=$_mx/run MUX_AUDIT=none
+%expect hooked
+%end
+
+%mutation ui-check-never-approves
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-delivery.t
+%old
+  mux_dlv_keys "$_sock" "$_pane" "$_ak" || :
+%new
+  :
+%expect hooked
+%end
+
+%mutation ui-check-held-send-never-flushed
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-delivery.t
+%old
+    "$_libexec/mux-agent-flush" "$_sock" "$_pane" >/dev/null 2>&1 || :
+%new
+    :
+%expect hooked
+%end
+
+%mutation ui-check-queue-not-asked
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-delivery.t
+%old
+  if [ "$(_jf status "$_o")" = queued ]; then
+    _ok "a send during a working turn was queued ($_id)"
+%new
+  if [ "$(_jf status "$_o")" = queued ] && false; then
+    _ok "a send during a working turn was queued ($_id)"
+%expect hooked
 %end

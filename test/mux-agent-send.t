@@ -151,6 +151,16 @@ for _bf in --now --no-enter; do
     && fail "$_bf typed into a blocked pane: $(cat "$CAPLOG")"
 done
 
+# --- THE MARK GOES IN BEFORE THE KEYS --------------------------------------
+# A turn start that fires within milliseconds of the submit key claims the
+# `.sent` mark on its transition into working, once: a mark written after
+# the keys was never claimed, and `wait --id` never saw the turn.
+rm -f "$CAPLOG.marked"
+_mrec=$XDG_RUNTIME_DIR/mux/agent-state/global/8
+MARKAT=$_mrec.sent run send ahead 'marked first'; unset MARKAT
+eq mark-first-rc "$RC:$(jq 'd["delivery"]')" 0:submitted
+eq mark-first "$(cat "$CAPLOG.marked" 2>/dev/null)" marked
+
 # --- HUMAN REFUSES IN EVERY STATE ----------------------------------------
 # `bravo` is WORKING, which a hybrid session takes. A human one takes
 # nothing from an agent: idle or working, no paste reaches it.
