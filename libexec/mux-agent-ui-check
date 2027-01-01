@@ -15,11 +15,11 @@
 # So this runs the REAL agent in a scratch tmux server and asks each one,
 # the way mux itself asks: the box through mux_dlv_box, delivery through
 # mux_dlv_send, the marker through mux_agent_at_prompt. The agent runs
-# against a recipe in `share/agents/probe/AGENT` (see that file): Claude's
-# talks to a local stand-in for its API, so a run needs no account, sends
-# nothing off the box and costs nothing. An integrator calls it when the
-# agent is upgraded (`--if-changed` passes at once for a version that
-# already passed here).
+# against a recipe in `share/agents/probe/AGENT` (see that file): each
+# shipped one talks to a local stand-in for its agent's API, so a run
+# needs no account, sends nothing off the box and costs nothing. An
+# integrator calls it when the agent is upgraded (`--if-changed` passes at
+# once for a version that already passed here).
 #
 # Prints `[OK]`/`[FAIL]` per question, each saying what it measured;
 # exit 0 all passed, 1 any failed or the run could not be made (no
@@ -85,6 +85,7 @@ _busy=$(mux_agent_def "$_agent" busy)
 _in=$(mux_agent_def "$_agent" input)
 _isub=$(mux_agent_def "$_agent" key submit)
 _iint=$(mux_agent_def "$_agent" key interrupt)
+_istash=$(mux_agent_def "$_agent" key stash)
 [ -n "$_busy" ] || _stop "$_agent declares no busy marker: nothing to check"
 [ -n "$_in" ] || _stop "$_agent declares no input marker: nothing to check"
 
@@ -160,10 +161,20 @@ _box=$(mux_dlv_box "$_sock" "$_pane" "$_agent")
 if [ "$_box" = text ]; then _ok "a typed draft reads as text"
 else _bad "a typed draft reads [$_box], not text"; _tail; fi
 
+_empty() { [ "$(mux_dlv_box "$_sock" "$_pane" "$_agent")" = empty ]; }
+
 # 3. DELIVERY, exactly as `send` does it: the draft set aside, the
 #    message alone submitted, the draft back once the reply is in. (With
 #    a draft in the box the busy marker proves nothing either way, which
 #    mux_agent_at_prompt allows for, so this turn is timed by its reply.)
+#    An agent with NO STASH KEY never has a draft typed over (`send`
+#    queues instead), so there is nothing to set aside: the draft is
+#    cleared and the message delivered into an empty box.
+if [ -z "$_istash" ]; then
+  _ok "no stash key declared: send queues over a draft, never types over it"
+  _t send-keys -t "$_pane" C-u 2>/dev/null || :
+  _until 3 _empty || { _bad "C-u did not empty the box"; _tail; }
+fi
 printf '1\n' >"$_d/delay"
 if mux_dlv_send "$_sock" "$_pane" "$_agent" "mux probe one"; then
   _ok "delivered with ${_isub:-?} (box $MUX_DLV_BOX, stashed" \
@@ -182,14 +193,15 @@ case $_asked in
   '') _bad "the agent never reached the stand-in (no request logged)" ;;
   *) _bad "the agent sent [$_asked], not the message" ;;
 esac
-_box=$(mux_dlv_box "$_sock" "$_pane" "$_agent")
-if [ "$_box" = text ]; then _ok "the draft came back, and reads as text"
-else _bad "the draft did not come back (box reads [$_box])"; _tail; fi
+if [ -n "$_istash" ]; then
+  _box=$(mux_dlv_box "$_sock" "$_pane" "$_agent")
+  if [ "$_box" = text ]; then _ok "the draft came back, and reads as text"
+  else _bad "the draft did not come back (box reads [$_box])"; _tail; fi
+fi
 
 # 4. OVER AN EMPTY BOX THE MARKER IS THE TURN: shown while it runs, gone
 #    when it ends. This is what the stale-turn repair stands on.
 _t send-keys -t "$_pane" C-u 2>/dev/null || :
-_empty() { [ "$(mux_dlv_box "$_sock" "$_pane" "$_agent")" = empty ]; }
 _until 3 _empty || { _bad "C-u did not empty the box"; _tail; }
 printf '2\n' >"$_d/delay"
 mux_dlv_send "$_sock" "$_pane" "$_agent" "mux probe two" \
@@ -214,6 +226,13 @@ if _until 10 _busy_shown; then
   fi
 else
   _bad "the third turn never showed its busy marker"; _tail
+fi
+
+# WHAT THE RECIPE KEPT ON THE BOX: a recipe that proxies the agent
+# through its stand-in lists in DIR/offbox each request it refused.
+if [ -s "$_d/offbox" ]; then
+  _ok "refused $(wc -l <"$_d/offbox" | tr -d ' ') request(s) bound off" \
+    "the box: $(sort -u "$_d/offbox" | tr '\n' ' ')"
 fi
 
 if [ "$_fails" -eq 0 ]; then

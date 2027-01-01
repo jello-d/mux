@@ -1,0 +1,171 @@
+#!/bin/sh
+# share/agents/probe/agy: how `mux agent-ui-check agy` runs the Antigravity
+# CLI with no account and nothing sent off the box: Gemini API key mode
+# (`modelProvider: "gemini"`, for this session only) pointed at a local
+# stand-in for the Gemini API that streams one slow reply per request. The
+# core asks only this file what is agy-specific.
+#
+#   agy version       the installed version, one line; non-zero when there
+#                     is no `agy` on PATH
+#   agy prepare DIR   writes DIR/serve and DIR/launch:
+#     DIR/serve    the stand-in on 127.0.0.1, an OS-chosen port written to
+#                  DIR/port once it listens; each reply's three pieces are
+#                  spaced by the seconds in DIR/delay (read per request);
+#                  each turn's user text appended to DIR/asked
+#     DIR/launch   agy in DIR/work with HOME inside DIR, onboarding and the
+#                  folder's trust recorded in advance
+#
+# NOTHING LEAVES THE BOX, MEASURED RATHER THAN HOPED: agy has no switch for
+# its telemetry (play.googleapis.com) or its plugin catalogue
+# (www.gstatic.com), so its HTTP(S) proxy is the stand-in too, which
+# refuses every proxied request and writes the host it was for to
+# DIR/offbox. Go never proxies 127.0.0.1, so the model calls still arrive.
+#
+# MEASURED on 1.6.7: with this HOME the TUI starts straight at its prompt,
+# `esc to cancel` shows for the whole turn, and each turn is one POST
+# .../models/<model>:streamGenerateContent?alt=sse carrying tools, the
+# text typed inside <USER_REQUEST> tags; the first also draws a tool-less
+# request for the conversation's title.
+set -eu
+
+case ${1:-} in
+version)
+  command -v agy >/dev/null 2>&1 || exit 1
+  agy --version 2>/dev/null | sed -n '1s/^[^0-9]*\([0-9][0-9.]*\).*/\1/p' ;;
+prepare)
+  _d=${2:?prepare wants a directory}
+  _c=$_d/home/.gemini/antigravity-cli
+  mkdir -p "$_c/cache" "$_d/work"
+  # ONBOARDING AND TRUST, as agy records them once a human has answered:
+  # the onboarding flags in its cache, the folder in its settings. Its
+  # data-sharing question is not asked, so nothing is agreed to here.
+  printf '{"consumerOnboardingComplete": true, %s}\n' \
+    '"enterpriseOnboardingComplete": false, "onboardingComplete": true' \
+    >"$_c/cache/onboarding.json"
+  printf '{"trustedWorkspaces": ["%s"]}\n' "$_d/work" >"$_c/settings.json"
+  cat >"$_d/standin.py" <<'PY'
+import http.server, json, os, re, sys, time
+D = sys.argv[1]
+
+def delay():
+    try:
+        return float(open(os.path.join(D, "delay")).read().strip() or 1)
+    except (OSError, ValueError):
+        return 1.0
+
+def asked(req):
+    # The last user turn's text, unwrapped from agy's <USER_REQUEST>.
+    for m in reversed(req.get("contents", [])):
+        if m.get("role") != "user":
+            continue
+        text = " ".join(p.get("text", "") for p in m.get("parts", [])
+                        if isinstance(p, dict))
+        got = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", text,
+                        re.S)
+        return got.group(1) if got else text
+    return ""
+
+def chunk(text, finish=None):
+    c = {"content": {"role": "model", "parts": [{"text": text}]},
+         "index": 0}
+    if finish:
+        c["finishReason"] = finish
+    return {"candidates": [c], "modelVersion": "probe",
+            "usageMetadata": {"promptTokenCount": 10,
+                              "candidatesTokenCount": 3,
+                              "totalTokenCount": 13}}
+
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def _refuse(self, host):
+        with open(os.path.join(D, "offbox"), "a") as f:
+            f.write(host + "\n")
+        self.send_response(403)
+        self.send_header("content-length", "0")
+        self.end_headers()
+        self.close_connection = True
+
+    def do_CONNECT(self):
+        self._refuse(self.path.rsplit(":", 1)[0])
+
+    def _offbox(self):
+        # A proxied plain-HTTP request names its absolute URL.
+        if self.path.startswith("http"):
+            self._refuse(self.path.split("/")[2])
+            return True
+        return False
+
+    def do_GET(self):
+        if self._offbox():
+            return
+        body = b"{}"
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        if self._offbox():
+            return
+        n = int(self.headers.get("content-length", 0) or 0)
+        try:
+            req = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            req = {}
+        # A TURN CARRIES THE AGENT'S TOOLS; a side request (the title) has
+        # none and is answered but not logged, or it would read as a
+        # second delivery.
+        if req.get("tools"):
+            with open(os.path.join(D, "asked"), "a") as f:
+                f.write(asked(req).replace("\n", " ") + "\n")
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+        w = self.wfile
+        try:
+            pieces = ("PROBE", "-", "REPLY")
+            for i, piece in enumerate(pieces):
+                time.sleep(delay())
+                last = i == len(pieces) - 1
+                w.write(("data: %s\r\n\r\n" % json.dumps(
+                    chunk(piece, "STOP" if last else None))).encode())
+                w.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass          # an interrupt hangs up mid-reply
+        self.close_connection = True
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+with open(os.path.join(D, "port.new"), "w") as f:
+    f.write("%d\n" % srv.server_address[1])
+os.rename(os.path.join(D, "port.new"), os.path.join(D, "port"))
+srv.serve_forever()
+PY
+  printf '#!/bin/sh\nexec python3 -I "%s/standin.py" "%s"\n' "$_d" "$_d" \
+    >"$_d/serve"
+  cat >"$_d/launch" <<EOF
+#!/bin/sh
+for _v in \$(env | sed -n 's/^\(GEMINI[A-Za-z0-9_]*\)=.*/\1/p;
+  s/^\(GOOGLE[A-Za-z0-9_]*\)=.*/\1/p; s/^\(AGY[A-Za-z0-9_]*\)=.*/\1/p;
+  s/^\([A-Za-z_]*_[Pp][Rr][Oo][Xx][Yy]\)=.*/\1/p'); do
+  unset "\$_v"
+done
+read -r _p <"$_d/port"
+export GEMINI_API_KEY=probe-key GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:\$_p
+export HTTPS_PROXY=http://127.0.0.1:\$_p HTTP_PROXY=http://127.0.0.1:\$_p
+export https_proxy=\$HTTPS_PROXY http_proxy=\$HTTP_PROXY NO_PROXY= no_proxy=
+export AGY_CLI_DISABLE_AUTO_UPDATE=1 HOME="$_d/home"
+export XDG_CONFIG_HOME="$_d/home/.config" XDG_CACHE_HOME="$_d/home/.cache"
+export XDG_DATA_HOME="$_d/home/.local/share"
+export XDG_STATE_HOME="$_d/home/.local/state"
+cd "$_d/work" && exec agy --settings '{"modelProvider": "gemini"}'
+EOF
+  chmod +x "$_d/serve" "$_d/launch" ;;
+*)
+  echo "usage: agy version | agy prepare DIR" >&2
+  exit 2 ;;
+esac

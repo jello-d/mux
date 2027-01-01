@@ -122,7 +122,9 @@ prepare)
   printf '#!/bin/sh\necho 1 >"%s/port"\nexec sleep 300\n' "\$2" >"\$2/serve"
   printf '#!/bin/sh\nexec python3 -I "%s" "%s"\n' "$T/fake-tui.py" "\$2" \
     >"\$2/launch"
-  chmod +x "\$2/serve" "\$2/launch" ;;
+  chmod +x "\$2/serve" "\$2/launch"
+  [ -z "\${FAKE_OFFBOX:-}" ] || printf 'a.example\nb.example\na.example\n' \
+    >"\$2/offbox" ;;
 esac
 EOF
 chmod +x "$MUX_DIR/agents/probe/fake"
@@ -161,6 +163,26 @@ grep -q '^  \[FAIL\] the draft was sent WITH' "$T/out" \
   || fail "moved-merged: $OUT"
 case $OUT in *'2.0: 4 check(s) FAILED'*) ;; *) fail "moved-count: $OUT" ;; esac
 eq moved-stamp-kept "$(cat "$MUX_CACHE/agent-ui/fake.version")" 1.0
+
+# NO STASH KEY (codex, agy): `send` queues over a draft rather than set it
+# aside, so the check says so, clears the draft, delivers into an empty
+# box, and does not ask for a draft back.
+grep -v '^key stash' "$MUX_DIR/agents/fake.agent" \
+  >"$MUX_DIR/agents/nostash.agent"
+cp "$MUX_DIR/agents/probe/fake" "$MUX_DIR/agents/probe/nostash"
+run nostash
+eq nostash-rc "$RC" 0
+eq nostash-oks "$(oks)" 9
+grep -q '^  \[OK\]   no stash key declared' "$T/out" \
+  || fail "nostash-says: $OUT"
+grep -q 'the agent sent the message alone' "$T/out" \
+  || fail "nostash-delivered: $OUT"
+grep -q 'draft came back' "$T/out" && fail "nostash-asked-for-draft: $OUT"
+
+# WHAT A RECIPE REFUSED TO LET OFF THE BOX is reported, counted.
+export FAKE_OFFBOX=1; run nostash; unset FAKE_OFFBOX
+_want='refused 3 request(s) bound off the box: a.example b.example'
+grep -qF "[OK]   $_want" "$T/out" || fail "offbox-reported: $OUT"
 
 # NOT INSTALLED, NO RECIPE, NO AGENT FILE: failures that say so, never a
 # quiet pass.

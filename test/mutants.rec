@@ -11784,3 +11784,53 @@ pass
                deps_report "$_root/share/deps" '  ' || RC=1
 %expect names no remedy
 %end
+%mutation ui-check-nostash-types-over-the-draft
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-check.t
+%old
+if [ -z "$_istash" ]; then
+  _ok "no stash key declared
+%new
+if false; then
+  _ok "no stash key declared
+%expect nostash-rc
+%end
+%mutation ui-check-nostash-keeps-the-draft
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-check.t
+%old
+  _ok "no stash key declared: send queues over a draft, never types over it"
+  _t send-keys -t "$_pane" C-u 2>/dev/null || :
+%new
+  _ok "no stash key declared: send queues over a draft, never types over it"
+%expect nostash-rc
+%end
+%mutation ui-check-nostash-wants-the-draft-back
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-check.t
+%old
+if [ -n "$_istash" ]; then
+  _box=$(mux_dlv_box
+%new
+if true; then
+  _box=$(mux_dlv_box
+%expect nostash-rc
+%end
+%mutation ui-check-offbox-unreported
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-check.t
+%old
+if [ -s "$_d/offbox" ]; then
+%new
+if false; then
+%expect offbox-reported
+%end
+%mutation ui-check-offbox-counts-hosts
+%file libexec/mux-agent-ui-check
+%run sh test/mux-agent-ui-check.t
+%old
+$(wc -l <"$_d/offbox" | tr -d ' ')
+%new
+$(sort -u "$_d/offbox" | wc -l | tr -d ' ')
+%expect offbox-reported
+%end

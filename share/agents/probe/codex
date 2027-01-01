@@ -1,0 +1,172 @@
+#!/bin/sh
+# share/agents/probe/codex: how `mux agent-ui-check codex` runs the Codex
+# CLI with no account and no network: a custom model provider pointed at a
+# local stand-in for the Responses API that streams one slow reply per
+# request. The core asks only this file what is Codex-specific.
+#
+#   codex version       the installed version, one line; non-zero when
+#                       there is no `codex` on PATH
+#   codex prepare DIR   writes DIR/serve and DIR/launch:
+#     DIR/serve    the stand-in on 127.0.0.1, an OS-chosen port written to
+#                  DIR/port once it listens; each reply's three pieces are
+#                  spaced by the seconds in DIR/delay (read per request);
+#                  each request's last user text appended to DIR/asked
+#     DIR/launch   Codex in DIR/work with CODEX_HOME and HOME inside DIR,
+#                  the provider and the folder's trust written in advance
+#
+# MEASURED on 0.179.0: with this config the TUI starts straight at its
+# prompt (no login: a custom provider needs no OpenAI auth), `esc to
+# interrupt` shows for the whole turn, and each turn is one streamed
+# POST /v1/responses (with its tools) whose last user message is the text
+# typed; the first also draws a tool-less request for the task's title.
+set -eu
+
+case ${1:-} in
+version)
+  command -v codex >/dev/null 2>&1 || exit 1
+  codex --version 2>/dev/null | sed -n '1s/^codex-cli //p' ;;
+prepare)
+  _d=${2:?prepare wants a directory}
+  mkdir -p "$_d/home/.codex" "$_d/work"
+  cat >"$_d/standin.py" <<'PY'
+import http.server, json, os, sys, time
+D = sys.argv[1]
+
+def delay():
+    try:
+        return float(open(os.path.join(D, "delay")).read().strip() or 1)
+    except (OSError, ValueError):
+        return 1.0
+
+def asked(req):
+    # The last user message's text, so the check can see what was
+    # delivered (Codex sends its environment context as an earlier one).
+    for m in reversed(req.get("input", [])):
+        if m.get("type", "message") != "message" or m.get("role") != "user":
+            continue
+        c = m.get("content")
+        if isinstance(c, str):
+            return c
+        return " ".join(b.get("text", "") for b in c or []
+                        if isinstance(b, dict)
+                        and b.get("type") == "input_text")
+    return ""
+
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self._json({"data": [], "models": []})
+
+    def do_POST(self):
+        n = int(self.headers.get("content-length", 0) or 0)
+        try:
+            req = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            req = {}
+        if not self.path.rstrip("/").endswith("/responses"):
+            return self._json({})
+        # A TURN CARRIES THE AGENT'S TOOLS; a side request (the title
+        # Codex asks for after the first prompt) has none and is answered
+        # but not logged, or it would read as a second delivery.
+        if req.get("tools"):
+            with open(os.path.join(D, "asked"), "a") as f:
+                f.write(asked(req).replace("\n", " ") + "\n")
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+        w = self.wfile
+        item = {"type": "message", "id": "msg_probe", "role": "assistant",
+                "status": "in_progress", "content": []}
+
+        def ev(data):
+            w.write(("event: %s\ndata: %s\n\n"
+                     % (data["type"], json.dumps(data))).encode())
+            w.flush()
+        try:
+            ev({"type": "response.created",
+                "response": {"id": "resp_probe", "status": "in_progress"}})
+            ev({"type": "response.output_item.added", "output_index": 0,
+                "item": item})
+            ev({"type": "response.content_part.added",
+                "item_id": "msg_probe", "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": ""}})
+            for piece in ("PROBE", "-", "REPLY"):
+                time.sleep(delay())
+                ev({"type": "response.output_text.delta",
+                    "item_id": "msg_probe", "output_index": 0,
+                    "content_index": 0, "delta": piece})
+            done = dict(item, status="completed",
+                        content=[{"type": "output_text",
+                                  "text": "PROBE-REPLY",
+                                  "annotations": []}])
+            ev({"type": "response.output_item.done", "output_index": 0,
+                "item": done})
+            ev({"type": "response.completed",
+                "response": {"id": "resp_probe", "status": "completed",
+                             "output": [done],
+                             "usage": {"input_tokens": 10,
+                                       "input_tokens_details":
+                                           {"cached_tokens": 0},
+                                       "output_tokens": 3,
+                                       "output_tokens_details":
+                                           {"reasoning_tokens": 0},
+                                       "total_tokens": 13}}})
+        except (BrokenPipeError, ConnectionResetError):
+            pass          # an interrupt hangs up mid-reply
+        self.close_connection = True
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+with open(os.path.join(D, "port.new"), "w") as f:
+    f.write("%d\n" % srv.server_address[1])
+os.rename(os.path.join(D, "port.new"), os.path.join(D, "port"))
+srv.serve_forever()
+PY
+  printf '#!/bin/sh\nexec python3 -I "%s/standin.py" "%s"\n' "$_d" "$_d" \
+    >"$_d/serve"
+  # THE CONFIG IS WRITTEN AT LAUNCH, when the port is known.
+  cat >"$_d/launch" <<EOF
+#!/bin/sh
+for _v in \$(env | sed -n 's/^\(CODEX[A-Za-z0-9_]*\)=.*/\1/p;
+  s/^\(OPENAI[A-Za-z0-9_]*\)=.*/\1/p'); do
+  unset "\$_v"
+done
+read -r _p <"$_d/port"
+cat >"$_d/home/.codex/config.toml" <<CFG
+model = "probe-model"
+model_provider = "probe"
+check_for_update_on_startup = false
+
+[model_providers.probe]
+name = "probe"
+base_url = "http://127.0.0.1:\$_p/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+
+[projects."$_d/work"]
+trust_level = "trusted"
+CFG
+export CODEX_HOME="$_d/home/.codex" HOME="$_d/home"
+export XDG_CONFIG_HOME="$_d/home/.config" XDG_CACHE_HOME="$_d/home/.cache"
+export XDG_DATA_HOME="$_d/home/.local/share"
+export XDG_STATE_HOME="$_d/home/.local/state"
+cd "$_d/work" && exec codex
+EOF
+  chmod +x "$_d/serve" "$_d/launch" ;;
+*)
+  echo "usage: codex version | codex prepare DIR" >&2
+  exit 2 ;;
+esac

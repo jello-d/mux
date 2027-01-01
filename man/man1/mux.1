@@ -704,7 +704,11 @@ running turn, or a turn never seen to end. This runs the REAL agent alone,
 in a scratch tmux server it removes afterwards, and asks each question the
 way mux itself asks it: it reaches its prompt; an empty box reads empty and
 a typed draft reads as text; a send sets the draft aside, the agent
-receives the message alone and the draft comes back; over an empty box the
+receives the message alone and the draft comes back (an agent with no
+.B stash
+key has its draft cleared instead, since
+.B send
+queues rather than type over one); over an empty box the
 .B busy
 marker shows while a turn runs and leaves when it ends; and the
 .B interrupt
@@ -725,12 +729,22 @@ and
 the check feeds
 .IB DIR /delay
 and reads
-.IB DIR /asked ).
-The shipped
+.IB DIR /asked ,
+and reports the hosts listed in
+.IB DIR /offbox ).
+The shipped recipes point each agent at a local stand\-in for its API, with
+its own home and config inside the scratch directory: no account, nothing
+sent off the box, nothing spent.
 .B claude
-recipe points Claude Code at a local stand\-in for its API, with its own
-home and config inside the scratch directory: no account, nothing sent off
-the box, nothing spent. It needs
+talks to a stand\-in Messages API,
+.B codex
+to a custom model provider serving the Responses API, and
+.B agy
+runs in Gemini API key mode against a stand\-in Gemini API. agy has no
+switch for its telemetry or plugin catalogue, so its HTTP(S) proxy is the
+stand\-in, which refuses each such request and lists its host in
+.IB DIR /offbox .
+They need
 .BR python3 .
 .IP
 Prints one
