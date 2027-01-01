@@ -346,48 +346,9 @@ if [ -s "$_wcl" ]; then
   exit 1
 fi
 
-# --- A DESTRUCTIVE TRAP MAY NOT DEFER ITS EXPANSION ------------------------
-# The standing rule in ~/src/CLAUDE.md, made mechanical: `rm -rf` never runs
-# with variable expansion, and a `trap` is the sharpest case because the
-# expansion happens at FIRE TIME, when the shell is already exiting and usually
-# on an error path.
-#
-# THIS EXISTS BECAUSE IT HAPPENED. `trap 'rm -rf "$T"' EXIT` in test/harness_lib
-# removed ~/src/mux on 2026-09-30: `$T` had resolved to the CURRENT DIRECTORY,
-# because `cd -- "$(mktemp -d)" && pwd -P` turns an empty mktemp answer into
-# `cd ""` plus `pwd -P`, and nothing could see that until the trap fired. The
-# tracked files came back from a re-clone; the untracked ones did not.
-#
-# Bake the literal in when ARMING it (`_C="'$T'"; trap "rm -rf $_C" EXIT`), so
-# `trap` prints exactly what will run and no later assignment can move it.
-#
-# test/conventions.t WAS EXCLUDED BY NAME and no longer needs to be: it carried
-# the identical shape, vendored into fourteen repos, so the fix went into the
-# canonical ~/src/shared-notes/_conventions.t and came back here as a re-seed.
-# That is the only sanctioned direction, and it means this rule now covers every
-# file in the tree with no exception but its own checker.
-# THE DISCRIMINATOR IS THE QUOTING, which the first version of this rule got
-# wrong by flagging any trap mentioning `rm -rf` and a `$`: that is also the
-# CORRECT form, where the variable already holds a literal expanded at arm time.
-# A SINGLE-quoted trap string defers to fire time and is the dangerous one; a
-# double-quoted one has already expanded. So the pattern is a single-quoted trap
-# carrying both `rm -rf` and a `$`.
-#
-# lint.t IS EXCLUDED BY NAME because a checker necessarily contains the shape it
-# looks for, the same reason the dash-name rule below excludes its own message.
-_trp=$T/traps
-( cd "$HERE" && grep -rnE "trap '[^']*rm -rf[^']*\\\$" \
-  bin lib libexec test share setup.sh desktop-notifier 2>/dev/null \
-  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' \
-  | grep -vE '^test/lint\.t:' ) >"$_trp" || true
-if [ -s "$_trp" ]; then
-  printf 'FAIL %s: a destructive trap defers its expansion:\n' "$_name" >&2
-  sed 's/^/  /' "$_trp" >&2
-  printf 'Bake the literal in at ARM time: _C="'"'"'$DIR'"'"'"; ' >&2
-  printf 'trap "rm -rf $_C" EXIT\n' >&2
-  printf 'This shape deleted this repository once.\n' >&2
-  exit 1
-fi
+# A DESTRUCTIVE TRAP MAY NOT DEFER ITS EXPANSION (`trap 'rm -rf "$T"'`, which
+# removed this repository once) is conventions rule 11, `trap-defer`, for every
+# repo: this file no longer keeps a second copy of it.
 
 # --- A VARIABLE ASSIGNMENT ON A FUNCTION CALL IS UNSPECIFIED ---------------
 # `VAR=x somefunc` does NOT mean the same thing in every shell, and POSIX says
