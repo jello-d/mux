@@ -17,11 +17,17 @@ other key, survives (asserted in test/mux-setup.t), because the failure that
 matters here is not "mux did not get wired", it is "mux ate somebody's
 configuration".
 """
-import json
 import os
-import shutil
 import sys
-import time
+
+# THE SHARED PROTOCOL (plan/write, backup, atomic replace, refusals) is
+# lib/mux_setup_lib.py, found beside this install like every mux helper.
+# NO BYTECODE: importing would write lib/__pycache__ into the install, and
+# nothing at runtime writes into the payload.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "lib"))
+import mux_setup_lib  # noqa: E402
 
 
 # The command mux wants for an event. `mux agent-hook <EventName>` and NOT a
@@ -83,64 +89,8 @@ def plan(doc, events, remove):
 
 
 def main():
-    if len(sys.argv) != 4:
-        sys.stderr.write("usage: mux-setup-claude plan|write FILE MODE\n")
-        return 2
-    action, path, mode = sys.argv[1:4]
-    events = os.environ.get("MUX_SETUP_EVENTS", "").split()
-    if not events:
-        sys.stderr.write("no events supplied\n")
-        return 1
-    remove = mode == "remove"
-
-    doc = {}
-    if os.path.exists(path):
-        try:
-            with open(path) as fh:
-                doc = json.load(fh)
-        except (ValueError, OSError) as exc:
-            # LOUD AND UNCHANGED. A settings file that does not parse is one a
-            # human has to look at; rewriting it from scratch would be the
-            # worst possible reading of "idempotent".
-            sys.stderr.write("%s does not parse as JSON (%s); "
-                             "refusing to touch it\n" % (path, exc))
-            return 1
-    if not isinstance(doc, dict):
-        sys.stderr.write("%s is not a JSON object; refusing\n" % path)
-        return 1
-
-    new, changes = plan(doc, events, remove)
-    if not changes:
-        print("mux: setup: nothing to change in %s" % path)
-        return 0
-    if action == "plan":
-        print("mux: setup: would %s in %s" % (", ".join(changes), path))
-        if not remove:
-            for event in events:
-                print("  %s -> %s" % (event, command_for(event)))
-        return 0
-
-    # A BACKUP, and its path is printed. That is what makes this reversible
-    # even for a failure nobody predicted: `--remove` undoes the intended
-    # change, and the copy undoes everything else.
-    if os.path.exists(path):
-        stamp = time.strftime("%Y%m%d%H%M%S")
-        backup = "%s.mux-%s" % (path, stamp)
-        shutil.copy2(path, backup)
-        print("mux: setup: backed up %s -> %s" % (path, backup))
-    else:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-
-    # ATOMIC: a temp file beside it, then a rename. The same rule mux-undo-pane
-    # had to learn the hard way: `> file` truncates before a byte lands, so a
-    # reader that finds the file existing can read it empty.
-    tmp = "%s.mux-tmp.%d" % (path, os.getpid())
-    with open(tmp, "w") as fh:
-        json.dump(new, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, path)
-    print("mux: setup: %s in %s" % (", ".join(changes), path))
-    return 0
+    return mux_setup_lib.run(sys.argv, mux_setup_lib.load_json_object, plan,
+                             mux_setup_lib.dump_json, command_for)
 
 
 if __name__ == "__main__":

@@ -690,7 +690,8 @@ for _f in "$HERE"/lib/*; do
   [ -f "$_f" ] || continue
   [ ! -x "$_f" ] || fail "$(basename "$_f") is in lib/, which mux SOURCES, and
 is EXECUTABLE. The bit is a lie: running it does nothing useful."
-  case $_f in *_lib) ;; *)
+  # A Python module keeps the suffix its importer needs (`*_lib.py`).
+  case $_f in *_lib|*_lib.py) ;; *)
     fail "$(basename "$_f") is in lib/ but is not named *_lib, so the two
 signals for 'sourced library' disagree." ;;
   esac

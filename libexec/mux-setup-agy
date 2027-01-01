@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Edit agy's hooks.json, idempotently and reversibly.
+
+Called by `mux setup agy`, never directly; the protocol (plan/write, backup,
+atomic replace) is lib/mux_setup_lib.py.
+
+agy's file is a set of NAMED hooks, `{"<name>": {"<Event>": [...]}}`: every
+top-level key is one hook (a stray "hooks" key loads as a hook called
+"hooks"). mux's is the one called `mux`, so it is replaced wholesale and
+every other hook survives untouched.
+"""
+import os
+import sys
+
+# NO BYTECODE: importing would write lib/__pycache__ into the install, and
+# nothing at runtime writes into the payload.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "lib"))
+import mux_setup_lib  # noqa: E402
+
+NAME = "mux"
+
+# Tool events are GROUPED under a matcher; the others take handlers directly.
+TOOL_EVENTS = ("PreToolUse", "PostToolUse")
+
+
+# `mux agent-hook <EventName>`, the same contract every agent's wiring keeps.
+# THE `echo '{}'` IS AGY'S: a handler must answer with a JSON object on
+# stdout (an empty one changes nothing), and it is printed whatever mux did,
+# so a failing mux never becomes a failing hook.
+def command_for(event):
+    return "mux agent-hook %s >/dev/null 2>&1; echo '{}'" % event
+
+
+def handlers(event):
+    hook = {"type": "command", "command": command_for(event)}
+    if event in TOOL_EVENTS:
+        return [{"matcher": "*", "hooks": [hook]}]
+    return [hook]
+
+
+def plan(doc, events, remove):
+    """-> (new document, list of human-readable changes). Pure."""
+    new = dict(doc)
+    have = doc.get(NAME)
+    if remove:
+        if have is None:
+            return new, []
+        new.pop(NAME)
+        return new, ["remove hook %s" % NAME]
+    want = {event: handlers(event) for event in events}
+    if have == want:
+        return new, []
+    new[NAME] = want
+    return new, ["%s hook %s (%s)" % ("update" if have is not None
+                                       else "add", NAME, " ".join(events))]
+
+
+def main():
+    return mux_setup_lib.run(sys.argv, mux_setup_lib.load_json_object, plan,
+                             mux_setup_lib.dump_json, command_for)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

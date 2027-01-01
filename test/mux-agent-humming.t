@@ -157,4 +157,55 @@ want "$(MUX_HUM_PROC=$T/nosuch mux_agent_hum_scan 900 930)" "" "with no /proc
 the detection half cannot run at all, and it must degrade to silence: this is
 what makes the feature safe on a platform that has none"
 
+# --- AN AGENT'S OWN HELPERS ARE NOT WORK -----------------------------------
+# Codex runs its app-server daemon as two children of its TUI for good, and
+# the hook runs under one of them. Named like an agent, they are skipped;
+# what runs under them is still work.
+#
+#   1900 pane shell
+#   `-- 1910 codex (TUI)
+#       |-- 1911 codex (daemon)     the hook's parent
+#       |   |-- 1930 the emit hook  us
+#       |   `-- 1920 bash -c job    a task it runs
+#       |   `-- 1913 codex-code-mode  its tool host, for good
+#       `-- 1912 codex (daemon)     idle for good
+proc 1900 1 ; proc 1910 1900 codex ; proc 1911 1910 codex
+proc 1912 1910 codex ; proc 1930 1911 ; proc 1920 1911 bash
+proc 1913 1911 codex-code-mode
+ascan() {
+  MUX_HUM_PROC="$T/proc" mux_agent_hum_scan "$1" "$2" " claude codex " \
+    | sort -n | tr '\n' ' '
+}
+want "$(ascan 1900 1930)" "1920 " "an agent's own helper read as work, so \
+every codex pane would hum for ever"
+# Without the set, nothing is skipped (the old behaviour, asserted so the
+# set is what does it).
+want "$(scan 1900 1930)" "1912 1913 1920 " "the scan changed without an agent \
+set"
+
+# AND EMIT PASSES THE SET: the sidecar an idle transition writes for that
+# pane holds no helper. emit runs for real against a stub tmux naming 1900
+# as the pane's process.
+mkdir -p "$T/bin"
+cat >"$T/bin/tmux" <<'EOF'
+#!/bin/sh
+case $* in
+*pane_pid*) echo 1900 ;;
+*display-message*) echo '0 sess' ;;
+esac
+EOF
+chmod +x "$T/bin/tmux"
+env PATH="$T/bin:$PATH" TMUX=/tmp/fake/hum,1,0 TMUX_PANE=%7 \
+  XDG_RUNTIME_DIR="$T/run" MUX_HUM_PROC="$T/proc" MUX_SHARE="$HERE/share" \
+  MUX_DIR="$T/conf" MUX_LOG="$T/log" MUX_AUDIT=none \
+  "$HERE/libexec/mux-agent-state-emit" idle >/dev/null 2>&1 \
+  || fail "emit idle failed"
+_hf=$T/run/mux/agent-state/hum/7.hum
+grep -qx 1920 "$_hf" 2>/dev/null || fail "precondition: emit wrote no \
+humming sidecar holding the task, so the helper check proves nothing: \
+[$(cat "$_hf" 2>/dev/null)]"
+if grep -qx -e 1911 -e 1912 -e 1913 "$_hf"; then
+  fail "emit's sidecar holds codex's own helper: $(tr '\n' ' ' <"$_hf")"
+fi
+
 pass

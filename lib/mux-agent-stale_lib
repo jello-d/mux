@@ -46,6 +46,20 @@ mux_agent_marker() {   # <ns> <pane id> <agent command name>
   case $_apc in *"$_apb"*) printf shown ;; *) printf absent ;; esac
 }
 
+# mux_agent_asking NS PANE AGENT -> `shown`, `absent` or `unknown`: AGENT's
+# declared `ask` marker (a permission prompt waiting) in PANE right now.
+# For an agent whose hooks report no prompt (agy 1.6.7 fires none), this is
+# the only way mux learns it needs a human. `unknown` when AGENT declares
+# none or the pane cannot be read.
+mux_agent_asking() {   # <ns> <pane id> <agent command name>
+  _aak=$(mux_agent_def "$3" ask)
+  [ -n "$_aak" ] || { printf unknown; return 0; }
+  _aac=$(tmux -u -L "$1" capture-pane -p -t "$2" 2>/dev/null) \
+    || { printf unknown; return 0; }
+  [ -n "$_aac" ] || { printf unknown; return 0; }
+  case $_aac in *"$_aak"*) printf shown ;; *) printf absent ;; esac
+}
+
 # mux_agent_at_prompt NS PANE AGENT -> 0 when the marker is absent OVER AN
 # EMPTY BOX, i.e. no turn is running. 1 otherwise, including every case
 # that cannot tell.
@@ -74,8 +88,11 @@ mux_agent_jiffies() {   # <pid>
 }
 
 # mux_agent_stale RECORD NS NOW -> 0 when that pane's `working` record
-# outlived its turn and should be ended now; 1 otherwise. Keeps
-# RECORD.stale between calls (see the header).
+# outlived its turn and should be ended now; 2 when the agent is at a
+# permission prompt its hooks did not report (its `ask` marker is on
+# screen: the caller marks it blocked, MUX_STALE_ASKER holding the agent's
+# pid); 1 otherwise. Keeps RECORD.stale
+# between calls (see the header).
 mux_agent_stale() {   # <record file> <ns> <now>
   _asr=$1 _asn=$2 _asw=$3
   _ass= _asp= _ase=
@@ -98,6 +115,11 @@ mux_agent_stale() {   # <record file> <ns> <now>
   _asa=$(mux_agent_under "$_asd" "$(ps -A -o pid= -o ppid= -o comm= \
     2>/dev/null)" "$(mux_agent_set)")
   [ -n "$_asa" ] || { rm -f "$_asr.stale"; return 1; }
+  if [ "$(mux_agent_asking "$_asn" "$_asp" "${_asa##* }")" = shown ]; then
+    rm -f "$_asr.stale"
+    MUX_STALE_ASKER=${_asa%% *}
+    return 2
+  fi
   if ! mux_agent_at_prompt "$_asn" "$_asp" "${_asa##* }"; then
     printf '%s - %s\n' "$_asw" "$_ase" 2>/dev/null >"$_asr.stale" || :
     return 1
@@ -133,4 +155,14 @@ mux_agent_stale() {   # <record file> <ns> <now>
 mux_agent_end_turn() {   # <emit> <socket path> <pane> <source> <epoch>
   TMUX="$2,0,0" TMUX_PANE=$3 "$1" idle --source "$4" \
     --if-working-since "$5" >/dev/null 2>&1
+}
+
+# mux_agent_ask_turn EMIT SOCKET PANE SOURCE EPOCH PID -> mark PANE blocked
+# at a prompt its hooks did not report (mux_agent_stale answered 2), through
+# EMIT as a hook would, and as a compare-and-swap on the same terms.
+# `--asked`: a dialog, never the idle nudge. PID is the agent at the prompt
+# (`.ask`, which the render's approval and unask checks read).
+mux_agent_ask_turn() {   # <emit> <socket path> <pane> <source> <epoch> <pid>
+  TMUX="$2,0,0" TMUX_PANE=$3 "$1" blocked --asked --source "$4" \
+    --if-working-since "$5" --asker "$6" >/dev/null 2>&1
 }

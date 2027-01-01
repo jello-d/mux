@@ -387,10 +387,17 @@ _wunstale() {   # <session>
     _wus= _wup= _wuep= _wuss=
     read -r _wus _wuw _wup _wuep _wun _wuss 2>/dev/null <"$_wuf" || continue
     [ "$_wus" = working ] && [ "$_wuss" = "$1" ] || continue
-    mux_agent_stale "$_wuf" "${_rp:-global}" "$_wut" || continue
+    _wurc=0
+    mux_agent_stale "$_wuf" "${_rp:-global}" "$_wut" || _wurc=$?
+    [ "$_wurc" = 0 ] || [ "$_wurc" = 2 ] || continue
     _wusk=$(_tx display-message -p -t "$_wup" '#{socket_path}' \
       2>/dev/null) || continue
     [ -n "$_wusk" ] || continue
+    if [ "$_wurc" = 2 ]; then
+      mux_agent_ask_turn "$_libexec/mux-agent-state-emit" "$_wusk" \
+        "$_wup" Screen "$_wuep" "${MUX_STALE_ASKER:-}" || :
+      continue
+    fi
     mux_agent_end_turn "$_libexec/mux-agent-state-emit" "$_wusk" "$_wup" \
       Stale "$_wuep" || :
   done
@@ -973,7 +980,9 @@ be interrupted" ;;
   # _send_deliver: put the text in, by the target's state. Sets $_sdel (how:
   # submitted, queued, pasted), $_sid (a queued message's id), $_sstashed.
   #
-  #   idle, humming   into the box (mux_dlv_send: a draft is set aside)
+  #   idle, humming   into the box (mux_dlv_send: a draft is set aside),
+  #                   or QUEUED while it holds a draft the agent has no
+  #                   stash key for
   #   working         QUEUED for the turn's end, unless --now types it in
   #                   mid-turn; queueing is the default because a message
   #                   landing mid-turn redirects work already under way
@@ -999,7 +1008,15 @@ be interrupted" ;;
       blocked)
         [ "$_sack_prompt" -eq 1 ] || { _send_queue; return 0; }
         _send_paste; return 0 ;;
-      idle|humming) ;;
+      idle|humming)
+        # A DRAFT THE AGENT CANNOT SET ASIDE (no stash key: codex, agy)
+        # holds the message in the queue until the box is empty again,
+        # rather than refusing it or merging it into a human's words.
+        if [ -z "$(mux_agent_def "$_sagent" key stash)" ] \
+          && [ "$(mux_dlv_box "${_rp:-global}" "$_spane" "$_sagent")" = text ]
+        then
+          _send_queue; return 0
+        fi ;;
       *) _send_paste; return 0 ;;
     esac
     mux_dlv_send "${_rp:-global}" "$_spane" "$_sagent" "$_stext" \

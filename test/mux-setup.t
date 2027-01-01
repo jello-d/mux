@@ -44,13 +44,33 @@ done
 [ -e "$SET" ] && fail "a refusal created $SET"
 
 # --- the EVENTS come from mux, not from a list typed here -----------------
-# `mux agent-hook`'s table IS the contract. Scraped, so this cannot wire an
-# event mux would reject (exit 2, logged) nor miss one it understands, and so
-# that adding an event to the table wires it without anyone remembering to.
+# Which events an agent fires is its descriptor's `hooks` lines; what each
+# MEANS is `mux agent-hook`'s table. Both are mux's, so every wired event
+# must be in the table (one it does not know exits 2 and logs), and every
+# table row must be wired by some agent, or it is a dead arm.
 _hookf=$HERE/libexec/mux-agent-hook
 # Shape, not column: an arm's indentation is not part of the contract.
-_events=$(sed -n 's/^[[:space:]]*\([A-Za-z]*\))  *set -- .*/\1/p' "$_hookf")
-[ -n "$_events" ] || fail "no events scraped; this file proves nothing"
+_table=$(sed -n 's/^[[:space:]]*\([A-Za-z]*\))  *set -- .*/\1/p' "$_hookf")
+[ -n "$_table" ] || fail "no events scraped; this file proves nothing"
+hooks_of() {   # AGENT -> its wired events, one per line
+  sed -n 's/^hooks[[:space:]][[:space:]]*//p' "$HERE/share/agents/$1.agent" \
+    | tr ' ' '\n' | sed '/^$/d'
+}
+_events=$(hooks_of claude)
+[ -n "$_events" ] || fail "claude.agent wires no events"
+_wired=
+for _a in claude codex agy; do
+  for _e in $(hooks_of "$_a"); do
+    printf '%s\n' "$_table" | grep -qxF "$_e" \
+      || fail "$_a.agent wires $_e, which the hook table does not know"
+    _wired="$_wired $_e "
+  done
+done
+for _e in $_table; do
+  case $_wired in *" $_e "*) ;;
+    *) fail "the hook table maps $_e, which no agent wires" ;;
+  esac
+done
 
 # --- a dry run changes nothing -------------------------------------------
 _o=$(mux setup claude --dry-run 2>&1) || fail "dry-run failed: $_o"
@@ -219,5 +239,141 @@ case $_o in
   *"does not parse"*) ;;
   *) fail "the refusal did not say the file does not parse: [$_o]" ;;
 esac
+
+# --- codex: a marked block in config.toml, and nothing else of the file --
+XDIR=$T/codex; mkdir -p "$XDIR"; XSET=$XDIR/config.toml
+xmux() { env -u MUX_SHARE CODEX_HOME="$XDIR" "$HERE/bin/mux" "$@"; }
+cat >"$XSET" <<'EOF'
+# the user's own comment
+model = "m"
+
+[[hooks.Stop]]
+[[hooks.Stop.hooks]]
+type = "command"
+command = "someone-elses"
+EOF
+cp "$XSET" "$T/codex.orig"
+_o=$(xmux setup codex --yes 2>&1) || fail "codex apply failed: $_o"
+case $_o in *"need review"*) ;;
+  *) fail "codex setup did not say its hooks need trusting: [$_o]" ;;
+esac
+for _e in $(hooks_of codex); do
+  grep -qxF "command = \"mux agent-hook $_e >/dev/null 2>&1 || true\"" \
+    "$XSET" || fail "codex: $_e is not wired"
+done
+grep -q '^# the user.s own comment$' "$XSET" \
+  || fail "codex: the user's comment was lost"
+grep -q 'someone-elses' "$XSET" || fail "codex: somebody else's hook was lost"
+if python3 -c 'import tomllib' 2>/dev/null; then
+  python3 -c "import tomllib,sys; tomllib.load(open(sys.argv[1],'rb'))" \
+    "$XSET" || fail "codex: the result does not parse as TOML"
+fi
+_o=$(xmux setup codex --yes 2>&1) || fail "codex rerun failed: $_o"
+case $_o in *"nothing to change"*) ;;
+  *) fail "codex: a second run was not a no-op: [$_o]" ;;
+esac
+[ "$(grep -c 'mux agent-hook Stop' "$XSET")" = 1 ] \
+  || fail "codex: Stop is wired more than once"
+# Codex records its trust OUTSIDE the block; --remove leaves that alone.
+printf '\n[hooks.state."x:stop:0:0"]\ntrusted_hash = "h"\n' >>"$XSET"
+_o=$(xmux setup codex --remove --yes 2>&1) || fail "codex remove failed: $_o"
+grep -q 'mux agent-hook' "$XSET" && fail "codex: --remove left mux's hooks"
+grep -q 'trusted_hash = "h"' "$XSET" || fail "codex: --remove ate the trust"
+sed '/^$/N;/^\n\[hooks.state/,$d' "$XSET" >"$T/codex.left"
+cmp -s "$T/codex.left" "$T/codex.orig" || fail "codex: --remove did not give
+back the file as it was: $(diff "$T/codex.orig" "$T/codex.left")"
+# A file that does not parse is left alone.
+if python3 -c 'import tomllib' 2>/dev/null; then
+  printf 'model = \n' >"$XSET"
+  _rc=0; xmux setup codex --yes >/dev/null 2>&1 || _rc=$?
+  [ "$_rc" != 0 ] || fail "codex: an unparseable config.toml was accepted"
+  [ "$(cat "$XSET")" = 'model = ' ] || fail "codex: an unparseable file
+was MODIFIED"
+fi
+# A block that would break the file (the user spells hooks.Stop inline) is
+# refused, and the file left as it was.
+if python3 -c 'import tomllib' 2>/dev/null; then
+  printf '[hooks]\nStop = []\n' >"$XSET"
+  _rc=0; xmux setup codex --yes >/dev/null 2>&1 || _rc=$?
+  [ "$_rc" != 0 ] && [ "$(cat "$XSET")" = '[hooks]
+Stop = []' ] || fail "codex: the unparseable result was written (rc $_rc):
+$(cat "$XSET")"
+fi
+# Markers that are not one pair are not guessed at.
+sed -n 's/^BEGIN = "\(.*\)"$/\1/p' "$HERE/libexec/mux-setup-codex" >"$XSET"
+grep -q '^# >>> mux agent hooks' "$XSET" || fail "codex: no begin marker read"
+_rc=0; _o=$(xmux setup codex --yes 2>&1) || _rc=$?
+[ "$_rc" != 0 ] || fail "codex: a lone begin marker was accepted"
+case $_o in *"begin/end pair"*) ;;
+  *) fail "codex: a lone begin marker was not refused as such: [$_o]" ;;
+esac
+
+# An agent file wiring an event the table does not know is refused, not
+# written: that hook would exit 2 on every call.
+mkdir -p "$T/ov/agents"
+printf 'hooks   Stop NoSuchEvent\n' >"$T/ov/agents/codex.agent"
+: >"$XSET"
+_rc=0; _o=$(MUX_DIR=$T/ov xmux setup codex --dry-run 2>&1) || _rc=$?
+[ "$_rc" = 1 ] || fail "codex: an unknown wired event exited $_rc"
+case $_o in *"NoSuchEvent, which mux agent-hook does not know"*) ;;
+  *) fail "codex: an unknown wired event was not named: [$_o]" ;;
+esac
+rm -f "$T/ov/agents/codex.agent"
+
+# --- agy: a named hook `mux` in hooks.json, every other hook kept -------
+AH=$T/agyhome; ASET=$AH/.gemini/config/hooks.json
+amux() { env -u MUX_SHARE HOME="$AH" "$HERE/bin/mux" "$@"; }
+mkdir -p "${ASET%/*}"
+printf '{"theirs": {"Stop": [{"type": "command", "command": "x"}]}}\n' \
+  >"$ASET"
+_o=$(amux setup agy --yes 2>&1) || fail "agy apply failed: $_o"
+ja() { python3 -c "
+import json,sys
+d=json.load(open('$ASET'))
+sys.stdout.write(str($1))"; }
+[ "$(ja "d['theirs']['Stop'][0]['command']")" = x ] \
+  || fail "agy: somebody else's named hook was lost"
+for _e in $(hooks_of agy); do
+  case $_e in
+    *ToolUse)
+      [ "$(ja "d['mux']['$_e'][0].get('matcher')")" = '*' ] \
+        || fail "agy: $_e is not grouped under a matcher"
+      _c=$(ja "d['mux']['$_e'][0]['hooks'][0]['command']") ;;
+    *) _c=$(ja "d['mux']['$_e'][0]['command']") ;;
+  esac
+  # agy wants a JSON object back whatever mux did.
+  [ "$_c" = "mux agent-hook $_e >/dev/null 2>&1; echo '{}'" ] \
+    || fail "agy: $_e is wired as [$_c]"
+done
+[ "$(ja "'hooks' in d")" = False ] || fail "agy: a top-level hooks key
+loads as a hook NAMED hooks"
+_o=$(amux setup agy --yes 2>&1) || fail "agy rerun failed: $_o"
+case $_o in *"nothing to change"*) ;;
+  *) fail "agy: a second run was not a no-op: [$_o]" ;;
+esac
+_o=$(amux setup agy --remove --yes 2>&1) || fail "agy remove failed: $_o"
+[ "$(ja "sorted(d)")" = "['theirs']" ] || fail "agy: --remove left [$(ja d)]"
+
+# --- an agent mux cannot wire says so --------------------------------------
+_rc=0; _o=$(amux setup gemini --yes 2>&1) || _rc=$?
+[ "$_rc" = 1 ] || fail "gemini: wiring it should be refused, got $_rc"
+case $_o in *"not how to wire"*) ;;
+  *) fail "gemini: the refusal did not say why: [$_o]" ;;
+esac
+
+# --- NOTHING IS WRITTEN INTO THE PAYLOAD ----------------------------------
+# The writers import lib/mux_setup_lib.py; Python would cache its bytecode
+# beside it, inside the install (root-owned, or a shared prefix). Run from a
+# scratch COPY with the cache allowed: the suite's tree may be read-only.
+mkdir -p "$T/pkg/lib" "$T/pkg/libexec"
+cp "$HERE/lib/mux_setup_lib.py" "$T/pkg/lib/"
+for _w in claude codex agy; do
+  cp "$HERE/libexec/mux-setup-$_w" "$T/pkg/libexec/"
+  env -u PYTHONDONTWRITEBYTECODE MUX_SETUP_EVENTS=Stop \
+    "$T/pkg/libexec/mux-setup-$_w" plan "$T/pkg/none" apply >/dev/null \
+    || fail "the $_w writer failed from a copy"
+done
+[ ! -e "$T/pkg/lib/__pycache__" ] || fail "a setup writer cached bytecode
+into lib/, which is the install's payload"
 
 pass

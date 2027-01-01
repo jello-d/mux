@@ -193,4 +193,44 @@ eq marker-undeclared "$(mux_agent_marker live %3 gemini)" unknown
 : >"$T/screen"
 eq marker-empty-capture "$(mux_agent_marker live %3 claude)" unknown
 
+
+# --- A PROMPT NO HOOK REPORTED (agy fires none at one) --------------------
+# Its `ask` marker on screen answers 2, with the agent's pid for `.ask`,
+# ahead of every stale question (its busy marker shows there too).
+t_fake_agent agy
+( exec "$T/bin/agy" 600 ) &
+GPID=$!
+_ak="$_ak $GPID"; t_trap "kill $_ak 2>/dev/null || :"
+PANE_PID=$GPID; export PANE_PID
+asks() {
+  printf 'Run this command?\n> 1. Yes, run command\n' >"$T/screen"
+  printf 'esc to cancel   \342\232\221 1 needs you\n' >>"$T/screen"
+}
+ask_rc() {   # NOW -> mux_agent_stale's status
+  _r=0; mux_agent_stale "$REC" live "$1" || _r=$?; echo "$_r"
+}
+fresh; asks
+MUX_STALE_ASKER=
+mux_agent_stale "$REC" live $((EP + 10)) && _ar=0 || _ar=$?
+eq ask-rc "$_ar" 2
+eq ask-pid "$MUX_STALE_ASKER" "$GPID"
+[ ! -e "$REC.stale" ] || fail "ask-no-sighting: a prompt left a sighting"
+# Young: not asked, as for the stale check.
+fresh; asks
+eq ask-young "$(ask_rc $((EP + 4)))" 1
+# Its turn without a prompt: busy, not asking.
+fresh; printf '\342\224\200\n> \n\342\224\200\nesc to cancel\n' >"$T/screen"
+eq ask-busy "$(ask_rc $((EP + 10)))" 1
+eq asking-absent "$(mux_agent_asking live %3 agy)" absent
+asks
+eq asking-shown "$(mux_agent_asking live %3 agy)" shown
+# Claude declares no `ask`: the same words on its screen are no prompt.
+eq asking-undeclared "$(mux_agent_asking live %3 claude)" unknown
+PANE_PID=$APID
+fresh; asks; printf '  esc to interrupt\n' >>"$T/screen"
+eq ask-claude "$(ask_rc $((EP + 10)))" 1
+: >"$T/screen"
+eq asking-empty-capture "$(mux_agent_asking live %3 agy)" unknown
+unset PANE_PID
+
 pass

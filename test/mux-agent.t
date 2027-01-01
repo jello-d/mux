@@ -133,6 +133,8 @@ case "$*" in
   # BUSYSCREEN: the agent's declared busy marker, so a turn reads running;
   # BUSYONCE, a file: the marker on the first capture only (it is removed).
   [ -z "${BUSYSCREEN:-}" ] || printf '  esc to interrupt\n'
+  # ASKSCREEN: agy's footer at a permission prompt.
+  [ -z "${ASKSCREEN:-}" ] || printf 'esc to cancel  1 needs you\n'
   if [ -n "${BUSYONCE:-}" ] && [ -e "$BUSYONCE" ]; then
     rm -f "$BUSYONCE"; printf '  esc to interrupt\n'
   fi
@@ -829,6 +831,23 @@ unset BOXSCREEN MUX_HUM_PROC PANEPID EMITSESS
 kill "$_WAP" 2>/dev/null || true
 t_trap :
 eq wid-unstale "$RC:$(jq 'd["state"]')" 0:idle
+# A PROMPT NO HOOK REPORTED (agy): `wait` reads it off the screen as
+# blocked, with the agent's pid in `.ask`, and stops waiting.
+t_fake_agent agy
+( exec "$T/bin/agy" 120 ) &
+_WAP=$!
+t_trap "kill $_WAP 2>/dev/null || :"
+rm -f "$_wsd/40.turn" "$_wsd/40.why" "$_wsd/40.stale"
+agent_rec "$_wsd/40" working %40 "$((_wnow - 60))" waiter
+ASKSCREEN=1 MUX_HUM_PROC=$T/noproc PANEPID=$$ EMITSESS=waiter \
+  run wait waiter idle -t 3
+unset ASKSCREEN MUX_HUM_PROC PANEPID EMITSESS
+kill "$_WAP" 2>/dev/null || true
+t_trap :
+eq wait-ask "$(cut -d' ' -f1 "$_wsd/40"):$(sed -n 1p "$_wsd/40.why")" \
+  'blocked:Screen -'
+eq wait-ask-pid "$(cat "$_wsd/40.ask" 2>/dev/null)" "$_WAP"
+rm -f "$_wsd/40.ask"
 rm -f "$_wsd/40" "$_wsd/40.turn" "$_wsd/40.why" "$_wsd/40.stale" \
   "$_wqr/.seq" "$_wqr/.done" "$_wqd/3"
 rmdir "$_wqd"
@@ -891,6 +910,40 @@ partition's: $(cat "$CAPLOG")"
 run send bravo 'no newline' --no-enter
 grep -q 'send-keys .*Enter' "$CAPLOG" \
   && fail "--no-enter still pressed Enter: $(cat "$CAPLOG")"
+
+# A DRAFT AND NO STASH KEY (codex, agy): an idle target's box holds a
+# human's text the agent cannot set aside, so the message is QUEUED until
+# the box is empty, never refused and never typed into the draft.
+mkdir -p "$MUX_DIR/agents"
+printf 'input \342\235\257\ninput-end \342\224\200\n' \
+  >"$MUX_DIR/agents/claude.agent"
+t_fake_agent claude
+( exec "$T/bin/claude" 120 ) &
+_NSP=$!
+t_trap "kill $_NSP 2>/dev/null || :"
+_b=$XDG_RUNTIME_DIR/mux/agent-state/global/p2
+cp "$_b" "$T/p2.keep"
+agent_rec "$_b" idle %2 200 bravo x
+: >"$CAPLOG"
+BOXSCREEN=draft PANEPID=$$ run send bravo 'held for the draft'
+unset BOXSCREEN PANEPID
+eq nostash-held "$RC:$(jq 'd["status"]'):$(jq 'd["delivery"]')" \
+  0:queued:queued
+grep -q 'paste-buffer' "$CAPLOG" \
+  && fail "nostash-typed: a draft with no stash key was typed into"
+_nsid=$(jq 'd["id"]')
+# With the stash key (the shipped claude), the same box is set aside, as
+# before (this stub's box never empties, so the send then gives up).
+rm -f "$MUX_DIR/agents/claude.agent"
+: >"$CAPLOG"
+BOXSCREEN=draft PANEPID=$$ run send bravo 'stashed then sent'
+unset BOXSCREEN PANEPID
+grep -q 'send-keys .*C-s' "$CAPLOG" \
+  || fail "nostash-stash-key: the stash key was not pressed: $(cat "$CAPLOG")"
+kill "$_NSP" 2>/dev/null || :
+t_trap :
+rm -f "$T/state/send-queue/global/2/${_nsid#2-}"
+cp "$T/p2.keep" "$_b"
 
 # STDIN, so a long charge is not an argv-length problem.
 _o=$(printf 'from stdin' | env -u TMUX -u MUX_SHARE MUX_DIR="$MUX_DIR" \

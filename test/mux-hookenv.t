@@ -82,7 +82,7 @@ _ev=$(sed -n 's/^[[:space:]]*\([A-Za-z]*\))  *set -- .*/\1/p' "$H" \
   | tr '\n' ' ')
 case " $_ev" in *' env '*|*'--env'*) fail "--env is in the table" ;; esac
 # shellcheck disable=SC2086   # the event words, split on purpose
-eq table-size "$(printf '%s\n' $_ev | wc -l | tr -d ' ')" 8
+eq table-size "$(printf '%s\n' $_ev | wc -l | tr -d ' ')" 10
 
 # --- THE LIST covers every name the hook path reads ----------------------
 # The path: the hook, emit, the flush, and every lib any of them sources.
@@ -126,8 +126,9 @@ done
 # XDG_*_HOME (so git cannot read the human's config). That is safe only
 # while every read of them on the hook path, and in `mux setup`, sits
 # behind a variable the launcher has set: a MUX_* path printed absolute,
-# or CLAUDE_CONFIG_DIR. A read standing alone would follow the worker's
-# HOME silently; it belongs on the printed list instead.
+# or an agent's own home variable (CLAUDE_CONFIG_DIR, CODEX_HOME). A read
+# standing alone would follow the worker's HOME silently; it belongs on the
+# printed list instead.
 # shellcheck disable=SC2086   # the file list, split on purpose
 _hl=$(cd "$HERE" && grep -n 'HOME' $_files libexec/mux-setup \
   libexec/mux-skill | grep -v '^[^:]*:[0-9]*:[[:space:]]*#' \
@@ -140,7 +141,10 @@ while IFS= read -r _h; do
   _hn=$((_hn + 1))
   case $_h in
     *'${MUX_DIR:'*|*'${MUX_STATE:'*|*'${MUX_CACHE:'*) ;;
-    *'${CLAUDE_CONFIG_DIR:'*) ;;
+    *'${CLAUDE_CONFIG_DIR:'*|*'${CODEX_HOME:'*) ;;
+    # agy documents no home variable and reads HOME itself, so setup
+    # following HOME writes where that agy will look.
+    *'libexec/mux-setup:'*'agy)   _settings=$HOME/.gemini/'*) ;;
     *) fail "a HOME read that is no fallback: $_h" ;;
   esac
 done <<EOF
@@ -158,6 +162,6 @@ esac
 
 # A launcher gates on this before calling --env.
 eq caps "$("$HERE/libexec/mux-capabilities" | grep '^agent-hook ')" \
-  'agent-hook 2'
+  'agent-hook 3'
 
 pass

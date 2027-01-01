@@ -92,6 +92,13 @@ case $_ev in
   # compact boundaries turned a working session into a finished one. The
   # mechanism is in mux-agent-state-emit.
   SessionStart)     set -- idle --unless-working ;;
+  # agy's MODEL CALLS. PreInvocation fires before every one, the first of
+  # a turn included, and agy fires no prompt-submit event, so it is the
+  # turn start (measured on 1.6.7, as is a turn agy STARTS ITSELF when a
+  # background command it left running ends: PreInvocation, then Stop).
+  # PostInvocation only witnesses work, so it is a beat.
+  PreInvocation)    set -- working ;;
+  PostInvocation)   set -- working --beat ;;
   *)
     # LOUD, not silent. An unset seam means nobody asked for anything and
     # says nothing; a NAMED event mux does not know is a wiring error, and

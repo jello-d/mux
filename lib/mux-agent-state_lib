@@ -264,8 +264,16 @@ mux_agent_pane_win() {  # <dir> <session> <window>
 #
 # LINUX ONLY, degrading the safe way: without /proc nothing is found, no
 # sidecar is written, and the state stays `idle`.
+#
+# AN AGENT'S OWN HELPERS ARE NOT WORK. Codex 0.179 runs an app-server daemon
+# as two children of its TUI, and a `codex-code-mode-host` under it from its
+# first tool call, each for the TUI's whole life (measured), so every idle
+# read `humming`. A descendant whose command name is an agent's in AGENTS
+# (the space-padded agent set, optional), or that name and `-` and more, is
+# skipped; what runs UNDER it is still walked, since that is where such an
+# agent's tasks live.
 mux_agent_hum_scan() {
-  _hroot=${1:-} _hself=${2:-}
+  _hroot=${1:-} _hself=${2:-} _hagents=${3:-}
   case ${_hroot:-} in ''|*[!0-9]*) return 0 ;; esac
   case ${_hself:-} in ''|*[!0-9]*) return 0 ;; esac
   # The seam exists so a test can drive a FABRICATED tree: this is the one
@@ -285,8 +293,11 @@ mux_agent_hum_scan() {
   # TWO EXCLUSIONS, both the same self-match trap this package has recorded
   # in several shapes: anything on our own chain UP (the agent and the pane's
   # shell sit on it, and neither is work) and anything DOWN from us.
-  cat "$_hproc"/[0-9]*/stat 2>/dev/null | awk -v r="$_hroot" -v me="$_hself" '
-    { _s = $0; sub(/^.*\) /, "", _s); split(_s, _f, " "); par[$1] = _f[2] }
+  cat "$_hproc"/[0-9]*/stat 2>/dev/null | awk -v r="$_hroot" -v me="$_hself" \
+    -v agents="$_hagents" '
+    { _s = $0; sub(/^.*\) /, "", _s); split(_s, _f, " "); par[$1] = _f[2]
+      _c = $0; sub(/^[^(]*\(/, "", _c); sub(/\) [^)]*$/, "", _c)
+      cm[$1] = _c }
     END {
       p = me
       while (p != "" && p != 0 && !(anc[p]++)) p = par[p]
@@ -296,6 +307,11 @@ mux_agent_hum_scan() {
       }
       for (q in cand) {
         if (q in anc) continue
+        if (agents != "") {
+          h = cm[q]; if (index(agents, " " h " ")) continue
+          sub(/-.*/, "", h)
+          if (h != cm[q] && h != "" && index(agents, " " h " ")) continue
+        }
         mine = 0; p = q
         while (p != "" && p != 0 && !seen[p]++) {
           if (p == me) { mine = 1; break }

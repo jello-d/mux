@@ -1,0 +1,38 @@
+# codex.agent - OpenAI's Codex CLI. Measured on 0.179 (`mux agent-ui-check
+# codex` re-measures it on the installed one).
+#
+# `go` continues the most recent session for the project and starts a fresh
+# one when there is none (measured: no error, unlike claude --continue).
+# A SHORT FIRST TURN IS SPENT ON PURPOSE: Codex fires its first hook only at
+# the first prompt, so a session nobody has typed into is one mux has never
+# heard of (it refuses sends, `wait` times out). The prompt below makes that
+# first turn at launch, so the hooks report it and the session is idle and
+# tracked from the start; with the hooks unwired or untrusted it stays
+# unheard, which is the honest answer. `resume` opens Codex's own session
+# picker (a human is there to type).
+go      codex resume --last 'mux session start: reply only with: ready'
+resume  codex resume
+
+# hooks: the lifecycle events `mux setup codex` wires, each to
+# `mux agent-hook <Event>`. Codex names and means them as Claude Code does.
+# MEASURED: SessionStart fires at the FIRST PROMPT, just before
+# UserPromptSubmit, not at launch; no hook fires on an interrupt or on an
+# approval (the render's approval and stale checks cover both). Codex runs a
+# new hook only once a human has TRUSTED it in the TUI (it says hooks "need
+# review"); mux never writes that trust itself.
+hooks   SessionStart UserPromptSubmit PostToolUse PermissionRequest Stop
+
+# busy: in the footer for the whole turn, as "Working (Ns • esc to
+# interrupt)". Unlike Claude Code it STAYS while the box holds a draft.
+busy    esc to interrupt
+
+# NO STASH KEY: Codex has none (Tab queues a message mid-turn instead), so a
+# queued send waits while a human's draft sits in the box, and goes once the
+# box is empty again.
+key submit      Enter
+key interrupt   Escape
+
+# The box opens with `›` between two rules; the empty box shows a DIM
+# placeholder ("Ask Codex to do anything"), which mux reads as no draft.
+input       ›
+input-end   ─

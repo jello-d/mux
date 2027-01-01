@@ -892,7 +892,8 @@ printf 'working 0 %%3 %s - charlie\n' "$((_sn - 60))" >"$_sd/3"
 printf '%s ? %s\n' "$((_sn - 4))" "$((_sn - 60))" >"$_sd/3.stale"
 printf '  esc to interrupt\n' >"$T/screen"
 srender() {
-  env TMUX=/tmp/fake/global,0,0 PANEPID="$_SAP" SCREEN="$T/screen" \
+  env TMUX=/tmp/fake/global,0,0 PANEPID="${_SPID:-$_SAP}" \
+    SCREEN="$T/screen" \
     MUX_HUM_PROC="$T/noproc" MUX_SHARE="$HERE/share" MUX_DIR="$T/conf" \
     XDG_RUNTIME_DIR="$T/run" MUX_LOG="$T/log" MUX_AUDIT=none \
     PATH="$T/sbin:$T/bin:$PATH" \
@@ -917,6 +918,40 @@ t_trap :
   || fail "B: a turn that ended unheard was left working: $(cat "$_sd/3")"
 [ "$(sed -n 1p "$_sd/3.why")" = 'Stale -' ] \
   || fail "B: the ended turn does not name its cause: $(cat "$_sd/3.why")"
+rm -f "$_sd/3.why" "$_sd/3.stale"
+
+# --- B2: A PROMPT NO HOOK REPORTED is read off the screen ----------------
+# agy fires no hook at a permission prompt; its `ask` marker on a working
+# pane makes it blocked, with the agent's pid in `.ask`, and the marker
+# leaving (approved or refused) makes it working again.
+t_fake_agent agy
+( exec "$T/bin/agy" 120 ) &
+_SPID=$!
+t_trap "kill $_SPID 2>/dev/null || :"
+printf 'working 0 %%3 %s - charlie\n' "$((_sn - 60))" >"$_sd/3"
+printf 'Run this command?\nesc to cancel  \342\232\221 1 needs you\n' \
+  >"$T/screen"
+srender
+[ "$(cut -d' ' -f1 "$_sd/3")" = blocked ] \
+  || fail "B2: a prompt on screen was not read as blocked: $(cat "$_sd/3")"
+[ "$(sed -n 1p "$_sd/3.why")" = 'Screen -' ] \
+  || fail "B2: the prompt does not name its cause: $(cat "$_sd/3.why")"
+[ "$(cat "$_sd/3.ask" 2>/dev/null)" = "$_SPID" ] \
+  || fail "B2: .ask does not hold the agent at the prompt: \
+[$(cat "$_sd/3.ask" 2>/dev/null)]"
+srender
+[ "$(cut -d' ' -f1 "$_sd/3")" = blocked ] \
+  || fail "B2: a prompt still on screen was cleared: $(cat "$_sd/3")"
+printf '\342\224\200\n> \n\342\224\200\nesc to cancel\n' >"$T/screen"
+srender
+[ "$(cut -d' ' -f1 "$_sd/3")" = working ] \
+  || fail "B2: a prompt gone from the screen left it blocked: $(cat "$_sd/3")"
+[ ! -e "$_sd/3.ask" ] || fail "B2: the prompt's .ask outlived it"
+grep -q 'blocked -> working via screen' "$T/log" \
+  || fail "B2: the unblock was not logged with its cause"
+kill "$_SPID" 2>/dev/null || :
+t_trap :
+_SPID=
 rm -f "$_sd/3.why" "$_sd/3.stale"
 
 # --- a chip's CLICK RANGE carries the session ID, never the name ---------

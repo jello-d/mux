@@ -2996,12 +2996,12 @@ if true; then
 %end
 
 %mutation setup-says-what-is-wrong-with-the-file
-%file libexec/mux-setup-claude
+%file lib/mux_setup_lib.py
 %run sh test/mux-setup.t
 %old
-            sys.stderr.write("%s does not parse as JSON (%s); "
+        raise Refusal("%s does not parse as JSON (%s); refusing to touch it"
 %new
-            sys.stderr.write("%s is no good (%s); "
+        raise Refusal("%s is no good (%s); refusing to touch it"
 %expect does not parse
 %end
 
@@ -5173,9 +5173,9 @@ STY_HUMMING=$STY_IDLE
 %file lib/mux-agent-state_lib
 %run sh test/mux-agent-humming.t
 %old
-    { _s = $0; sub(/^.*\) /, "", _s); split(_s, _f, " "); par[$1] = _f[2] }
+    { _s = $0; sub(/^.*\) /, "", _s); split(_s, _f, " "); par[$1] = _f[2]
 %new
-    { par[$1] = $4 }
+    { par[$1] = $4
 %expect the AGENT is reported as work
 %end
 
@@ -6295,9 +6295,9 @@ _h=${1:-}
 %file libexec/mux-setup
 %run sh test/mux-setup.t
 %old
-[ -n "$_events" ] || _die "cannot read the event table from mux-agent-hook"
+[ -n "$_table" ] || _die "cannot read the event table from mux-agent-hook"
 %new
-[ -z "$_events" ] || _die "cannot read the event table from mux-agent-hook"
+[ -z "$_table" ] || _die "cannot read the event table from mux-agent-hook"
 %expect cannot read the event table
 %end
 
@@ -8073,7 +8073,7 @@ printf '%s\n%s\n%s\n' "$$" "$_target" "$_sess" >"$_lock"
 %file libexec/mux-agent-state-render
 %run sh test/mux-strip.t
 %old
-  mux_agent_stale "$1" "${dir##*/}" "$_unow" || return 0
+  mux_agent_stale "$1" "${dir##*/}" "$_unow" || _unrc=$?
 %new
   :
 %expect whose agent shows its busy marker was ended
@@ -8969,9 +8969,9 @@ MUX_HOOKENV_KNOB='MUX_LOG MUX_AUDIT MUX_EMIT_LOG
 %file libexec/mux-capabilities
 %run sh test/mux-hookenv.t
 %old
-agent-hook contract 2
+agent-hook contract 3
 %new
-agent-hook contract 1
+agent-hook contract 2
 %expect caps
 %end
 
@@ -11256,4 +11256,312 @@ _seq=$(mux_dlv_oldest "$_qd")
 %new
   _dmo=${2#%}
 %expect rb-turn-id
+%end
+
+%mutation hook-preinvocation-is-a-beat
+%file libexec/mux-agent-hook
+%run sh test/mux-agent-hook.t
+%old
+  PreInvocation)    set -- working ;;
+%new
+  PreInvocation)    set -- working --beat ;;
+%expect PreInvocation did not leave idle
+%end
+
+%mutation hook-postinvocation-starts-a-turn
+%file libexec/mux-agent-hook
+%run sh test/mux-agent-hook.t
+%old
+  PostInvocation)   set -- working --beat ;;
+%new
+  PostInvocation)   set -- working ;;
+%expect PostInvocation is not being passed as a --beat
+%end
+
+%mutation agentfile-defs-keeps-only-the-last-line
+%file lib/mux-agentfile_lib
+%run sh test/mux-setup.t
+%old
+    $1 == k { $1 = ""; sub(/^[ \t]+/, ""); o = o (o == "" ? "" : " ") $0 }
+%new
+    $1 == k { $1 = ""; sub(/^[ \t]+/, ""); o = $0 }
+%expect the plan does not mention
+%end
+
+%mutation setup-wires-an-event-the-table-lacks
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+    || _die "$_agent.agent wires $_e, which mux agent-hook does not know"
+%new
+    || :
+%expect an unknown wired event
+%end
+
+%mutation stale-never-asks
+%file lib/mux-agent-stale_lib
+%run sh test/mux-agent-stale.t
+%old
+  if [ "$(mux_agent_asking "$_asn" "$_asp" "${_asa##* }")" = shown ]; then
+%new
+  if [ "$(mux_agent_asking "$_asn" "$_asp" "${_asa##* }")" = never ]; then
+%expect ask-rc
+%end
+
+%mutation stale-asks-without-the-pid
+%file lib/mux-agent-stale_lib
+%run sh test/mux-agent-stale.t
+%old
+    MUX_STALE_ASKER=${_asa%% *}
+%new
+    :
+%expect ask-pid
+%end
+
+%mutation asking-ignores-the-marker
+%file lib/mux-agent-stale_lib
+%run sh test/mux-agent-stale.t
+%old
+  case $_aac in *"$_aak"*) printf shown ;; *) printf absent ;; esac
+%new
+  printf shown
+%expect ask-busy
+%end
+
+%mutation asking-without-a-declaration
+%file lib/mux-agent-stale_lib
+%run sh test/mux-agent-stale.t
+%old
+  [ -n "$_aak" ] || { printf unknown; return 0; }
+  _aac=
+%new
+  _aac=
+%expect stale-shown-mark
+%end
+
+%mutation render-never-asks
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    2) mux_agent_ask_turn "$_libexec/mux-agent-state-emit" "${TMUX%%,*}" \
+%new
+    2) : "$_libexec/mux-agent-state-emit" "${TMUX%%,*}" \
+%expect a prompt on screen was not read as blocked
+%end
+
+%mutation render-asks-without-the-pid
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+         "$pane" Screen "$ep" "${MUX_STALE_ASKER:-}" || : ;;
+%new
+         "$pane" Screen "$ep" "" || : ;;
+%expect a prompt on screen was not read as blocked
+%end
+
+%mutation emit-ignores-the-asker
+%file libexec/mux-agent-state-emit
+%run sh test/mux-strip.t
+%old
+  if [ -n "$_askpid" ]; then
+%new
+  if false; then
+%expect does not hold the agent at the prompt
+%end
+
+%mutation render-unask-ignores-a-shown-prompt
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    shown) return 0 ;;
+    absent) _uvia=screen ;;
+%new
+    shown) _uvia=screen ;;
+    absent) _uvia=screen ;;
+%expect a prompt still on screen was cleared
+%end
+
+%mutation render-unask-never-clears
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    absent) _uvia=screen ;;
+%new
+    absent) return 0 ;;
+%expect a prompt gone from the screen left it blocked
+%end
+
+%mutation render-unask-keeps-the-ask
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    || { rm -f "$1.$$"; return 0; }
+  rm -f "$1.ask"
+%new
+    || { rm -f "$1.$$"; return 0; }
+%expect outlived it
+%end
+
+%mutation wait-never-asks
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+      mux_agent_ask_turn "$_libexec/mux-agent-state-emit" "$_wusk" \
+%new
+      : "$_libexec/mux-agent-state-emit" "$_wusk" \
+%expect wait-ask
+%end
+
+%mutation codex-remove-keeps-the-block
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+        return (rest, ["remove the hooks block"]) if mine else (text, [])
+%new
+        return (text, ["remove the hooks block"]) if mine else (text, [])
+%expect left mux's hooks
+%end
+
+%mutation codex-rewrite-appends-again
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+    if mine == want:
+        return text, []
+%new
+    if False:
+        return text, []
+%expect was not a no-op
+%end
+
+%mutation codex-unchecked-result
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+    parses(new, "the file with mux's hooks added")
+%new
+    pass
+%expect codex: the unparseable result was written
+%end
+
+%mutation codex-lone-marker-guessed
+%file libexec/mux-setup-codex
+%run sh test/mux-setup.t
+%old
+    if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
+%new
+    if False:
+%expect not refused as such
+%end
+
+%mutation codex-no-trust-note
+%file libexec/mux-setup
+%run sh test/mux-setup.t
+%old
+if [ "$_agent" = codex ] && [ "$_remove" -eq 0 ]; then
+%new
+if false; then
+%expect hooks need trusting
+%end
+
+%mutation agy-tool-events-ungrouped
+%file libexec/mux-setup-agy
+%run sh test/mux-setup.t
+%old
+    if event in TOOL_EVENTS:
+%new
+    if False:
+%expect is not grouped under a matcher
+%end
+
+%mutation agy-no-json-answer
+%file libexec/mux-setup-agy
+%run sh test/mux-setup.t
+%old
+    return "mux agent-hook %s >/dev/null 2>&1; echo '{}'" % event
+%new
+    return "mux agent-hook %s >/dev/null 2>&1 || true" % event
+%expect is wired as
+%end
+
+%mutation agy-remove-keeps-the-hook
+%file libexec/mux-setup-agy
+%run sh test/mux-setup.t
+%old
+        new.pop(NAME)
+%new
+        pass
+%expect --remove left
+%end
+
+%mutation agy-rewrite-every-time
+%file libexec/mux-setup-agy
+%run sh test/mux-setup.t
+%old
+    if have == want:
+        return new, []
+%new
+    if False:
+        return new, []
+%expect was not a no-op
+%end
+
+%mutation setup-writers-cache-bytecode
+%file libexec/mux-setup-agy
+%run sh test/mux-setup.t
+%old
+sys.dont_write_bytecode = True
+%new
+pass
+%expect cached bytecode
+%end
+
+%mutation hum-scan-counts-agent-helpers
+%file lib/mux-agent-state_lib
+%run sh test/mux-agent-humming.t
+%old
+          h = cm[q]; if (index(agents, " " h " ")) continue
+%new
+          h = cm[q]
+%expect every codex pane would hum for ever
+%end
+
+%mutation hum-scan-counts-prefixed-helpers
+%file lib/mux-agent-state_lib
+%run sh test/mux-agent-humming.t
+%old
+          if (h != cm[q] && h != "" && index(agents, " " h " ")) continue
+%new
+          if (0) continue
+%expect every codex pane would hum for ever
+%end
+
+%mutation emit-hum-scan-without-the-agents
+%file libexec/mux-agent-state-emit
+%run sh test/mux-agent-humming.t
+%old
+  if mux_agent_hum_scan "$_hpp" "$$" "$_hagents" 2>/dev/null >"$_htmp" \
+%new
+  if mux_agent_hum_scan "$_hpp" "$$" "" 2>/dev/null >"$_htmp" \
+%expect sidecar holds codex's own helper
+%end
+
+%mutation send-types-over-an-unstashable-draft
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+          && [ "$(mux_dlv_box "${_rp:-global}" "$_spane" "$_sagent")" = text ]
+%new
+          && false
+%expect nostash-held
+%end
+
+%mutation send-holds-even-with-a-stash-key
+%file libexec/mux-agent
+%run sh test/mux-agent.t
+%old
+        if [ -z "$(mux_agent_def "$_sagent" key stash)" ] \
+%new
+        if true \
+%expect nostash-stash-key
 %end

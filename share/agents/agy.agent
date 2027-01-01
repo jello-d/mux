@@ -1,0 +1,44 @@
+# agy.agent - the Antigravity CLI (`agy`), Google's successor to the Gemini
+# CLI, which keeps its own gemini.agent. Measured on 1.6.7 (`mux
+# agent-ui-check agy` re-measures it on the installed one).
+#
+# `go` continues the most recent conversation for the project and starts a
+# fresh one when there is none (measured). agy has no conversation PICKER
+# (`--resume` without an id exits 2), so `resume` continues too; to pick
+# one by hand: `agy conversations list`, then `agy --resume ID`.
+#
+# A SHORT FIRST TURN IS SPENT ON PURPOSE (`-i`, a first prompt that leaves
+# the session interactive): agy fires its first hook only at its first
+# model call, so without one the session is unheard until a human types.
+# See codex.agent.
+go      agy --continue -i 'mux session start: reply only with: ready'
+resume  agy --continue
+
+# hooks: the lifecycle events `mux setup agy` wires (a named hook `mux` in
+# ~/.gemini/config/hooks.json), each to `mux agent-hook <Event>`.
+# MEASURED: PreInvocation fires before EVERY model call, so it is a turn
+# start (also of a turn agy begins itself, when a background command it
+# left running finishes); SessionStart fires at the first prompt; Stop ends
+# a turn. NO hook fires on an interrupt, nor at a permission prompt: the
+# `ask` line below covers the prompt, the stale check the interrupt.
+hooks   SessionStart PreInvocation PostInvocation PostToolUse Stop
+
+# busy: in the footer for the whole turn, and at a permission prompt. It
+# STAYS while the box holds a draft.
+busy    esc to cancel
+
+# ask: in the footer while a permission prompt waits ("⚑ 1 needs you"), kept
+# at 60 columns. agy reports the prompt to no hook, so the render reads a
+# `working` pane for this and calls it blocked, and back to working once it
+# is gone (approved or refused).
+ask     needs you
+
+# NO STASH KEY: agy has none, so a queued send waits while a human's draft
+# sits in the box, and goes once the box is empty again. Escape interrupts
+# and leaves a draft where it was.
+key submit      Enter
+key interrupt   Escape
+
+# The box is a `>` line between two rules; the empty box is blank.
+input       >
+input-end   ─

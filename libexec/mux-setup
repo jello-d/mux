@@ -100,30 +100,45 @@ if ! _known | grep -qxF -- "$_agent"; then
   exit "$MUX_EC_FAIL"
 fi
 
-# THE EVENTS COME FROM MUX, not from a list typed here. `mux agent-hook`'s
-# table IS the contract, so scraping it means this can never wire an event mux
-# does not understand (which exits 2 and logs) or miss one it does.
-# MATCHED BY SHAPE, NOT BY COLUMN: this reads another file's `case` arms, so
-# an indentation change there must not silently empty the table. It cannot be
-# silent anyway (the guard below refuses), but a product that breaks on a
-# whitespace sweep is a product keyed on the wrong thing.
-_events=$(sed -n 's/^[[:space:]]*\([A-Za-z]*\))  *set -- .*/\1/p' \
+# THE EVENTS COME FROM MUX, not from a list typed here. Which events an agent
+# fires is a fact about that agent, so it is a `hooks` line in its own
+# descriptor; what each one MEANS is `mux agent-hook`'s table. Both are
+# mux's, and every event wired must be one the table knows: one it does not
+# exits 2 and logs, so it is refused here rather than written.
+# THE TABLE IS MATCHED BY SHAPE, NOT BY COLUMN: this reads another file's
+# `case` arms, so an indentation change there must not silently empty it.
+_table=$(sed -n 's/^[[:space:]]*\([A-Za-z]*\))  *set -- .*/\1/p' \
            "$_libexec/mux-agent-hook")
-[ -n "$_events" ] || _die "cannot read the event table from mux-agent-hook"
+[ -n "$_table" ] || _die "cannot read the event table from mux-agent-hook"
+: "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
+for _l in mux-conf_lib mux-data_lib mux-agentfile_lib; do
+  [ -r "$_lib/$_l" ] || _die "$_l missing (incomplete install)"
+  # shellcheck source=/dev/null
+  . "$_lib/$_l"
+done
+_events=$(mux_agent_defs "$_agent" hooks)
+[ -n "$_events" ] \
+  || _die "mux knows $_agent's states but not how to wire it up yet"
+for _e in $_events; do
+  printf '%s\n' "$_table" | grep -qxF -- "$_e" \
+    || _die "$_agent.agent wires $_e, which mux agent-hook does not know"
+done
 
+# WHERE EACH AGENT KEEPS ITS HOOKS, and the writer that edits that format.
+# An agent's own documented home variable is honoured (and lets a test point
+# this somewhere harmless); agy documents none, so it follows HOME.
 case $_agent in
-  claude) ;;
-  *) _die "mux knows $_agent's states but not how to wire it up yet" ;;
+  claude)
+    _cdir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+    _settings=$_cdir/settings.json ;;
+  codex) _settings=${CODEX_HOME:-$HOME/.codex}/config.toml ;;
+  agy)   _settings=$HOME/.gemini/config/hooks.json ;;
+  *) _die "mux knows $_agent's events but not where it keeps its hooks" ;;
 esac
-
-# --- claude ---------------------------------------------------------------
-# `$CLAUDE_CONFIG_DIR` is honoured because the tool documents it, and because a
-# test must be able to point this somewhere harmless.
-_cdir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
-_settings=$_cdir/settings.json
 
 command -v python3 >/dev/null 2>&1 || {
   echo "mux: setup: python3 is needed to edit $_settings safely." >&2
+  [ "$_agent" = claude ] || exit "$MUX_EC_FAIL"
   echo "mux: setup: add these to its \"hooks\" object by hand:" >&2
   for _e in $_events; do
     printf '  "%s": [{"hooks":[{"type":"command",' "$_e" >&2
@@ -138,7 +153,7 @@ command -v python3 >/dev/null 2>&1 || {
 # file, and a hardcoded interpreter at the call site leaks it just as loudly:
 # rewriting this in any other language would still break the caller. The file
 # carries its own `#!/usr/bin/env python3`.
-_impl=$_libexec/mux-setup-claude
+_impl=$_libexec/mux-setup-$_agent
 [ -x "$_impl" ] || _die "$_impl is missing or not executable (broken install)"
 
 _mode=apply
@@ -173,6 +188,22 @@ fi
 _out=$(MUX_SETUP_EVENTS="$_events" "$_impl" write "$_settings" \
     "$_mode" 2>&1) || _die "$_out"
 printf '%s\n' "$_out"
+
+# CODEX RUNS NO HOOK IT HAS NOT BEEN TOLD TO TRUST, and the trust is a human's
+# act in its own TUI (it stores a hash of each hook). mux writing that hash
+# would be mux approving its own hooks on the human's behalf, so it says so.
+if [ "$_agent" = codex ] && [ "$_remove" -eq 0 ]; then
+  echo "mux: setup: codex runs these only once trusted: start codex, and" \
+    "approve them when it says hooks need review (or open /hooks)"
+fi
+
+# THE SKILL IS CLAUDE'S: mux knows where Claude Code reads one. Any other
+# agent is pointed at `mux skill`, which prints it.
+if [ "$_agent" != claude ]; then
+  [ "$_remove" -eq 1 ] || echo "mux: setup: $_agent's skill is not" \
+    "placed; \`mux skill\` prints it for that agent's instructions"
+  exit "$MUX_EC_OK"
+fi
 
 # --- the skill ------------------------------------------------------------
 # THE SECOND HALF OF THE SAME GAP. mux ships the agent instructions and, until

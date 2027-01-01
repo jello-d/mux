@@ -105,7 +105,7 @@ setbox() { printf '%s' "$1" >"$TX/box"; }
 
 # THE AGENT SET IS NEVER EMPTY: with no definitions found (a helper run
 # without MUX_SHARE), claude is still known, or no agent is ever found.
-eq agentset-shipped "$(mux_agent_set)" " claude gemini "
+eq agentset-shipped "$(mux_agent_set)" " agy claude codex gemini "
 eq agentset-none "$(MUX_SHARE=$T/none MUX_DIR=$T/none mux_agent_set)" \
   " claude "
 

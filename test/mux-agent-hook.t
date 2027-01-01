@@ -30,7 +30,8 @@ state() { cut -d' ' -f1 2>/dev/null <"$REC" || true; }
 for _case in 'UserPromptSubmit working' 'PostToolUse working' \
        'SubagentStop working' 'Notification blocked' \
        'Stop idle' 'StopFailure idle' 'SessionStart idle' \
-       'PermissionRequest blocked'; do
+       'PermissionRequest blocked' 'PreInvocation working' \
+       'PostInvocation working'; do
   # shellcheck disable=SC2086   # two words per entry, split on purpose
   set -- $_case
   hook "$1" || fail "$1 exited non-zero"
@@ -43,7 +44,7 @@ done
 # means the turn ended. If PostToolUse stopped being a beat, a straggler
 # would resurrect a finished turn and the session would show a brain glyph
 # forever while sitting at a prompt.
-for _beat in PostToolUse SubagentStop; do
+for _beat in PostToolUse SubagentStop PostInvocation; do
   agent_rec "$REC" idle %9 100 sess
   # CLEAR THE CORROBORATION MARK between cases. A beat over idle leaves
   # one, and a second beat inside the window is MEANT to promote, so
@@ -60,6 +61,11 @@ agent_rec "$REC" idle %9 100 sess
 [ "$(state)" = working ] \
   || fail "UserPromptSubmit is being passed as a --beat: a turn START
 must be able to leave idle, or nothing ever can"
+# agy fires no prompt-submit event: its model call is the turn start.
+agent_rec "$REC" idle %9 100 sess
+"$HERE/libexec/mux-agent-hook" PreInvocation >/dev/null 2>&1 || true
+[ "$(state)" = working ] \
+  || fail "PreInvocation did not leave idle: agy's turns would never start"
 
 # --- A SUBAGENT STOPPING IS NOT EVIDENCE OF A TURN -------------------------
 # THE BUG, MEASURED 2026-10-13: a session's turn ended with Stop, then two

@@ -139,7 +139,7 @@ The text is the signal; colour is decoration.
 - **tmux** (3.x) and a POSIX shell (`dash` is fine; mux uses no bash-isms).
 - Optional: **fzf** for the fuzzy session picker (`mux` with no arguments falls
   back to a numbered menu without it).
-- Optional: a coding agent CLI (e.g. Claude Code) to actually run in the agent
+- Optional: a coding agent CLI (Claude Code, Codex or agy) to run in the agent
   panes, with its lifecycle hooks wired to mux for the state strip. **`mux setup
   claude` does that for you**, idempotently and reversibly, and installs the
   agent instructions at the same time. The hooks call `mux agent-hook
@@ -469,7 +469,11 @@ dropping in a profile, `$MUX_DIR/agents/<name>.agent` for one of your own, or
 to override a shipped profile of the same name. The state strip works for any
 agent whose lifecycle events reach `mux agent-hook <EventName>`; mux owns the
 mapping from event to state, so wiring an agent up says only what happened.
-`mux setup claude` does it for Claude Code.
+`mux setup claude` does it for Claude Code, `mux setup codex` for OpenAI's
+Codex CLI (trust the hooks once in Codex when it asks) and `mux setup agy`
+for the Antigravity CLI; each agent file lists the events it wires. agy
+reports no permission prompt to any hook, so mux reads that one off its
+screen.
 
 ### Themes
 

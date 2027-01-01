@@ -7,6 +7,11 @@
 go      claude --continue || claude
 resume  claude --resume
 
+# hooks: the lifecycle events `mux setup claude` wires into settings.json,
+# each to `mux agent-hook <Event>` (that table decides what each one means).
+hooks   UserPromptSubmit PostToolUse SubagentStop Notification
+hooks   PermissionRequest Stop StopFailure SessionStart
+
 # busy: a string that appears in the pane ONLY while a turn is in progress.
 # `mux agent-doctor` uses it to settle the one case CPU cannot: a record saying
 # `working` while the agent actually sits at a prompt. Claude Code shows an

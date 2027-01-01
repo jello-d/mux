@@ -19,6 +19,9 @@
 #     input MARKER         the text that opens the input line
 #     input-end MARKER     the text that opens the line closing the box
 #     busy TEXT            on screen only while a turn runs (agent-doctor)
+#     ask TEXT             on screen only while a permission prompt waits,
+#                          for an agent whose hooks cannot report one
+#     hooks EVENT...       the events `mux setup` wires (lines add up)
 #
 # An agent that declares none of them gets the old behaviour: paste, Enter.
 
@@ -35,6 +38,16 @@ mux_agent_def() {   # <agent> <keyword> [<arg>]
     f || $1 != k { next }
     a != "" { if ($2 != a) next; $2 = "" }
     { $1 = ""; sub(/^[ \t]+/, ""); print; f = 1 }'
+}
+
+# mux_agent_defs AGENT KEYWORD -> the rest of EVERY line whose first word is
+# KEYWORD, joined by spaces: for a list too long for one line (`hooks`).
+mux_agent_defs() {   # <agent> <keyword>
+  _adf=$(mux_data_find agents "$1" .agent 2>/dev/null) || return 0
+  [ -n "$_adf" ] && [ -r "$_adf" ] || return 0
+  mux_conf_clean 2>/dev/null <"$_adf" | awk -v k="$2" '
+    $1 == k { $1 = ""; sub(/^[ \t]+/, ""); o = o (o == "" ? "" : " ") $0 }
+    END { if (o != "") print o }'
 }
 
 # mux_agent_set -> the agents mux knows, as a space-padded set (" claude

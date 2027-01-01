@@ -241,7 +241,17 @@ $1
 _unblock() {   # <record file>
   [ -f "$1.ask" ] || return 0
   [ -n "${_unow:-}" ] || _unow=$(date +%s)
-  mux_agent_approved "$1" "$ep" "$_unow" || return 0
+  _uvia=
+  # A PROMPT READ OFF THE SCREEN is over when its marker leaves it, whether
+  # it was approved or refused (a refusal spawns nothing to see). While the
+  # marker shows, the prompt is up whatever the process tree says.
+  _uak=$(_askmark "$1")
+  case $_uak in
+    shown) return 0 ;;
+    absent) _uvia=screen ;;
+    *) mux_agent_approved "$1" "$ep" "$_unow" || return 0
+       _uvia=approval ;;
+  esac
   read -r _ust _uw _up _uep _unid _uss 2>/dev/null <"$1" || return 0
   [ "$_ust" = blocked ] && [ "$_uep" = "$ep" ] || return 0
   printf 'working %s %s %s %s %s\n' "$_uw" "$_up" "$_unow" "$_unid" \
@@ -251,9 +261,39 @@ _unblock() {   # <record file>
   if [ -r "$_lib/mux-log_lib" ]; then
     # shellcheck source=/dev/null
     . "$_lib/mux-log_lib"
-    mux_log agent "$_uss blocked -> working via approval" || true
+    mux_log agent "$_uss blocked -> working via $_uvia" || true
   fi
   return 0
+}
+
+# _askmark RECORD -> `shown`, `absent` or `unknown`: the `ask` marker of
+# the agent at RECORD's prompt (the pid in RECORD.ask), on its pane now.
+# `unknown` for an agent that declares none, whose hooks report prompts.
+_askmark() {   # <record file>
+  _akp=
+  read -r _akp _akx 2>/dev/null <"$1.ask" || :
+  case $_akp in ''|*[!0-9]*) printf unknown; return 0 ;; esac
+  _akc=$(ps -o comm= -p "$_akp" 2>/dev/null) || _akc=
+  _akc=${_akc##*/}
+  [ -n "$_akc" ] && _stale_load || { printf unknown; return 0; }
+  mux_agent_asking "${dir##*/}" "$pane" "$_akc"
+}
+
+# _stale_load -> 0 once the libs the stale and ask checks need are loaded.
+_stale_load() {
+  if [ -z "${_stale_libs:-}" ]; then
+    _stale_libs=1
+    # bin/mux exports both; a direct run gets the defaults it would have.
+    : "${MUX_SHARE:=$_libexec/../share}"
+    : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
+    for _sl in mux-conf_lib mux-data_lib mux-agentfile_lib \
+        mux-deliver_lib mux-agent-stale_lib; do
+      [ -r "$_lib/$_sl" ] || { _stale_libs=0; break; }
+      # shellcheck source=/dev/null
+      . "$_lib/$_sl"
+    done
+  fi
+  [ "$_stale_libs" = 1 ]
 }
 
 # A TURN THAT ENDED WITH NO HOOK (an interrupt fires none) leaves its
@@ -267,24 +307,18 @@ _unblock() {   # <record file>
 # once per few seconds.
 _unstale() {   # <record file>
   [ -n "${_unow:-}" ] || _unow=$(date +%s)
-  if [ -z "${_stale_libs:-}" ]; then
-    _stale_libs=1
-    # bin/mux exports both; a direct run gets the defaults it would have.
-    : "${MUX_SHARE:=$_libexec/../share}"
-    : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
-    for _sl in mux-conf_lib mux-data_lib mux-agentfile_lib \
-        mux-deliver_lib mux-agent-stale_lib; do
-      [ -r "$_lib/$_sl" ] || { _stale_libs=0; break; }
-      # shellcheck source=/dev/null
-      . "$_lib/$_sl"
-    done
-  fi
-  [ "$_stale_libs" = 1 ] || return 0
+  _stale_load || return 0
   [ $((_unow - ep)) -ge "$MUX_STALE_AGE" ] 2>/dev/null || return 0
-  mux_agent_stale "$1" "${dir##*/}" "$_unow" || return 0
+  _unrc=0
+  mux_agent_stale "$1" "${dir##*/}" "$_unow" || _unrc=$?
   [ -n "${TMUX:-}" ] || return 0
-  mux_agent_end_turn "$_libexec/mux-agent-state-emit" "${TMUX%%,*}" \
-    "$pane" Stale "$ep" || :
+  case $_unrc in
+    0) mux_agent_end_turn "$_libexec/mux-agent-state-emit" "${TMUX%%,*}" \
+         "$pane" Stale "$ep" || : ;;
+    # At a prompt no hook reported (the agent's `ask` marker): blocked.
+    2) mux_agent_ask_turn "$_libexec/mux-agent-state-emit" "${TMUX%%,*}" \
+         "$pane" Screen "$ep" "${MUX_STALE_ASKER:-}" || : ;;
+  esac
   return 0
 }
 

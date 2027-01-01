@@ -854,6 +854,29 @@ Linux only; elsewhere the record stays
 .B blocked
 until the tool finishes.
 .IP
+A PROMPT NO HOOK REPORTS is read off the screen. agy fires no event at a
+permission prompt, so its agent file declares an
+.B ask
+marker (see AGENTS): a
+.B working
+record whose pane shows it becomes
+.B blocked
+(cause
+.BR Screen ),
+and
+.B working
+again once it is gone, approved or refused. The same check runs where the
+stale one does, in the render and in
+.BR "mux agent wait" .
+.IP
+agy's events are its own:
+.B PreInvocation
+fires before every model call, the first of a turn included, and agy has no
+prompt-submit event, so it is the turn start
+.RB ( working );
+.B PostInvocation
+is a beat. Codex uses Claude Code's names and meanings.
+.IP
 .B humming " : READY, AND NOT FINISHED"
 .br
 A turn can end while something it started keeps running: a build, a test run,
@@ -1483,6 +1506,39 @@ mux cannot read the box.
 .BI busy " TEXT"
 On screen only while a turn runs
 .RB ( "mux agent\-doctor" ).
+.TP
+.BI ask " TEXT"
+On screen only while a permission prompt waits, for an agent whose hooks
+report none (agy): a working pane showing it is
+.BR blocked .
+.TP
+.BI hooks " EVENT..."
+The lifecycle events
+.B mux setup
+wires, each to
+.BR "mux agent-hook " \fIEVENT\fR ;
+several lines add up. Each must be one
+.B mux agent-hook
+maps.
+.PP
+Shipped:
+.B claude
+(the default),
+.B codex
+(OpenAI's Codex CLI),
+.B agy
+(the Antigravity CLI) and
+.B gemini
+(the Gemini CLI, with no
+.B hooks
+line). Neither codex nor agy has a stash key, so a message for one waits in
+the queue while a human's draft sits in its box. Both fire their first hook
+only at a first prompt, so their
+.B go
+lines start them WITH one, a one-line turn that makes the hooks report the
+session from launch; until some hook is heard a session is unknown to
+.B mux agent
+(sends exit 3).
 .SH KEY BINDINGS
 Provided by the tmux fragment (prefix table unless noted):
 .TP
@@ -2762,17 +2818,53 @@ on.
 .IP
 THE MAPPING IS NOT IN THE WIRING. The hooks say only WHAT HAPPENED
 .RB ( "mux agent-hook " \fIEventName\fR )
-and mux decides what it means, so the events come from mux's own table and a
-rule change stays a mux release rather than a coordinated one. Which agents are
-possible is DATA:
+and mux decides what it means. Which events an agent fires is its agent
+file's
+.B hooks
+lines, and each must be one mux's table maps, so a rule change stays a mux
+release rather than a coordinated one. Which agents are possible is DATA:
 .I share/agents/*.agent
 is scraped, so an unknown name is refused with the list.
+.IP
+Where each agent keeps its hooks:
+.B claude
+in
+.I settings.json
+under
+.B $CLAUDE_CONFIG_DIR
+(else
+.IR ~/.claude ),
+with the skill placed beside it;
+.B codex
+in a marked block of
+.I config.toml
+under
+.B $CODEX_HOME
+(else
+.IR ~/.codex ),
+which Codex runs only once a human has trusted the hooks in its TUI (it
+says they need review; mux never records that trust);
+.B agy
+as a named hook
+.B mux
+in
+.IR ~/.gemini/config/hooks.json ,
+whose commands answer agy's required
+.B {}
+whatever mux did. A
+.B codex
+or
+.B agy
+run places no skill:
+.B mux skill
+prints it.
 .IP
 Editing the settings file safely means reading what is already in it, so this
 one verb uses
 .BR python3 (1).
 It is a one-shot, human-speed command rather than a hot path; with no python3
-it prints the block and says where it goes.
+it says so (for claude it also prints the block and says where it goes). A
+codex result that would not parse as TOML is refused, not written.
 .TP
 .B mux agent\-hook \-\-env
 What an agent's pane must carry for mux to see it, as

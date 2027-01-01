@@ -23,7 +23,7 @@ _lib=$_libexec/../lib
 # STATE, plus an optional --beat. Parsed rather than taken as $1 so a
 # hook can pass them in either order.
 state= _beat= _refresh= _src= _unless_working= _unless_blocked= _asked=
-_ifws=
+_ifws= _askpid=
 while [ $# -gt 0 ]; do
   case $1 in
     --beat) _beat=1 ;;
@@ -49,6 +49,15 @@ while [ $# -gt 0 ]; do
     # "waiting for your input" nudge, so the blocked-over-idle rule below
     # does not apply to it.
     --asked) _asked=1 ;;
+    # --asker PID: the agent process at the prompt, for a caller that is
+    # not that agent's hook (the render reading a prompt off the screen).
+    # Walking up from here would find the caller's agent, or none.
+    --asker) shift
+      case ${1:-} in ''|*[!0-9]*)
+        echo "mux-agent-state-emit: --asker wants a pid" >&2
+        exit "$MUX_EC_USAGE" ;;
+      esac
+      _askpid=$1 ;;
     # --source NAME: which hook is speaking. OPTIONAL, and mux never
     # requires it: an integrator that does not pass one is not broken,
     # it is just quieter. THE CONTRACT IS MUX'S TO OWN: this defines the
@@ -87,7 +96,7 @@ done
 [ -n "$state" ] || {
   echo "usage: mux-agent-state-emit STATE [--beat|--refresh]" \
     "[--unless-working|--unless-blocked] [--asked] [--source NAME]" \
-    "[--if-working-since EPOCH]" >&2
+    "[--if-working-since EPOCH] [--asker PID]" >&2
   exit "$MUX_EC_USAGE"; }
 
 # No tmux pane means nothing to track. Exit clean so the hook never fails.
@@ -462,7 +471,16 @@ if [ "$state" = idle ]; then
   _hpp=$(tmux -u display-message -p -t "$TMUX_PANE" '#{pane_pid}' \
     2>/dev/null || true)
   _htmp=$_humf.$$
-  if mux_agent_hum_scan "$_hpp" "$$" 2>/dev/null >"$_htmp" \
+  # The agent set, so an agent's own helper processes are not work.
+  : "${MUX_SHARE:=$_libexec/../share}"
+  : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
+  _hagents=
+  if [ -r "$_lib/mux-data_lib" ]; then
+    # shellcheck source=/dev/null
+    . "$_lib/mux-data_lib"
+    _hagents=" $(mux_data_stems agents .agent 2>/dev/null | tr '\n' ' ')"
+  fi
+  if mux_agent_hum_scan "$_hpp" "$$" "$_hagents" 2>/dev/null >"$_htmp" \
     && [ -s "$_htmp" ]; then
     mv -f "$_htmp" "$_humf" 2>/dev/null || rm -f "$_htmp" 2>/dev/null || true
   else
@@ -481,7 +499,11 @@ fi
 # other state. Only this rare transition pays for the walk.
 _askf=$file.ask
 if [ "$state" = blocked ]; then
-  if [ ! -s "$_askf" ]; then
+  if [ -n "$_askpid" ]; then
+    printf '%s\n' "$_askpid" 2>/dev/null >"$_askf.$$" \
+      && mv -f "$_askf.$$" "$_askf" 2>/dev/null \
+      || rm -f "$_askf.$$" 2>/dev/null || true
+  elif [ ! -s "$_askf" ]; then
     : "${MUX_SHARE:=$_libexec/../share}"
     : "${MUX_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/mux}"
     _agents=
