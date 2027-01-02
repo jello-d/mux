@@ -707,8 +707,11 @@ rm -f "$T/cache/sessions.probe"
 rm -f "$T/bin/tmux"
 check >/dev/null
 [ "$RC" -ne 0 ] || fail "a missing tmux exited 0"
-has "[FAIL] missing runtime dep: cmd tmux (install tmux)" "no report of the
-missing dependency, named with its package"
+# The WORDING is deps_lib's (vendored, per distro), so the line is asked for
+# its parts: a FAIL for this dep, naming tmux, then its package.
+_dep='^  \[FAIL\] missing runtime dep: .*tmux.*(.*tmux)'
+printf '%s\n' "$OUT" | grep -q "$_dep" || fail "no report of the missing
+dependency, named with its package: $OUT"
 no_has "test dep" "mux check reported a TEST dep"
 
 # --- THE PROBE MUST NOT CREATE A SERVER, against a REAL tmux -------------

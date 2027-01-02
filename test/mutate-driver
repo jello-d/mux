@@ -88,6 +88,9 @@ order whatever order they finish in, so the output matches -j 1. What a
 copy cannot isolate is yours to check before raising N: a test that
 writes a fixed path outside its cwd, takes a fixed port or lock, or
 reads the load. --timeout is per run and counts the wait for a CPU.
+Each run gets TEST_JOBS_MAX = cores / N (at least 1) unless the caller
+set one, so a suite under lib/test/run caps its lanes and N suites at
+once stay within the cores (a cap: a suite's own `jobs 1` stays 1).
 An interrupt (INT, TERM) kills every running test's process group and
 removes the copies before exiting 130 or 143.
 
@@ -574,6 +577,19 @@ def main(argv):
             shutil.rmtree(snap)
 
 
+def cap_lanes(jobs):
+    """N suites at once, each free to run a lane per core, would run
+    N x cores: the load that makes a timing test lie. So every run is
+    handed TEST_JOBS_MAX, lib/test/run's cap; a caller's own wins."""
+    if jobs < 2 or 'TEST_JOBS_MAX' in os.environ:
+        return
+    try:
+        cores = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cores = os.cpu_count() or 1
+    os.environ['TEST_JOBS_MAX'] = str(max(1, cores // jobs))
+
+
 def run_all(o, muts, snap, files, base, root):
     """Every mutant against the SNAPSHOT: the tree as it stood at start.
     Workers run; only this thread prints, in record order."""
@@ -588,6 +604,7 @@ def run_all(o, muts, snap, files, base, root):
         c = tuple(m.run or o['cmd'])
         if m.name not in bad and c not in cmds:
             cmds.append(c)
+    cap_lanes(o['jobs'])
     pool = ThreadPoolExecutor(max_workers=o['jobs'])
     try:
         red = {}
