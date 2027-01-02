@@ -9447,24 +9447,64 @@ DIM='fg=colour244'
 %expect a l page does not begin at
 %end
 
-%mutation page-kept-across-a-switch
+%mutation view-not-kept
 %file libexec/mux-agent-state-render
 %run sh test/mux-strip.t
 %old
-    if [ -z "$_so" ] || [ "$_pgc" != "$_so" ]; then
+  _page_keep
 %new
-    if [ -z "$_so" ]; then
-%expect a page clicked from another session moved
+  :
+%expect recorded [] as its view
 %end
 
-%mutation page-takes-any-side
+%mutation view-never-reveals
 %file libexec/mux-agent-state-render
 %run sh test/mux-strip.t
 %old
-    case $_pgs in l|r) ;; *) _pgc= ;; esac
+  if [ "$_pgcs" != "$_pgc" ] \
+%new
+  if false \
+%expect did not bring it in at its edge
+%end
+
+%mutation view-reveals-a-page
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+  if [ "$_pgcs" != "$_pgc" ] \
+%new
+  if true \
+%expect a r page does not begin at
+%end
+
+%mutation view-reveal-centres
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    _pside=r; [ "$_ci" -lt "$_lo" ] || _pside=l
+%new
+    _pside=b
+%expect did not bring it in at its edge
+%end
+
+%mutation view-takes-any-side
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    case $_pgs in l|r|b) ;; *) _pgc= _pgs= _pgi= ;; esac
 %new
     :
-%expect a page with no side was used or kept
+%expect a view with no side was used
+%end
+
+%mutation view-no-client-view
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+  _sid_of "$current"; _pgcs=$_so
+%new
+  _pgcs=
+%expect a r page does not begin at
 %end
 
 %mutation page-edge-not-clickable

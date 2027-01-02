@@ -1184,10 +1184,24 @@ $_RECS
 EOF
   _pv=$_ci _pside=b
   [ -z "$_pgi" ] || _page_pivot
-  # AN AGE IS GIVEN UP ONLY FOR A CHIP. The target is as many chips as fit
-  # with no ages, capped at MUX_BAR_SCROLL_MIN; then the most ages that
-  # still reach it, dropping the OLDEST one at a time. An age that would buy
-  # no chip is kept.
+  _fit_view
+  # A SWITCH KEEPS THE VIEW: only a switch to a session the view hides moves
+  # it, just far enough to show that session at the edge it was behind. A
+  # page clicked from THIS session may hide it (that is what a page is for).
+  if [ "$_pgcs" != "$_pgc" ] \
+    && { [ "$_ci" -lt "$_lo" ] || [ "$_ci" -gt "$_hi" ]; }; then
+    _pside=r; [ "$_ci" -lt "$_lo" ] || _pside=l
+    _pv=$_ci; _fit_view
+  fi
+  _page_keep
+  _draw_window
+}
+# _fit_view -> _lo.._hi and _amode around _pv/_pside.
+# AN AGE IS GIVEN UP ONLY FOR A CHIP. The target is as many chips as fit
+# with no ages, capped at MUX_BAR_SCROLL_MIN; then the most ages that still
+# reach it, dropping the OLDEST one at a time. An age that would buy no chip
+# is kept.
+_fit_view() {
   _grow 0
   _want=$((_hi - _lo + 1))
   [ "$_want" -le "$MUX_BAR_SCROLL_MIN" ] || _want=$MUX_BAR_SCROLL_MIN
@@ -1199,6 +1213,23 @@ EOF
   done
   [ "$_kk" -gt 0 ] || _grow 0
   _amode=0; [ "$_kk" -eq 0 ] || _amode=p
+}
+# _page_keep: record the view this client now has (`CURRENT SIDE PIVOT`,
+# as mux-click writes it), only when it changed: the bar redraws often.
+_page_keep() {
+  [ -n "$_pgcs" ] || return 0
+  _rec "$_pv"; _r=${_l#* }; _r=${_r#* }
+  _sid_of "${_r#* }"
+  [ -n "$_so" ] || return 0
+  [ "$_pgcs $_pside $_so" != "$_pgc $_pgs $_pgi" ] || return 0
+  _pgf=$(mux_strip_page_file "$dir" "$client")
+  mkdir -p "${_pgf%/*}" 2>/dev/null || return 0
+  { printf '%s %s %s\n' "$_pgcs" "$_pside" "$_so" >"$_pgf.$$" \
+    && mv -f "$_pgf.$$" "$_pgf"; } 2>/dev/null || rm -f "$_pgf.$$"
+  return 0
+}
+# _draw_window: the edge counts around _lo.._hi, and its chips.
+_draw_window() {
   _reset
   if [ "$_lo" -gt 1 ]; then
     _edge_scan 1 $((_lo - 1))
@@ -1295,22 +1326,20 @@ EOF
 # their ageless forms. A blocked session is never silently dropped: it
 # survives as a chip, a caution-marked edge count, or the summary count.
 _fits() { [ "$BW" -le "$budget" ]; }
-# THE CLIENT'S PAGE (mux-click, an edge count clicked): kept while the
-# client stays on the session it was clicked from, dropped on the first
-# render after it moves, so a switch always lands centred on the new
-# current session. Read only when a page directory exists, so the steady
-# bar of a client that never clicked reads nothing.
-_pgs= _pgi=
-if [ -d "$(mux_strip_page_dir "$dir")" ] && [ -n "$client" ]; then
-  _pgf=$(mux_strip_page_file "$dir" "$client")
-  if [ -f "$_pgf" ]; then
-    _pgc= _pgs= _pgi=
-    read -r _pgc _pgs _pgi 2>/dev/null <"$_pgf" || true
-    _sid_of "$current"
-    case $_pgs in l|r) ;; *) _pgc= ;; esac
-    if [ -z "$_so" ] || [ "$_pgc" != "$_so" ]; then
-      rm -f "$_pgf"; _pgs= _pgi=
-    fi
+# THE CLIENT'S VIEW of a scrolled strip: `CURRENT SIDE PIVOT` (mux-click
+# writes one when an edge count is clicked; build_window records the view
+# it drew). It outlives a switch, so the view holds still until the human
+# scrolls it (build_window moves it only to show a hidden current session).
+# _pgcs is the current session's id, empty without a client: no view.
+_pgs= _pgi= _pgc= _pgcs=
+# Read only when the view directory exists: a bar that never scrolled
+# reads nothing.
+if [ -n "$client" ]; then
+  _sid_of "$current"; _pgcs=$_so
+  if [ -n "$_pgcs" ] && [ -d "$(mux_strip_page_dir "$dir")" ]; then
+    _pgf=$(mux_strip_page_file "$dir" "$client")
+    [ ! -f "$_pgf" ] || read -r _pgc _pgs _pgi 2>/dev/null <"$_pgf" || true
+    case $_pgs in l|r|b) ;; *) _pgc= _pgs= _pgi= ;; esac
   fi
 fi
 _nlive=$(awk '$2 ~ /^(blocked|working|idle|humming)$/ { n++ }

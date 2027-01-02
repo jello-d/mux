@@ -36,7 +36,8 @@ esac
 # p: is an EDGE COUNT (`p:r$7`): page the strip toward that side, starting
 # at session $7, WITHOUT switching, so what the window hides can be read
 # without cycling through it. The page is the client's and remembers the
-# session it was clicked from; the render drops it once the client moves.
+# session it was clicked from (which it may hide); after a switch the
+# render keeps it while the new current session is in view.
 # refresh-client -S forces the strip's job to run now, not next interval.
 case "$range" in
   p:[lr]'$'[0-9]*)

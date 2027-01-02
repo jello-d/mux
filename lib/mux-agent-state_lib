@@ -133,9 +133,10 @@ mux_agent_queue_root() {   # [<ns>]
 
 # mux_strip_page_dir DIR -> where clients' strip pages live for the agent-state
 # DIR's namespace, beside it (never inside it, as above). A page is the
-# window a client scrolled the strip to by clicking an edge count: one file
-# per client, `CURRENT_ID SIDE PIVOT_ID` (mux-click writes it, the render
-# reads it and drops it once the client's session changes).
+# view a client's scrolled strip holds: one file per client, `CURRENT_ID
+# SIDE PIVOT_ID` (SIDE l, r or b: centred). mux-click writes it when an
+# edge count is clicked; the render records the view it drew and keeps it
+# across switches, moving it only to show a hidden current session.
 mux_strip_page_dir() {   # <agent-state dir>
   printf '%s/strip-page/%s' "${1%/agent-state/*}" "${1##*/}"
 }

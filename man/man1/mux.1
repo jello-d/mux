@@ -1763,11 +1763,14 @@ is nothing to age, and the steps skip it. Whether the left name shows is
 decided from the longest names and the narrowest client, never from agent
 state, so it does not come and go as agents work.
 .IP
+A scrolled strip HOLDS STILL: switching to a session already in view does
+not move it. Switching to one it hides moves it just far enough to show
+that session at the edge it was behind; the first scroll starts centred.
 Clicking an edge count PAGES the strip that way without switching: the next
 page starts at the first session the edge hid, so the whole list can be
 read without cycling through it. While the current session is paged out
-of view, the edge hiding it wears its white chip. The page belongs to the
-client and ends when that client changes session.
+of view, the edge hiding it wears its white chip. The view belongs to the
+client.
 .TP
 .B tight mode
 switches on only when even that reserve does not fit the NARROWEST attached

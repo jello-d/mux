@@ -452,18 +452,59 @@ hiding the current session does not wear its chip"
 }
 _page bee r
 _page fox l
-# Dropped or ignored: clicked from another session, no side, pivot gone.
+# A SWITCH KEEPS THE VIEW. dog's centred strip is recorded as its view;
+# switching to a session in it redraws the same chips; switching to one it
+# hides moves the view just far enough to show that session at the edge it
+# was behind. The view outlives a page's session: a page clicked elsewhere
+# stays while the current session is in it.
+rm -f "$_pgf"
 _base=$(render dog "$_PW")
+_bl=$(_names "$_base")
+[ "$(cat "$_pgf" 2>/dev/null)" = '$3 b $3' ] || fail "a scrolled strip \
+recorded [$(cat "$_pgf" 2>/dev/null)] as its view, want [\$3 b \$3]"
+_in=$(_nbr dog 1)
+case " $_bl " in *" $_in "*) ;; *) fail "view fixture: $_in is not beside \
+dog in [$(vis "$_base")]" ;; esac
+_o=$(render "$_in" "$_PW")
+[ "$(_names "$_o")" = "$_bl" ] || fail "switching to $_in, in view, moved \
+the strip: [$(vis "$_o")], was [$(vis "$_base")]"
+case $(vis "$_o") in *"[✅ $_in]"*) ;; *) fail "switching to $_in did not \
+mark it current: [$(vis "$_o")]" ;; esac
+# From one end's view to a session hidden mid-list (not at an end, where
+# centring would look the same): it comes in at the edge it was behind.
+for _sw in ant:emu:last gnu:bee:1; do
+  _fr=${_sw%%:*}; _to=${_sw#*:}; _at=${_to#*:}; _to=${_to%:*}
+  rm -f "$_pgf"; _fv=$(_names "$(render "$_fr" "$_PW")")
+  case " $_fv " in *" $_to "*) fail "view fixture: $_to is in $_fr's view \
+[$_fv]" ;; esac
+  _o=$(render "$_to" "$_PW")
+  [ "$(_nth "$(_names "$_o")" "$_at")" = "$_to" ] || fail "switching from \
+$_fr to hidden $_to did not bring it in at its edge: [$(vis "$_o")]"
+  # and from there it holds: a neighbour in view keeps the new view
+  _nv=$(_names "$_o"); _nb=$(_nbr "$_to" 1)
+  [ "$_at" = 1 ] || _nb=$(_nbr "$_to" -1)
+  [ "$(_names "$(render "$_nb" "$_PW")")" = "$_nv" ] || fail "after \
+revealing $_to, switching to $_nb moved the strip"
+done
 _rt=$(printf '%s' "$_base" | grep -o 'range=user|p:r\$[0-9]*' | sed 's/.*p:r//')
 [ -n "$_rt" ] || fail "page fixture: dog's strip has no right edge tag"
+# A right page clicked from ant: from dog (hidden behind its left edge) the
+# view comes back just far enough: dog first.
 printf '$0 r %s\n' "$_rt" >"$_pgf"
 _o=$(render dog "$_PW")
-[ "$_o" = "$_base" ] || fail "a page clicked from another session moved \
-the strip: [$(vis "$_o")]"
-[ ! -e "$_pgf" ] || fail "a page from another session was kept"
+[ "$(_nth "$(_names "$_o")" 1)" = dog ] || fail "a page from another \
+session left dog hidden or centred it: [$(vis "$_o")]"
+# The same page, from a session it shows: kept as clicked.
+_pg=$(_names "$(printf '$0 r %s\n' "$_rt" >"$_pgf"; render ant "$_PW")")
+_in=$(_nth "$_pg" 1)
+printf '$0 r %s\n' "$_rt" >"$_pgf"
+[ "$(_names "$(render "$_in" "$_PW")")" = "$_pg" ] || fail "a page clicked \
+from another session moved when the switch landed in it"
+# Ignored: a view with no side, a pivot gone (centred on dog again).
 printf '$3 x %s\n' "$_rt" >"$_pgf"
-[ "$(render dog "$_PW")" = "$_base" ] && [ ! -e "$_pgf" ] \
-  || fail "a page with no side was used or kept"
+[ "$(render dog "$_PW")" = "$_base" ] || fail "a view with no side was used"
+[ "$(cat "$_pgf")" = '$3 b $3' ] || fail "a view with no side was not \
+replaced: [$(cat "$_pgf")]"
 printf '$3 r $99\n' >"$_pgf"
 [ "$(render dog "$_PW")" = "$_base" ] \
   || fail "a page whose pivot is gone moved the strip"
