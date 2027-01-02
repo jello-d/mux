@@ -100,7 +100,13 @@ chmod +x "$T/dstub/apt-get" "$T/dstub/sudo"
 DLOG=$T/dlog DHAVE=$T/dhave
 export DLOG DHAVE
 printf 'runtime file %s-a pkg-a\n' "$DHAVE" > "$ST/share/deps"
-di() { env PATH="$DPATH" NO_COLOR=1 sh "$ST/setup.sh" "$@"; }
+# deps_lib picks the manager from os-release, not PATH: pin a Debian one
+# (macOS has none, and a Fedora host would ask for dnf).
+printf 'ID=debian\n' > "$T/os-release"
+di() {
+  env PATH="$DPATH" NO_COLOR=1 DEPS_OS_RELEASE="$T/os-release" \
+    sh "$ST/setup.sh" "$@"
+}
 
 _rc=0; di deps install bogus >/dev/null 2>&1 || _rc=$?
 [ "$_rc" = 1 ] || fail "deps install took a bad scope (exit $_rc)"
