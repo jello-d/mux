@@ -12098,8 +12098,38 @@ MUX_GLYPH_EDGE_L='◂' ; MUX_GLYPH_EDGE_R='▸'
 %file libexec/mux-agent-state-render
 %run sh test/mux-strip.t
 %old
-    if [ "$1" = l ]; then _tx="#[bold]$_eg#[nobold]$_et"
+    if [ "$1" = l ]; then _tx="#[bold]$_eg$2#[nobold]${_et#"$2"}"
 %new
     if [ "$1" = l ]; then _tx="$_eg$_et"
-%expect FAIL
+%expect the left edge's age is bold or missing
+%end
+
+%mutation edge-count-not-bold
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    else _tx="${_et%"$2"}#[bold]$2$_eg#[nobold]"; fi
+%new
+    else _tx="${_et%"$2"}$2#[bold]$_eg#[nobold]"; fi
+%expect the right edge's age is bold or missing
+%end
+
+%mutation edge-age-bold-left
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    if [ "$1" = l ]; then _tx="#[bold]$_eg$2#[nobold]${_et#"$2"}"
+%new
+    if [ "$1" = l ]; then _tx="#[bold]$_eg$_et#[nobold]"
+%expect the left edge's age is bold or missing
+%end
+
+%mutation edge-age-bold-right
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    else _tx="${_et%"$2"}#[bold]$2$_eg#[nobold]"; fi
+%new
+    else _tx="#[bold]$_et$_eg#[nobold]"; fi
+%expect the right edge's age is bold or missing
 %end

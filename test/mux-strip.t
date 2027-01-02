@@ -460,6 +460,11 @@ _page fox l
 rm -f "$_pgf"
 _base=$(render dog "$_PW")
 _bl=$(_names "$_base")
+# An edge's age stays plain, outside the bold: it is the quieter fact.
+printf '%s' "$_base" | grep -q -E '#\[bold\]◀[0-9]+#\[nobold\] +[0-9]+[smhd]' \
+  || fail "the left edge's age is bold or missing: [$_base]"
+printf '%s' "$_base" | grep -q -E '[0-9]+[smhd] #\[bold\][0-9]+▶#\[nobold\]' \
+  || fail "the right edge's age is bold or missing: [$_base]"
 [ "$(cat "$_pgf" 2>/dev/null)" = '$3 b $3' ] || fail "a scrolled strip \
 recorded [$(cat "$_pgf" 2>/dev/null)] as its view, want [\$3 b \$3]"
 _in=$(_nbr dog 1)
@@ -1264,14 +1269,15 @@ _namew() {   # WIDTH [CURRENT] -> the @mux-sname-pad this render writes
 _o=$(rw delta 112 7/7/ 0)
 case $(vis "$_o") in *'◀'*|*'▶'*) ;; *)
   fail "the name fixture does not scroll at 112: [$(vis "$_o")]" ;; esac
-# A PLAIN EDGE is the bar's own text with its glyph bold, never dim: it is
-# how to reach the hidden sessions, and dim on a light bar all but vanished.
+# A PLAIN EDGE is the bar's own text with its arrow and count bold, never
+# dim: it is how to reach the hidden sessions, and dim on a light bar all
+# but vanished.
 case $_o in *'◀'*)
-  case $_o in *'#[bold]◀#[nobold]'*) ;; *)
-    fail "the left edge's glyph is not bold: [$_o]" ;; esac ;; esac
+  case $_o in *'#[bold]◀'[0-9]*'#[nobold]'*) ;; *)
+    fail "the left edge's arrow and count are not bold: [$_o]" ;; esac ;; esac
 case $_o in *'▶'*)
-  case $_o in *'#[bold]▶#[nobold]'*) ;; *)
-    fail "the right edge's glyph is not bold: [$_o]" ;; esac ;; esac
+  case $_o in *'#[bold]'[0-9]*'▶#[nobold]'*) ;; *)
+    fail "the right edge's count and arrow are not bold: [$_o]" ;; esac ;; esac
 case $_o in *'#[dim]#[bold]◀'*|*'#[dim]'[0-9]*'#[bold]▶'*)
   fail "a plain edge is drawn dim: [$_o]" ;; esac
 [ "$(_namew 112)" = 7 ] || fail "a scrolling strip with room took the left \

@@ -1034,8 +1034,9 @@ _emit_edge() {
     BS="$BS#[default]#[fg=$CUR_FG,bg=$CUR_BG,bold]$_tx#[default]"
     BW=$((BW + 1 + ${#2} + _ew))
   else
-    if [ "$1" = l ]; then _tx="#[bold]$_eg#[nobold]$_et"
-    else _tx="$_et#[bold]$_eg#[nobold]"; fi
+    # The arrow and count bold, the age plain: it is the quieter fact.
+    if [ "$1" = l ]; then _tx="#[bold]$_eg$2#[nobold]${_et#"$2"}"
+    else _tx="${_et%"$2"}#[bold]$2$_eg#[nobold]"; fi
     BS="$BS#[default]$_tx#[default]"
     BW=$((BW + 1 + ${#2} + _ew))
   fi

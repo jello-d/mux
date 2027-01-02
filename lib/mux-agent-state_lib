@@ -46,7 +46,8 @@ MUX_PGLYPH_WORKING='↻' ; MUX_PGLYPH_IDLE='✓' ; MUX_PGLYPH_FAILED='✗'
 
 # EDGES: the strip's count of sessions scrolled off a side, and the window
 # list's overflow markers (mux-status-banner). Drawn BOLD in the bar's own
-# colour. Full-size triangles: the small ones (◂ ▸) were hard to make out.
+# colour (the strip's count too; its age stays plain). Full-size
+# triangles: the small ones (◂ ▸) were hard to make out.
 # East-asian width A: one cell in tmux and in kitty's default; a terminal
 # told to draw ambiguous characters wide would shift the bar a column.
 MUX_GLYPH_EDGE_L='◀' ; MUX_GLYPH_EDGE_R='▶'
