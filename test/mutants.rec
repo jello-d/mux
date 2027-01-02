@@ -8428,9 +8428,9 @@ if false \
 %file libexec/mux-status-banner
 %run sh test/mux-click.t
 %old
-    "#[list=left-marker]◂#[list=right-marker]▸" substr(head, m + length(mk))
+    "#[list=left-marker]#[bold]" EL "#[nobold]#[list=right-marker]#[bold]" \
 %new
-    "#[list=left-marker]<#[list=right-marker]>" substr(head, m + length(mk))
+    "#[list=left-marker]#[bold]<#[nobold]#[list=right-marker]#[bold]" \
 %expect not triangles
 %end
 
@@ -9391,9 +9391,9 @@ DIM='fg=colour244'
 %file libexec/mux-agent-state-render
 %run sh test/mux-strip.t
 %old
-    _es=$DIM; [ "${6:-0}" -eq 0 ] || _es="fg=$CUR_FG,bg=$CUR_BG,bold"
+    BS="$BS#[default]$_tx#[default]"
 %new
-    _es=fg=colour244; [ "${6:-0}" -eq 0 ] || _es="fg=$CUR_FG,bg=$CUR_BG,bold"
+    BS="$BS#[default]#[fg=colour244]$_tx#[default]"
 %expect a fixed colour on the bar
 %end
 
@@ -9491,9 +9491,9 @@ DIM='fg=colour244'
 %file libexec/mux-agent-state-render
 %run sh test/mux-strip.t
 %old
-    _es=$DIM; [ "${6:-0}" -eq 0 ] || _es="fg=$CUR_FG,bg=$CUR_BG,bold"
+  elif [ "${6:-0}" -ne 0 ]; then
 %new
-    _es=$DIM
+  elif false; then
 %expect does not wear its chip
 %end
 
@@ -12022,4 +12022,44 @@ XDG_RUNTIME_DIR=$_mx/run MUX_AUDIT=none
   if [ "$(_jf status "$_o")" = queued ] && false; then
     _ok "a send during a working turn was queued ($_id)"
 %expect hooked
+%end
+
+%mutation banner-right-marker-plain
+%file libexec/mux-status-banner
+%run sh test/mux-click.t
+%old
+    ER "#[nobold]" substr(head, m + length(mk))
+%new
+    ">#[nobold]" substr(head, m + length(mk))
+%expect right scroll marker is not a bold triangle
+%end
+
+%mutation edge-glyph-small-again
+%file lib/mux-agent-state_lib
+%run sh test/mux-strip.t
+%old
+MUX_GLYPH_EDGE_L='◀' ; MUX_GLYPH_EDGE_R='▶'
+%new
+MUX_GLYPH_EDGE_L='◂' ; MUX_GLYPH_EDGE_R='▸'
+%expect FAIL
+%end
+
+%mutation edge-count-dim-again
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    BS="$BS#[default]$_tx#[default]"
+%new
+    BS="$BS#[default]#[dim]$_tx#[default]"
+%expect FAIL
+%end
+
+%mutation edge-glyph-not-bold
+%file libexec/mux-agent-state-render
+%run sh test/mux-strip.t
+%old
+    if [ "$1" = l ]; then _tx="#[bold]$_eg#[nobold]$_et"
+%new
+    if [ "$1" = l ]; then _tx="$_eg$_et"
+%expect FAIL
 %end

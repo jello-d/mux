@@ -60,6 +60,9 @@ MUX_WINDOW_ORDER_DEFAULT=index
 _lib=$(dirname "$0")/../lib
 # shellcheck source=/dev/null
 . "$_lib/mux-window_lib"
+# The overflow markers are the strip's edge glyphs (MUX_GLYPH_EDGE_*).
+# shellcheck source=/dev/null
+. "$_lib/mux-agent-state_lib"
 pin='#{||:#{@mux-pin},#{&&:#{window_start_flag},#{==:#{W:#{@mux-pin}},}}}'
 # THE TAB BODIES ARE STORED ONCE, in `@mux-wa` (a window), `@mux-wb` (the
 # current one) and `@mux-wbp` (the current one, pinned), and every pass draws
@@ -68,9 +71,10 @@ pin='#{||:#{@mux-pin},#{&&:#{window_start_flag},#{==:#{W:#{@mux-pin}},}}}'
 # long" and the bar keeps the stock format), so ordering the pins could not
 # fit and a longer customised format already would not have.
 _parts=$(DEF=$def PIN=$pin K=$MUX_BAR_RANKS KP=$MUX_PIN_POSITIONS \
-  PC=$MUX_PIN_CLASS awk 'BEGIN {
+  PC=$MUX_PIN_CLASS EL=$MUX_GLYPH_EDGE_L ER=$MUX_GLYPH_EDGE_R awk 'BEGIN {
   d = ENVIRON["DEF"]; p = ENVIRON["PIN"]; K = ENVIRON["K"] + 0
   KP = ENVIRON["KP"] + 0; PC = ENVIRON["PC"]
+  EL = ENVIRON["EL"]; ER = ENVIRON["ER"]
   lead = "#[list=on]#{W:"
   i = index(d, lead)
   if (!i) { printf "%s", d; exit }
@@ -95,7 +99,8 @@ _parts=$(DEF=$def PIN=$pin K=$MUX_BAR_RANKS KP=$MUX_PIN_POSITIONS \
   mk = "#[list=left-marker]<#[list=right-marker]>"
   m = index(head, mk)
   if (m) head = substr(head, 1, m - 1) \
-    "#[list=left-marker]◂#[list=right-marker]▸" substr(head, m + length(mk))
+    "#[list=left-marker]#[bold]" EL "#[nobold]#[list=right-marker]#[bold]" \
+    ER "#[nobold]" substr(head, m + length(mk))
   lo = index(head, "#[list=on align=")
   if (!lo) { printf "%s", d; exit }
   pre = substr(head, 1, lo - 1); lst = substr(head, lo)

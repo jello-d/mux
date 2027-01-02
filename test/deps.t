@@ -59,7 +59,9 @@ env PATH="$T/nops" DESTDIR="$D" NO_COLOR=1 sh "$S" check --system \
   >"$T/c" 2>&1 || _rc=$?
 [ "$_rc" != 0 ] || fail "a runtime miss did not fail an otherwise clean
 check: $(cat "$T/c")"
-grep -qF '[FAIL] missing runtime dep: cmd ps (install procps)' "$T/c" \
+# deps_lib words it per system (`cmd ps (install procps)` on Debian and
+# Ubuntu, `the command ps (...: procps)` elsewhere): asked for its parts.
+grep -q '^ *\[FAIL\] missing runtime dep: .*ps.*(.*procps)' "$T/c" \
   || fail "the missing runtime dep was not named with its package:
 $(cat "$T/c")"
 

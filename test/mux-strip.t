@@ -186,7 +186,7 @@ has "$_o" "$MUX_GLYPH_BLOCKED" "summary: dropped the needs-you count"
 # arithmetic, and a sample would sail straight past a hole between two tiers.
 #
 # Tier discrimination is ORDERED and uses marks that cannot occur otherwise:
-# `·2·` is the fold, `◂`/`▸` the window edges, `99h` the age field.
+# `·2·` is the fold, `◀`/`▶` the window edges, `99h` the age field.
 # Testing for a bare "d" as the age marker matched the "d" in "delta", which is
 # how this first passed while proving nothing.
 _saw_age=0 _saw_noage=0 _saw_fold=0 _saw_edge=0 _saw_sum=0
@@ -199,7 +199,7 @@ _check() {
   esac
   case $_r in
     *"·2·"*)   _saw_fold=1 ;;
-    *"◂"*|*"▸"*) _saw_edge=1 ;;
+    *"◀"*|*"▶"*) _saw_edge=1 ;;
     *99h*)                 _saw_age=1 ;;
     *alpha*)               _saw_noage=1 ;;
     *)                     _saw_sum=1 ;;
@@ -268,7 +268,7 @@ while [ "$_w" -ge 1 ]; do
   # Tiers only step DOWN as the width narrows: an age miscount must never
   # throw a strip that fitted ageless into the window tier.
   case $_r in
-    *'·2·'*) _t=2 ;; *'◂'*|*'▸'*) _t=1 ;; *alpha*) _t=3 ;; *) _t=0 ;;
+    *'·2·'*) _t=2 ;; *'◀'*|*'▶'*) _t=1 ;; *alpha*) _t=3 ;; *) _t=0 ;;
   esac
   [ "$_t" -le "$_prevt" ] \
     || fail "width $_w: a wider tier than a wider budget gave: [$_r]"
@@ -277,8 +277,8 @@ while [ "$_w" -ge 1 ]; do
     *'·2·'*)
       [ "$_k" -ge 1 ] || fail "width $_w: the fold dropped every age: [$_r]"
       _saw_fold_age=1 ;;
-    *'◂'*|*'▸'*)
-      case $_r in *'◂3 10h'*) [ "$_k" -eq 0 ] || _saw_win_age=1 ;; esac
+    *'◀'*|*'▶'*)
+      case $_r in *'◀3 10h'*) [ "$_k" -eq 0 ] || _saw_win_age=1 ;; esac
       # An age is given up only for a chip: a lone chip keeps its own.
       case $_r in *alpha*|*bravo*|*charlie*) ;; *)
         [ "$_d" -eq 1 ] \
@@ -325,7 +325,7 @@ _w=80
 while [ "$_w" -ge 20 ]; do
   _r=$(vis "$(render dog "$_w")")
   _w=$((_w - 1))
-  case $_r in *'◂'*|*'▸'*) ;; *) continue ;; esac
+  case $_r in *'◀'*|*'▶'*) ;; *) continue ;; esac
   _wn=$((_wn + 1))
   _vis= _first= _last= _nchip=0 _naged=0 _maxa=0 _minu=99
   for _s in ant bee cat dog emu fox gnu; do
@@ -353,13 +353,13 @@ over a newer one: [$_r]"
       [ "$(_hrs "$_s")" -ge "$_rh" ] || _rh=$(_hrs "$_s")
     fi
   done
-  case $_r in *'◂'[0-9]*' '*h*'│'*)
-    _le=${_r#*◂}; _le=${_le%%h*}; _le=${_le##* }
+  case $_r in *'◀'[0-9]*' '*h*'│'*)
+    _le=${_r#*◀}; _le=${_le%%h*}; _le=${_le##* }
     [ "$_le" = "$_lh" ] || fail "width $((_w + 1)): the left edge shows \
 ${_le}h, the newest it hides is ${_lh}h: [$_r]" ;;
   esac
-  case $_r in *'h '[0-9]*'▸'*)
-    _re=${_r%▸*}; _re=${_re% *}; _re=${_re%h}; _re=${_re##*[!0-9]}
+  case $_r in *'h '[0-9]*'▶'*)
+    _re=${_r%▶*}; _re=${_re% *}; _re=${_re%h}; _re=${_re##*[!0-9]}
     [ "$_re" = "$_rh" ] || fail "width $((_w + 1)): the right edge shows \
 ${_re}h, the newest it hides is ${_rh}h: [$_r]" ;;
   esac
@@ -445,7 +445,7 @@ chips: [$(vis "$_o")]"
 $_hid: [$(vis "$_o")]"
   case " $_ol " in *" $_cur "*) fail "$_cur: the $_sd page kept the current \
 session in view: [$(vis "$_o")]" ;; esac
-  _mk='◂'; [ "$_sd" = r ] || _mk=''
+  _mk='◀'; [ "$_sd" = r ] || _mk=''
   has "$_o" "#[fg=colour232,bg=colour231,bold]$_mk" "$_cur: the edge \
 hiding the current session does not wear its chip"
   [ -f "$_pgf" ] || fail "$_cur: a valid page was dropped"
@@ -484,7 +484,7 @@ _w=60
 while [ "$_w" -ge 20 ]; do
   _r=$(vis "$(render dog "$_w")")
   case $_r in
-    *'·'[0-9]*'·'*|*'◂'*|*'▸'*) ;;
+    *'·'[0-9]*'·'*|*'◀'*|*'▶'*) ;;
     *' ant │ '*)
       case $_r in *'ant     '*) ;; *)
         _unp=$_w
@@ -1021,12 +1021,12 @@ for _s in alpha bravo charlie delta echo foxtrot golf hotel; do
 done
 _wide=$(rw delta 400 8/8/ 0)
 case $(vis "$_wide") in
-  *'◂'*|*'▸'*) fail "a 400-column client scrolled the strip: [$(vis \
+  *'◀'*|*'▶'*) fail "a 400-column client scrolled the strip: [$(vis \
 "$_wide")]" ;;
 esac
 _narrow=$(rw delta 100 8/8/ 0)
 case $(vis "$_narrow") in
-  *'◂'*|*'▸'*) ;;
+  *'◀'*|*'▶'*) ;;
   *) fail "a 100-column client did not scroll eight sessions: [$(vis \
 "$_narrow")]" ;;
 esac
@@ -1221,8 +1221,18 @@ _namew() {   # WIDTH [CURRENT] -> the @mux-sname-pad this render writes
   sed -n 's/.*@mux-sname-pad \([0-9]*\).*/\1/p' "$SETLOG"
 }
 _o=$(rw delta 112 7/7/ 0)
-case $(vis "$_o") in *'◂'*|*'▸'*) ;; *)
+case $(vis "$_o") in *'◀'*|*'▶'*) ;; *)
   fail "the name fixture does not scroll at 112: [$(vis "$_o")]" ;; esac
+# A PLAIN EDGE is the bar's own text with its glyph bold, never dim: it is
+# how to reach the hidden sessions, and dim on a light bar all but vanished.
+case $_o in *'◀'*)
+  case $_o in *'#[bold]◀#[nobold]'*) ;; *)
+    fail "the left edge's glyph is not bold: [$_o]" ;; esac ;; esac
+case $_o in *'▶'*)
+  case $_o in *'#[bold]▶#[nobold]'*) ;; *)
+    fail "the right edge's glyph is not bold: [$_o]" ;; esac ;; esac
+case $_o in *'#[dim]#[bold]◀'*|*'#[dim]'[0-9]*'#[bold]▶'*)
+  fail "a plain edge is drawn dim: [$_o]" ;; esac
 [ "$(_namew 112)" = 7 ] || fail "a scrolling strip with room took the left \
 name: [$(cat "$SETLOG")]"
 [ "$(_namew 60)" = 0 ] || fail "a 60-column client kept the left name: \

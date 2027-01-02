@@ -209,8 +209,11 @@ printf 'status-format[0]\t%s\n' "$_def" >"$OPTS"
 banner >/dev/null
 _sf=$(opt 'status-format[0]')
 case $_sf in
-  *'#[list=left-marker]◂#[list=right-marker]▸'*) ;;
+  *'#[list=left-marker]#[bold]◀#[nobold]#[list=right-marker]'*) ;;
   *) fail "the window scroll markers are not triangles: [$_sf]" ;;
+esac
+case $_sf in *'#[list=right-marker]#[bold]▶#[nobold]'*) ;;
+  *) fail "the right scroll marker is not a bold triangle: [$_sf]" ;;
 esac
 # THE BODIES ARE STORED ONCE and every pass draws them by reference (a
 # format inlining them ran into tmux's command length limit): the current
@@ -258,7 +261,7 @@ _rt set -w -t o:4 @mux-rank 1 \; set -w -t o:9 @mux-rank 2 \; \
   set -w -t o:0 @mux-rank 3
 _draw() {   # ORDER -> the scrolling region's window indices, as drawn
   _rt set -t o @mux-window-order "$1"
-  _rt display -p -t o: "$_sf" | sed 's/#\[[^]]*\]//g; s/^.*▸//; s/[*T]//g'
+  _rt display -p -t o: "$_sf" | sed 's/#\[[^]]*\]//g; s/^.*▶//; s/[*T]//g'
 }
 _got=$(_draw recent)
 _got_ix=$(_draw index)
@@ -267,7 +270,7 @@ _got_ix=$(_draw index)
 _rt set -w -t o:7 @mux-pin 1 \; set -w -t o:3 @mux-pin 2 \; \
   set -w -t o:9 @mux-pin 3 \; set -w -t o:5 @mux-pin 3 \; \
   set -w -t o:1 @mux-pin yes
-_gotp=$(_rt display -p -t o: "$_sf" | sed 's/#\[[^]]*\]//g; s/◂.*//; s/^L//;
+_gotp=$(_rt display -p -t o: "$_sf" | sed 's/#\[[^]]*\]//g; s/◀.*//; s/^L//;
   s/[*]//g')
 # AND IT FITS: the format built from tmux's OWN default must be accepted by
 # a real `set` (tmux refuses a command past ~16 KB, and the bar then keeps

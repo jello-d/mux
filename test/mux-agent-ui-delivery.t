@@ -10,6 +10,24 @@ _name=mux-agent-ui-delivery
 . "$(dirname "$0")/harness_lib"
 . "$(dirname "$0")/mux-agent-ui-fixture_lib"
 
+# THE FAKE MUST BE FINDABLE BY NAME, as a real agent is: it runs through a
+# link named `hooked`. A Python that re-execs itself (a framework build's
+# app bundle) loses that name, and then the stage cannot be asked: said.
+ln -s "$PYREAL" "$T/hooked"
+"$T/hooked" -c 'import time; time.sleep(10)' &
+_pp=$!
+t_trap "kill $_pp 2>/dev/null || :"
+sleep 1
+_pc=$(ps -o comm= -p "$_pp" 2>/dev/null) || _pc=
+kill "$_pp" 2>/dev/null || :
+case ${_pc##*/} in
+  hooked) ;;
+  *) MUX_T_SAID=1
+     printf 'skip %s (a process linked as hooked runs as [%s] here)\n' \
+       "$_name" "$_pc"
+     exit 0 ;;
+esac
+
 # THE DELIVERY STAGE, against an agent that fires its hooks: every verb a
 # peer uses, in each state, with no stash key (the held-draft path).
 { grep -v '^key stash' "$MUX_DIR/agents/fake.agent"

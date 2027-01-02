@@ -19,6 +19,8 @@ dep_skip cmd python3 'the fake agent'
 # none is left, and in a shared /tmp (CI runs without the jail) the two
 # files, running at once, each saw the other's live one.
 TMPDIR=$T/tmp; mkdir -p "$TMPDIR"; export TMPDIR
+# The interpreter's own binary, which the hooked fake is linked to.
+PYREAL=$(python3 -c 'import sys; print(sys.executable)')
 MUX_SHARE=$HERE/share MUX_DIR=$T/conf MUX_CACHE=$T/cache
 export MUX_SHARE MUX_DIR MUX_CACHE
 mkdir -p "$MUX_DIR/agents/probe"
@@ -41,11 +43,6 @@ pending = None
 # The hooked fake raises a DIALOG over its prompt 1.5s after drawing it, as
 # Codex raises its hook review: nothing else is drawn until `t` answers it.
 dialog, raise_at = False, (time.time() + 1.5 if HOOKS else None)
-if HOOKS:
-    # mux finds an agent by its PROCESS name, as it finds `claude`: the
-    # stale-turn repair and the approval check look for it.
-    import ctypes
-    ctypes.CDLL(None).prctl(15, HOOKS.encode(), 0, 0, 0)
 
 def hook(event):
     if HOOKS:
@@ -171,9 +168,15 @@ case \$1 in
 version) [ -z "\${FAKE_GONE:-}" ] || exit 1; echo "\${FAKE_VERSION:-1.0}" ;;
 prepare)
   printf '#!/bin/sh\necho 1 >"%s/port"\nexec sleep 300\n' "\$2" >"\$2/serve"
-  _env=
-  [ "\${0##*/}" != hooked ] || _env='FAKE_HOOKS=hooked FAKE_PACE=1 '
-  printf '#!/bin/sh\n%sexec python3 -I "%s" "%s"\n' "\$_env" \
+  _env= _py=python3
+  # THE HOOKED FAKE RUNS AS \`hooked\`: mux finds an agent by its PROCESS
+  # name, as it finds \`claude\` (the stale-turn repair looks for it), and
+  # a process is named for the file it was started as.
+  if [ "\${0##*/}" = hooked ]; then
+    _env='FAKE_HOOKS=hooked FAKE_PACE=1 '
+    ln -s "$PYREAL" "\$2/hooked"; _py=\$2/hooked
+  fi
+  printf '#!/bin/sh\n%sexec %s -I "%s" "%s"\n' "\$_env" "\$_py" \
     "$T/fake-tui.py" "\$2" >"\$2/launch"
   printf 'y\n' >"\$2/approve"
   [ "\${0##*/}" != hooked ] \
