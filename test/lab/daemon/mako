@@ -4,7 +4,7 @@
 # TWO MODES, AND THEY ARE THE WHOLE POINT. mux ships two toast hooks because
 # one question divides every Pango daemon: can you configure its format?
 #
-#   joined   mux's recommended line, `format=<big><b>%s</b></big> %b`, which
+#   joined   mux's recommended line (toast/pango's, `format=` there), which
 #            is what toast/pango REQUIRES. A space where mako's default has
 #            `\n`, so the title/body break comes from the hook's own newline.
 #   default  mako's stock `<b>%s</b>\n%b`, which is what a daemon you cannot
@@ -53,7 +53,7 @@ available() { _avail_from_deps; }
 # verdict you cannot act on.
 fmt() {
   case ${1:?} in
-    (joined)  printf '%s' '<big><b>%s</b></big> %b' ;;
+    (joined)  printf '%s' '&#8203;<big><b>%s</b></big> %b' ;;
     (default) printf '%s' '<b>%s</b>\n%b' ;;
     (*) echo "$_me: unknown mode '$1'" >&2; return 2 ;;
   esac

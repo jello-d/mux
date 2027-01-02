@@ -192,4 +192,19 @@ the theme cannot be known to suit: [$(line 2)]" ;;
   esac
 done
 
+# --- ONE RECOMMENDED mako LINE, four copies: toast/pango's comment is the
+# source; the README, the lab's mako and the shots' mako must match it.
+# Its leading `&#8203;` is what keeps mako's scale from cancelling <big>.
+_fmt=$(sed -n 's/^#     format=//p' "$HOOKS/pango")
+case $_fmt in ('&#8203;<big>'*) ;;
+  (*) fail "toast/pango's mako line lost its zero-width lead: [$_fmt]" ;;
+esac
+_nf=0
+for _f in desktop-notifier/README.md test/lab/daemon/mako docs/shots/build; do
+  grep -q -F -- "$_fmt" "$HERE/$_f" \
+    || fail "$_f does not carry toast/pango's mako line [$_fmt]"
+  _nf=$((_nf + 1))
+done
+eq mako-line-copies "$_nf" 3
+
 pass

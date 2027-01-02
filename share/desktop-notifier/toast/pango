@@ -22,7 +22,12 @@
 # toast/dim beside it. For mako:
 #
 #     [app-name="mux"]
-#     format=<big><b>%s</b></big> %b
+#     format=&#8203;<big><b>%s</b></big> %b
+#
+# THE LEADING `&#8203;` (zero width) IS LOAD-BEARING: mako lays a scale
+# over the whole text from offset 0 AFTER parsing the markup, and Pango lets
+# the later of two scales starting there win, so a `<big>` that opens the
+# format renders at body size (render.c, mako 1.10).
 #
 # A SPACE RATHER THAN mako's DEFAULT `\n`, and that is the whole trick: the
 # break between the title and the rest then comes from THIS script's own

@@ -172,7 +172,7 @@ EOF
 # mux's recommended line for toast/pango, the shipped default hook.
 cat >"$S/mako.conf" <<'EOF'
 font=monospace 12
-format=<big><b>%s</b></big> %b
+format=&#8203;<big><b>%s</b></big> %b
 background-color=#262626
 border-color=#ff8700
 border-size=2

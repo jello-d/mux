@@ -12133,3 +12133,23 @@ MUX_GLYPH_EDGE_L='◂' ; MUX_GLYPH_EDGE_R='▸'
     else _tx="#[bold]$_et$_eg#[nobold]"; fi
 %expect the right edge's age is bold or missing
 %end
+
+%mutation mako-line-loses-its-lead
+%file share/desktop-notifier/toast/pango
+%run sh test/mux-toast-hooks.t
+%old
+#     format=&#8203;<big><b>%s</b></big> %b
+%new
+#     format=<big><b>%s</b></big> %b
+%expect lost its zero-width lead
+%end
+
+%mutation mako-line-readme-drifts
+%file desktop-notifier/README.md
+%run sh test/mux-toast-hooks.t
+%old
+format=&#8203;<big><b>%s</b></big> %b
+%new
+format=<big><b>%s</b></big> %b
+%expect does not carry toast/pango's mako line
+%end

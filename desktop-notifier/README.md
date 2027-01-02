@@ -174,8 +174,12 @@ It **requires** one line of daemon config. For mako:
 
 ```
 [app-name="mux"]
-format=<big><b>%s</b></big> %b
+format=&#8203;<big><b>%s</b></big> %b
 ```
+
+The zero-width `&#8203;` is load-bearing: mako (1.10) lays a scale over
+the whole text from offset 0 after parsing the markup, and that cancels a
+`<big>` starting at offset 0, leaving the title at body size.
 
 A space where mako's default has `\n`: the break between the title and the
 rest then comes from the hook's own newline rather than from the format, which
