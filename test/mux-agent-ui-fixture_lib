@@ -14,6 +14,11 @@
 # FAKE_HOOKS in the TUI).
 
 dep_skip cmd python3 'the fake agent'
+
+# THE CHECK'S SCRATCH under this test's own TMPDIR: each test asserts that
+# none is left, and in a shared /tmp (CI runs without the jail) the two
+# files, running at once, each saw the other's live one.
+TMPDIR=$T/tmp; mkdir -p "$TMPDIR"; export TMPDIR
 MUX_SHARE=$HERE/share MUX_DIR=$T/conf MUX_CACHE=$T/cache
 export MUX_SHARE MUX_DIR MUX_CACHE
 mkdir -p "$MUX_DIR/agents/probe"
