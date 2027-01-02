@@ -9544,7 +9544,7 @@ DIM='fg=colour244'
     _ec=0; [ "$_ci" -le "$_hi" ] || _ec=1
 %new
     _ec=1
-%expect control: unpaged, an edge wore
+%expect the right edge's age is bold or missing
 %end
 
 %mutation click-page-switches
